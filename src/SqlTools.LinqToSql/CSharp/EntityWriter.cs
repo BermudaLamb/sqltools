@@ -28,9 +28,15 @@ internal sealed class EntityWriter
         "GETDATE", "GETUTCDATE", "SYSDATETIME", "NOW", "CURRENT_TIMESTAMP", "CURRENT_DATE", "DATEADD",
     };
 
+    // What a foreign key ends with: CustomerId, customer_id, CustomerID.
+    private static readonly string[] KeySuffixes = ["_id", "Id", "ID"];
+
     private readonly IReadOnlyDictionary<string, object> _values;
     private readonly Dictionary<string, Entity> _entities = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _unplaced = [];
+
+    // Each column an ON clause compares to a column of another table (#110), in the order met.
+    private readonly List<(Column Left, Column Right)> _joins = [];
 
     private EntityWriter(IReadOnlyDictionary<string, object> values) => _values = values;
 
@@ -42,11 +48,18 @@ internal sealed class EntityWriter
         public string Class { get; set; } = Pascal(Singular(CsText.Id(table).TrimStart('@')));
         public Dictionary<string, Column> Columns { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool SelectsStar { get; set; }
+
+        /// <summary>Navigation properties and notes about joins, written after the columns.</summary>
+        public List<string> Navigations { get; } = [];
+
+        /// <summary>The navigation properties' names, so a second one to the same table gets its own.</summary>
+        public HashSet<string> Members { get; } = new(StringComparer.Ordinal);
     }
 
-    private sealed class Column(string name)
+    private sealed class Column(string name, Entity owner)
     {
         public string Name { get; } = name;
+        public Entity Owner { get; } = owner;
         public string? Type { get; set; }
         public string? Why { get; set; }
         public bool Nullable { get; set; }
@@ -110,10 +123,11 @@ internal sealed class EntityWriter
 
     private sealed record Scope(Dictionary<string, Entity?> Tables, Entity? Only, bool Single, HashSet<string> SelectAliases);
 
-    private static IEnumerable<Entity> StarEntities(SqlExpr.Star star, Scope scope) =>
-        star.Qualifier is null
-            ? scope.Tables.Values.OfType<Entity>().Distinct()
-            : scope.Tables.TryGetValue(star.Qualifier, out var e) && e is not null ? [e] : [];
+    private static IEnumerable<Entity> StarEntities(SqlExpr.Star star, Scope scope)
+    {
+        if (star.Qualifier is null) return scope.Tables.Values.OfType<Entity>().Distinct();
+        return scope.Tables.TryGetValue(star.Qualifier, out var e) && e is not null ? [e] : [];
+    }
 
     /// <summary>The column a reference names, added to its table's entity, or null when it isn't one.</summary>
     private Column? Find(SqlExpr expr, Scope scope)
@@ -141,7 +155,7 @@ internal sealed class EntityWriter
         if (entity is null) return null;
         if (!entity.Columns.TryGetValue(column.Name, out var found))
         {
-            found = new Column(column.Name);
+            found = new Column(column.Name, entity);
             entity.Columns[column.Name] = found;
         }
 
@@ -220,11 +234,7 @@ internal sealed class EntityWriter
                 Compare(b.Right, b.Left, scope, joined);
                 break;
             case SqlExpr.Binary b when Arithmetic.Contains(b.Op):
-                Walk(b.Left, scope);
-                Walk(b.Right, scope);
-                var text = b.Op == "+" && (Unwrap(b.Left) is SqlExpr.Str || Unwrap(b.Right) is SqlExpr.Str);
-                Guess(Find(b.Left, scope), text ? "string" : "decimal", text ? "joined to text with +" : "used in arithmetic");
-                Guess(Find(b.Right, scope), text ? "string" : "decimal", text ? "joined to text with +" : "used in arithmetic");
+                WalkArithmetic(b, scope);
                 break;
             case SqlExpr.Binary b:
                 Walk(b.Left, scope);
@@ -247,23 +257,10 @@ internal sealed class EntityWriter
                 Guess(Find(l.Operand, scope), "string", "matched with LIKE");
                 break;
             case SqlExpr.In i:
-                Walk(i.Operand, scope);
-                foreach (var item in i.Items) Walk(item, scope);
-                if (i.Items.Select(item => TypeOf(item, scope)).FirstOrDefault(t => t is not null) is { } inType)
-                {
-                    Guess(Find(i.Operand, scope), inType.Type, $"listed with IN ({string.Join(", ", i.Items.Select(x => x.Text))})");
-                }
-
+                WalkIn(i, scope);
                 break;
             case SqlExpr.Between w:
-                Walk(w.Operand, scope);
-                Walk(w.Low, scope);
-                Walk(w.High, scope);
-                if ((TypeOf(w.Low, scope) ?? TypeOf(w.High, scope)) is { } range)
-                {
-                    Guess(Find(w.Operand, scope), range.Type, $"between {w.Low.Text} and {w.High.Text}");
-                }
-
+                WalkBetween(w, scope);
                 break;
             case SqlExpr.Call c:
                 // DATEADD(day, …): the first argument is a date part, not a column.
@@ -271,19 +268,58 @@ internal sealed class EntityWriter
                 Call(c, scope);
                 break;
             case SqlExpr.Case c:
-                if (c.Subject is not null) Walk(c.Subject, scope);
-                foreach (var (when, then) in c.Whens)
-                {
-                    Walk(when, scope);
-                    Walk(then, scope);
-                }
-
-                if (c.Else is not null) Walk(c.Else, scope);
+                WalkCase(c, scope);
                 break;
             case SqlExpr.Cast c:
                 Walk(c.Operand, scope);
                 break;
         }
+    }
+
+    /// <summary>a + b: text if either side is a string literal, otherwise numbers.</summary>
+    private void WalkArithmetic(SqlExpr.Binary b, Scope scope)
+    {
+        Walk(b.Left, scope);
+        Walk(b.Right, scope);
+        var text = b.Op == "+" && (Unwrap(b.Left) is SqlExpr.Str || Unwrap(b.Right) is SqlExpr.Str);
+        var (type, why) = text ? ("string", "joined to text with +") : ("decimal", "used in arithmetic");
+        Guess(Find(b.Left, scope), type, why);
+        Guess(Find(b.Right, scope), type, why);
+    }
+
+    /// <summary>x IN (…): x is typed like the first item whose type is known.</summary>
+    private void WalkIn(SqlExpr.In i, Scope scope)
+    {
+        Walk(i.Operand, scope);
+        foreach (var item in i.Items) Walk(item, scope);
+        if (i.Items.Select(item => TypeOf(item, scope)).FirstOrDefault(t => t is not null) is { } inType)
+        {
+            Guess(Find(i.Operand, scope), inType.Type, $"listed with IN ({string.Join(", ", i.Items.Select(x => x.Text))})");
+        }
+    }
+
+    /// <summary>x BETWEEN low AND high: x is typed like either bound.</summary>
+    private void WalkBetween(SqlExpr.Between w, Scope scope)
+    {
+        Walk(w.Operand, scope);
+        Walk(w.Low, scope);
+        Walk(w.High, scope);
+        if ((TypeOf(w.Low, scope) ?? TypeOf(w.High, scope)) is { } range)
+        {
+            Guess(Find(w.Operand, scope), range.Type, $"between {w.Low.Text} and {w.High.Text}");
+        }
+    }
+
+    private void WalkCase(SqlExpr.Case c, Scope scope)
+    {
+        if (c.Subject is not null) Walk(c.Subject, scope);
+        foreach (var (when, then) in c.Whens)
+        {
+            Walk(when, scope);
+            Walk(then, scope);
+        }
+
+        if (c.Else is not null) Walk(c.Else, scope);
     }
 
     private void Compare(SqlExpr column, SqlExpr other, Scope scope, bool joined)
@@ -293,6 +329,7 @@ internal sealed class EntityWriter
         if (joined && Find(other, scope) is { } key)
         {
             found.Joined = true;
+            if (key != found) _joins.Add((found, key));
             var type = KeyType(found.Name) ?? KeyType(key.Name);
             Guess(found, type, $"joined to {other.Text}");
             return;
@@ -322,15 +359,26 @@ internal sealed class EntityWriter
                 if (Find(first, scope) is { } nullable) nullable.Nullable = true;
                 break;
             case "DATEADD" or "DATEPART" or "DATENAME" or "DATEDIFF" or "DATE_TRUNC":
-                // The date is the last argument: DATEADD(day, 1, OrderDate), DATE_TRUNC('month', created_at).
-                if (call.Arguments.Count > 0) Guess(Find(call.Arguments[^1], scope), "DateTime", $"used in {name}");
-                if (name == "DATEDIFF" && call.Arguments.Count == 3) Guess(Find(call.Arguments[1], scope), "DateTime", "used in DATEDIFF");
+                DateArguments(call, name, scope);
                 break;
             default:
-                if (first is not null && DateFunctions.Contains(name)) Guess(Find(first, scope), "DateTime", $"used in {name}");
-                else if (first is not null && StringFunctions.Contains(name)) Guess(Find(first, scope), "string", $"used in {name}");
+                if (first is not null && FunctionType(name) is { } type) Guess(Find(first, scope), type, $"used in {name}");
                 break;
         }
+    }
+
+    /// <summary>The date is the last argument: DATEADD(day, 1, OrderDate), DATE_TRUNC('month', created_at).</summary>
+    private void DateArguments(SqlExpr.Call call, string name, Scope scope)
+    {
+        if (call.Arguments.Count > 0) Guess(Find(call.Arguments[^1], scope), "DateTime", $"used in {name}");
+        if (name == "DATEDIFF" && call.Arguments.Count == 3) Guess(Find(call.Arguments[1], scope), "DateTime", "used in DATEDIFF");
+    }
+
+    /// <summary>The type a date or text function's first argument has: YEAR(x) a date, UPPER(x) text.</summary>
+    private static string? FunctionType(string name)
+    {
+        if (DateFunctions.Contains(name)) return "DateTime";
+        return StringFunctions.Contains(name) ? "string" : null;
     }
 
     // ---- Writing ----
@@ -352,6 +400,8 @@ internal sealed class EntityWriter
             entity.Class = name;
         }
 
+        Relate();
+
         var keyed = _entities.Values.Any(e => KeyOf(e) is not null);
         if (keyed) text.Append("using System.ComponentModel.DataAnnotations;\n");
         text.Append("using System.ComponentModel.DataAnnotations.Schema;\n");
@@ -363,46 +413,7 @@ internal sealed class EntityWriter
             text.Append("// Not placed, as the query doesn't say which table they're in: ").Append(string.Join(", ", _unplaced)).Append('.').Append('\n');
         }
 
-        foreach (var entity in _entities.Values)
-        {
-            text.Append('\n');
-            text.Append(entity.Schema is null
-                ? $"[Table({CsText.String(entity.Table)})]\n"
-                : $"[Table({CsText.String(entity.Table)}, Schema = {CsText.String(entity.Schema)})]\n");
-            text.Append("public partial class ").Append(entity.Class).Append("\n{\n");
-            if (entity.SelectsStar)
-            {
-                text.Append(Indent).Append("// The query selects *, so it names only the columns below; add the rest.\n");
-            }
-
-            var key = KeyOf(entity);
-            if (key is null)
-            {
-                text.Append(Indent).Append("// No key in the query: add one, or mark the class [Keyless].\n");
-            }
-
-            var lines = new List<string>();
-            foreach (var column in entity.Columns.Values.OrderBy(c => c == key ? 0 : 1))
-            {
-                var (type, why) = column.Type is null
-                    ? (CsText.GuessType(column.Name), CsText.GuessType(column.Name) == "string" ? "nothing says otherwise" : "from its name")
-                    : (column.Type, column.Why!);
-                var id = CsText.Id(column.Name);
-                var line = new StringBuilder();
-                if (column == key) line.Append(Indent).Append("[Key]\n");
-                if (id.TrimStart('@') != column.Name) line.Append(Indent).Append("[Column(").Append(CsText.String(column.Name)).Append(")]\n");
-                var nullable = column.Nullable && column != key;
-                line.Append(Indent).Append("public ").Append(type).Append(nullable ? "?" : string.Empty).Append(' ').Append(id).Append(" { get; set; }");
-                if (type == "string" && !nullable) line.Append(" = \"\";");
-                var reasons = nullable ? $"{why}; tested for NULL" : why;
-                line.Append(" // guessed: ").Append(reasons);
-                lines.Add(line.ToString());
-            }
-
-            text.Append(string.Join("\n", lines));
-            if (lines.Count > 0) text.Append('\n');
-            text.Append("}\n");
-        }
+        foreach (var entity in _entities.Values) WriteEntity(text, entity);
 
         text.Append("\n// db in the LINQ is this context.\n");
         text.Append("public partial class AppDbContext : DbContext\n{\n");
@@ -415,6 +426,145 @@ internal sealed class EntityWriter
 
         text.Append('}');
         return text.ToString();
+    }
+
+    /// <summary>One entity's class: its [Table], its columns with the key first, then its navigations.</summary>
+    private static void WriteEntity(StringBuilder text, Entity entity)
+    {
+        text.Append('\n');
+        text.Append(entity.Schema is null
+            ? $"[Table({CsText.String(entity.Table)})]\n"
+            : $"[Table({CsText.String(entity.Table)}, Schema = {CsText.String(entity.Schema)})]\n");
+        text.Append("public partial class ").Append(entity.Class).Append("\n{\n");
+        if (entity.SelectsStar)
+        {
+            text.Append(Indent).Append("// The query selects *, so it names only the columns below; add the rest.\n");
+        }
+
+        var key = KeyOf(entity);
+        if (key is null)
+        {
+            text.Append(Indent).Append("// No key in the query: add one, or mark the class [Keyless].\n");
+        }
+
+        var lines = entity.Columns.Values.OrderBy(c => c == key ? 0 : 1).Select(c => ColumnLine(c, c == key)).ToList();
+        foreach (var line in lines) text.Append(line).Append('\n');
+        if (entity.Navigations.Count > 0)
+        {
+            if (lines.Count > 0) text.Append('\n');
+            foreach (var navigation in entity.Navigations) text.Append(navigation).Append('\n');
+        }
+
+        text.Append("}\n");
+    }
+
+    /// <summary>A column's property, with its attributes and why its type was guessed.</summary>
+    private static string ColumnLine(Column column, bool isKey)
+    {
+        var (type, why) = column.Type is null ? GuessedFromName(column.Name) : (column.Type, column.Why!);
+        var id = CsText.Id(column.Name);
+        var line = new StringBuilder();
+        if (isKey) line.Append(Indent).Append("[Key]\n");
+        if (id.TrimStart('@') != column.Name) line.Append(Indent).Append("[Column(").Append(CsText.String(column.Name)).Append(")]\n");
+        var nullable = column.Nullable && !isKey;
+        line.Append(Indent).Append("public ").Append(type).Append(nullable ? "?" : string.Empty).Append(' ').Append(id).Append(" { get; set; }");
+        if (type == "string" && !nullable) line.Append(" = \"\";");
+        line.Append(" // guessed: ").Append(why);
+        if (nullable) line.Append("; tested for NULL");
+        return line.ToString();
+    }
+
+    /// <summary>A type from the column's name alone, when nothing in the query says more.</summary>
+    private static (string Type, string Why) GuessedFromName(string name)
+    {
+        var type = CsText.GuessType(name);
+        return (type, type == "string" ? "nothing says otherwise" : "from its name");
+    }
+
+    /// <summary>
+    /// The relationships the joins suggest (#110). A join from a column to another table's key makes
+    /// the column a foreign key: a reference on its side, a collection on the key's side.
+    /// </summary>
+    private void Relate()
+    {
+        // Compare records each join both ways round, and a query may repeat one: each pair once.
+        var seen = new HashSet<(Column, Column)>();
+        foreach (var (left, right) in _joins)
+        {
+            if (!seen.Add((left, right)) || !seen.Add((right, left))) continue;
+            var leftKey = KeyOf(left.Owner) == left;
+            var rightKey = KeyOf(right.Owner) == right;
+            if (leftKey == rightKey)
+            {
+                Note(left, right, leftKey);
+                Note(right, left, leftKey);
+            }
+            else if (rightKey)
+            {
+                Navigate(left, right.Owner);
+            }
+            else
+            {
+                Navigate(right, left.Owner);
+            }
+        }
+    }
+
+    /// <summary>A join the query can't turn into a navigation: key to key, or neither a key.</summary>
+    private static void Note(Column column, Column other, bool keys)
+    {
+        var why = keys
+            ? "both keys, so perhaps one-to-one; add the navigation you want"
+            : "neither is a key, so no navigation is guessed";
+        column.Owner.Navigations.Add($"{Indent}// {column.Name} is joined to {other.Owner.Class}.{other.Name}: {why}.");
+    }
+
+    /// <summary>A reference from the foreign key's entity, and the collection back from the key's.</summary>
+    private static void Navigate(Column foreignKey, Entity principal)
+    {
+        var dependent = foreignKey.Owner;
+        var key = KeyOf(principal)!;
+        var reference = Unique(dependent, NavigationName(foreignKey.Name, principal.Class));
+        var nullable = foreignKey.Nullable;
+        dependent.Navigations.Add(
+            $"{Indent}[ForeignKey(nameof({CsText.Id(foreignKey.Name)}))]\n"
+            + $"{Indent}public {principal.Class}{(nullable ? "?" : "")} {reference} {{ get; set; }}{(nullable ? "" : " = null!;")}"
+            + $" // guessed: {foreignKey.Name} is joined to {principal.Class}.{key.Name}");
+
+        // Customer.Orders for Order.Customer; Customer.BillToCustomerOrders for Order.BillToCustomer.
+        var collection = Unique(principal, reference == principal.Class ? Plural(dependent.Class) : reference + Plural(dependent.Class));
+        principal.Navigations.Add(
+            $"{Indent}[InverseProperty(nameof({dependent.Class}.{reference}))]\n"
+            + $"{Indent}public List<{dependent.Class}> {collection} {{ get; set; }} = [];"
+            + $" // guessed: {dependent.Class}.{foreignKey.Name} is joined to {key.Name}");
+    }
+
+    /// <summary>The reference's name: the foreign key without its Id, as Customer for CustomerId.</summary>
+    private static string NavigationName(string foreignKey, string principalClass)
+    {
+        foreach (var suffix in KeySuffixes)
+        {
+            if (foreignKey.Length > suffix.Length && foreignKey.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return Pascal(CsText.Id(foreignKey[..^suffix.Length]).TrimStart('@'));
+            }
+        }
+
+        return principalClass;
+    }
+
+    /// <summary>A member name not already used by the entity's columns, navigations or class.</summary>
+    private static string Unique(Entity entity, string name)
+    {
+        bool Taken(string candidate) =>
+            candidate == entity.Class
+            || entity.Members.Contains(candidate)
+            || entity.Columns.Values.Any(c => CsText.Id(c.Name).TrimStart('@') == candidate);
+
+        var unique = name;
+        for (var n = 2; Taken(unique); n++) unique = name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        entity.Members.Add(unique);
+        return unique;
     }
 
     /// <summary>The key: a column named Id, or the class's name and Id, as OrderId for Order.</summary>
@@ -448,5 +598,17 @@ internal sealed class EntityWriter
 
         if (name.Length > 1 && name.EndsWith('S') && !name.EndsWith("SS", StringComparison.Ordinal)) return name[..^1];
         return name;
+    }
+
+    /// <summary>A collection's name from a class name: Orders, Categories, Addresses.</summary>
+    internal static string Plural(string name)
+    {
+        if (name.Length > 1 && name.EndsWith('y') && !"aeiou".Contains(name[^2], StringComparison.OrdinalIgnoreCase)) return name[..^1] + "ies";
+        if (name.EndsWith('s') || name.EndsWith('x') || name.EndsWith("ch", StringComparison.Ordinal) || name.EndsWith("sh", StringComparison.Ordinal))
+        {
+            return name + "es";
+        }
+
+        return name + "s";
     }
 }

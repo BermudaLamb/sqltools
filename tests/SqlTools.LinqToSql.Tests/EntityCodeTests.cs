@@ -36,6 +36,9 @@ public class EntityCodeTests
                 [Key]
                 public int CustomerId { get; set; } // guessed: joined to o.CustomerId
                 public string Name { get; set; } = ""; // guessed: nothing says otherwise
+
+                [InverseProperty(nameof(Order.Customer))]
+                public List<Order> Orders { get; set; } = []; // guessed: Order.CustomerId is joined to CustomerId
             }
 
             [Table("Orders", Schema = "dbo")]
@@ -46,6 +49,9 @@ public class EntityCodeTests
                 public int CustomerId { get; set; } // guessed: joined to c.CustomerId
                 public decimal Total { get; set; } // guessed: summed
                 public DateTime OrderDate { get; set; } // guessed: compared to @since, a DateTime
+
+                [ForeignKey(nameof(CustomerId))]
+                public Customer Customer { get; set; } = null!; // guessed: CustomerId is joined to Customer.CustomerId
             }
 
             // db in the LINQ is this context.
@@ -55,6 +61,106 @@ public class EntityCodeTests
                 public DbSet<Order> Orders => Set<Order>();
             }
             """.ReplaceLineEndings("\n")));
+    }
+
+    [Test]
+    public void A_chain_of_joins_gives_each_table_its_relationships()
+    {
+        var code = Entities("""
+            SELECT c.CustomerId, o.OrderId, s.ShipmentId
+            FROM Customers c
+            JOIN Orders o ON o.CustomerId = c.CustomerId
+            JOIN Shipments s ON s.OrderId = o.OrderId
+            """);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("    public List<Order> Orders { get; set; } = [];"));
+            Assert.That(code, Does.Contain("    [ForeignKey(nameof(CustomerId))]\n    public Customer Customer { get; set; } = null!;"));
+            Assert.That(code, Does.Contain("    [InverseProperty(nameof(Shipment.Order))]\n    public List<Shipment> Shipments { get; set; } = [];"));
+            Assert.That(code, Does.Contain("    [ForeignKey(nameof(OrderId))]\n    public Order Order { get; set; } = null!;"));
+        });
+    }
+
+    [Test]
+    public void A_foreign_key_tested_for_NULL_gives_a_nullable_reference()
+    {
+        var code = Entities("""
+            SELECT c.CustomerId
+            FROM Customers c
+            LEFT JOIN Orders o ON o.CustomerId = c.CustomerId
+            WHERE o.CustomerId IS NULL
+            """);
+
+        Assert.That(code, Does.Contain("    public Customer? Customer { get; set; } // guessed: CustomerId is joined to Customer.CustomerId"));
+    }
+
+    [Test]
+    public void Two_keys_to_one_table_are_two_relationships()
+    {
+        var code = Entities("""
+            SELECT o.OrderId, b.CustomerId
+            FROM Orders o
+            JOIN Customers b ON o.BillToCustomerId = b.CustomerId
+            JOIN Customers s ON o.ShipToCustomerId = s.CustomerId
+            """);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("    [ForeignKey(nameof(BillToCustomerId))]\n    public Customer BillToCustomer { get; set; } = null!;"));
+            Assert.That(code, Does.Contain("    [ForeignKey(nameof(ShipToCustomerId))]\n    public Customer ShipToCustomer { get; set; } = null!;"));
+            Assert.That(code, Does.Contain("    [InverseProperty(nameof(Order.BillToCustomer))]\n    public List<Order> BillToCustomerOrders { get; set; } = [];"));
+            Assert.That(code, Does.Contain("    [InverseProperty(nameof(Order.ShipToCustomer))]\n    public List<Order> ShipToCustomerOrders { get; set; } = [];"));
+        });
+    }
+
+    [Test]
+    public void A_self_join_relates_the_table_to_itself()
+    {
+        var code = Entities("""
+            SELECT e.EmployeeId, m.EmployeeId AS ManagerEmployeeId
+            FROM Employees e
+            JOIN Employees m ON e.ManagerId = m.EmployeeId
+            """);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("    [ForeignKey(nameof(ManagerId))]\n    public Employee Manager { get; set; } = null!;"));
+            Assert.That(code, Does.Contain("    [InverseProperty(nameof(Employee.Manager))]\n    public List<Employee> ManagerEmployees { get; set; } = [];"));
+        });
+    }
+
+    [Test]
+    public void Says_when_a_join_is_key_to_key_or_on_no_key()
+    {
+        var code = Entities("""
+            SELECT u.UserId, p.Bio, a.Code, r.Code AS RateCode
+            FROM Users u
+            JOIN Profiles p ON p.Id = u.UserId
+            JOIN Accounts a ON a.Code = u.Region
+            JOIN Rates r ON r.Code = a.Code
+            """);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("    // UserId is joined to Profile.Id: both keys, so perhaps one-to-one; add the navigation you want."));
+            Assert.That(code, Does.Contain("    // Id is joined to User.UserId: both keys, so perhaps one-to-one; add the navigation you want."));
+            Assert.That(code, Does.Contain("    // Code is joined to User.Region: neither is a key, so no navigation is guessed."));
+            Assert.That(code, Does.Not.Contain("ForeignKey"));
+        });
+    }
+
+    [TestCase("Orders", "Order")]
+    [TestCase("Categories", "Category")]
+    [TestCase("Days", "Day")]
+    [TestCase("Addresses", "Address")]
+    [TestCase("Boxes", "Box")]
+    [TestCase("Branches", "Branch")]
+    public void Names_each_collection_in_the_plural(string table, string name)
+    {
+        var code = Entities($"SELECT t.Id, p.Id AS ParentKey FROM {table} t JOIN Parents p ON t.ParentId = p.Id");
+
+        Assert.That(code, Does.Contain($"    public List<{name}> {table} {{ get; set; }} = [];"));
     }
 
     [TestCase("Customers", "Customer")]
