@@ -1,0 +1,67 @@
+namespace SqlTools.Breakdowns.LinqToSql;
+
+/// <summary>
+/// A CTE read from a parsed query's WITH text (#68): the parser keeps CTEs as text, so they're
+/// split here into name, columns and query, and a recursive CTE into its anchor and the part that
+/// reads back from it.
+/// </summary>
+internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, string Body, string? Anchor, string? Recursive)
+{
+    internal static List<CteText> Split(string? text)
+    {
+        var ctes = new List<CteText>();
+        if (string.IsNullOrWhiteSpace(text)) return ctes;
+
+        var tokens = SqlText.Tokens(text);
+        var at = 0;
+        if (at < tokens.Count && tokens[at].Is("WITH")) at++;
+        if (at < tokens.Count && tokens[at].Is("RECURSIVE")) at++;
+        while (at < tokens.Count && tokens[at].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName)
+        {
+            var name = tokens[at++].Value;
+            List<string>? columns = null;
+            if (at < tokens.Count && tokens[at].IsSymbol("("))
+            {
+                var close = SqlQueryModel.Close(tokens, at);
+                columns = tokens.Skip(at + 1).Take(close - at - 1).Where(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName)
+                    .Select(t => t.Value).ToList();
+                at = close + 1;
+            }
+
+            if (at < tokens.Count && tokens[at].Is("AS")) at++;
+            while (at < tokens.Count && (tokens[at].Is("NOT") || tokens[at].Is("MATERIALIZED"))) at++;
+            if (at >= tokens.Count || !tokens[at].IsSymbol("(")) break;
+
+            var end = SqlQueryModel.Close(tokens, at);
+            var body = text[tokens[at].End..tokens[end].Start].Trim();
+            var (anchor, recursive) = Recursion(name, body);
+            ctes.Add(new CteText(name, columns, body, anchor, recursive));
+            at = end + 1;
+            if (at < tokens.Count && tokens[at].IsSymbol(",")) at++;
+        }
+
+        return ctes;
+    }
+
+    // A UNION whose later part reads the CTE itself: the anchor before it, the recursive part after.
+    private static (string? Anchor, string? Recursive) Recursion(string name, string body)
+    {
+        var tokens = SqlText.Tokens(body);
+        var depth = 0;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].IsSymbol("(")) depth++;
+            else if (tokens[i].IsSymbol(")")) depth--;
+            else if (depth == 0 && tokens[i].Is("UNION"))
+            {
+                var after = i + 1 < tokens.Count && tokens[i + 1].Is("ALL") ? i + 2 : i + 1;
+                var readsItself = tokens.Skip(after).Any(t => string.Equals(t.Value, name, StringComparison.OrdinalIgnoreCase)
+                    && t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName);
+                if (!readsItself || after >= tokens.Count) return (null, null);
+                return (body[..tokens[i].Start].Trim(), body[tokens[after].Start..].Trim());
+            }
+        }
+
+        return (null, null);
+    }
+}

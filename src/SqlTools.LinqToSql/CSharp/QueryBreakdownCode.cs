@@ -1,0 +1,248 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SqlTools.SqlBreakdown.Classes;
+using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
+using static SqlTools.Breakdowns.LinqToSql.CSharpCode;
+
+namespace SqlTools.Breakdowns.LinqToSql;
+
+/// <summary>
+/// Reads a <see cref="SqlServerQueryBreakdown"/> built in C# code, clause by clause, from its text (#65).
+/// The C# is parsed, never compiled or run.
+/// </summary>
+public static class QueryBreakdownCode
+{
+    private static readonly string[] ConstructorParameters = ["selectClause", "fromClause", "whereClause", "orderByClause"];
+
+    private static readonly Dictionary<string, Func<SqlServerQueryBreakdown, ISqlClause>> ClauseProperties = new(StringComparer.Ordinal)
+    {
+        ["SelectClause"] = q => q.SelectClause,
+        ["FromClause"] = q => q.FromClause,
+        ["WhereClause"] = q => q.WhereClause,
+        ["GroupByClause"] = q => q.GroupByClause,
+        ["HavingClause"] = q => q.HavingClause,
+        ["OrderByClause"] = q => q.OrderByClause,
+    };
+
+    private const string WhatIsRead =
+        "Only new QueryBreakdown(…), lines setting its clauses such as query.WhereClause.Clause = \"…\", query.AddWhereClause(\"…\"), query.AddWithClause(\"Name\", \"…\") and query.AddParameter(\"@name\", value) can be read.";
+
+    /// <summary>
+    /// Reads C# that builds a <c>QueryBreakdown</c>: <c>new QueryBreakdown(…)</c> with text for its
+    /// clauses, then lines setting its clauses, such as <c>query.GroupByClause.Clause = "c.Name";</c>.
+    /// </summary>
+    /// <remarks>
+    /// The constructor's arguments can be given in order or by name (<c>selectClause</c>,
+    /// <c>fromClause</c>, <c>whereClause</c>, <c>orderByClause</c>). Each clause is text: a string
+    /// literal of any kind, including a raw <c>"""</c> string, or literals joined with <c>+</c>.
+    /// <c>AddWhereClause("…")</c> adds a condition with AND, and <c>AddParameter("@name", value)</c> sets a
+    /// parameter's value. Using lines and comments are skipped. Anything else is refused with its line.
+    /// </remarks>
+    /// <param name="csharp">The C#.</param>
+    /// <returns>The breakdown the C# builds.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="csharp"/> is null.</exception>
+    /// <exception cref="CSharpQueryException">The C# has a syntax error, or code that isn't read.</exception>
+    public static SqlServerQueryBreakdown Parse(string csharp)
+    {
+        var statements = ReadStatements(csharp);
+        var query = new SqlServerQueryBreakdown();
+        string? name = null;
+        var created = false;
+
+        foreach (var statement in statements)
+        {
+            var expression = statement.Expression!;
+            if (expression is BaseObjectCreationExpressionSyntax creation && IsQueryBreakdown(creation))
+            {
+                if (created)
+                {
+                    throw Problem(statement.Node, "There's already a QueryBreakdown. Build one per query.");
+                }
+
+                Construct(query, creation);
+                name = statement.Name;
+                created = true;
+                continue;
+            }
+
+            if (!created)
+            {
+                throw Problem(statement.Node, $"Start with new QueryBreakdown(…). {WhatIsRead}");
+            }
+
+            switch (expression)
+            {
+                case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression):
+                    Assign(query, assignment, name);
+                    break;
+                case InvocationExpressionSyntax call:
+                    Invoke(query, call, name);
+                    break;
+                default:
+                    throw Problem(statement.Node, WhatIsRead);
+            }
+        }
+
+        if (!created)
+        {
+            throw new CSharpQueryException(0, "There's no new QueryBreakdown(…) in the C#.");
+        }
+
+        if (string.IsNullOrWhiteSpace(query.SelectClause.Clause) || string.IsNullOrWhiteSpace(query.FromClause.Clause))
+        {
+            throw new CSharpQueryException(0, "The QueryBreakdown needs a SELECT and a FROM, such as new QueryBreakdown(\"c.Name\", \"dbo.Customers c\").");
+        }
+
+        return query;
+    }
+
+    /// <summary>Tries to read C# that builds a <c>QueryBreakdown</c>. See <see cref="Parse(string)"/>.</summary>
+    /// <param name="csharp">The C#.</param>
+    /// <param name="result">The breakdown, or null when the C# can't be read.</param>
+    /// <param name="errorMessage">Why it can't be read, starting with the line, or null.</param>
+    /// <returns>True when the C# was read.</returns>
+    public static bool TryParse(string csharp, out SqlServerQueryBreakdown? result, out string? errorMessage)
+    {
+        try
+        {
+            result = Parse(csharp);
+            errorMessage = null;
+            return true;
+        }
+        catch (CSharpQueryException ex)
+        {
+            result = null;
+            errorMessage = ex.Message;
+            return false;
+        }
+    }
+
+    private static bool IsQueryBreakdown(BaseObjectCreationExpressionSyntax creation) =>
+        creation is ObjectCreationExpressionSyntax named && RightName(named.Type) is "QueryBreakdown" or "LinqQueryBreakdown";
+
+    private static void Construct(SqlServerQueryBreakdown query, BaseObjectCreationExpressionSyntax creation)
+    {
+        if (creation.Initializer is not null)
+        {
+            throw Problem(creation.Initializer, "Set the clauses after new QueryBreakdown(…), such as query.WhereClause.Clause = \"…\";, not in { }.");
+        }
+
+        var arguments = creation.ArgumentList?.Arguments ?? default;
+        if (arguments.Count > ConstructorParameters.Length)
+        {
+            throw Problem(creation, "new QueryBreakdown(…) takes at most four clauses: selectClause, fromClause, whereClause and orderByClause.");
+        }
+
+        var given = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var argument = arguments[i];
+            var parameter = argument.NameColon?.Name.Identifier.ValueText ?? ConstructorParameters[i];
+            if (!ConstructorParameters.Contains(parameter))
+            {
+                throw Problem(argument, $"new QueryBreakdown(…) has no parameter {parameter}. It has {string.Join(", ", ConstructorParameters)}.");
+            }
+
+            if (!given.Add(parameter))
+            {
+                throw Problem(argument, $"{parameter} is given twice.");
+            }
+
+            var text = Text(argument.Expression)
+                ?? throw Problem(argument, $"{parameter} should be text in quotes, such as \"c.Name\".");
+            var clause = parameter switch
+            {
+                "selectClause" => query.SelectClause,
+                "fromClause" => query.FromClause,
+                "whereClause" => query.WhereClause,
+                _ => (ISqlClause)query.OrderByClause,
+            };
+            clause.Clause = text.Trim();
+        }
+    }
+
+    private static void Assign(SqlServerQueryBreakdown query, AssignmentExpressionSyntax assignment, string? name)
+    {
+        // query.WhereClause.Clause = "…"
+        if (assignment.Left is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Clause", Expression: MemberAccessExpressionSyntax property }
+            || !ClauseProperties.TryGetValue(property.Name.Identifier.ValueText, out var clause))
+        {
+            throw Problem(assignment, $"Only a clause can be set, such as {name ?? "query"}.WhereClause.Clause = \"…\". The clauses are {string.Join(", ", ClauseProperties.Keys)}.");
+        }
+
+        CheckTarget(property.Expression, name);
+        var text = Text(assignment.Right)
+            ?? throw Problem(assignment.Right, $"{property.Name.Identifier.ValueText}.Clause should be text in quotes.");
+        clause(query).Clause = text.Trim();
+    }
+
+    private static void Invoke(SqlServerQueryBreakdown query, InvocationExpressionSyntax call, string? name)
+    {
+        if (call.Expression is not MemberAccessExpressionSyntax member)
+        {
+            throw Problem(call, $"{Brief(call.Expression)} isn't allowed here. {WhatIsRead}");
+        }
+
+        var method = member.Name.Identifier.ValueText;
+        var arguments = call.ArgumentList.Arguments;
+        switch (method)
+        {
+            case "AddWhereClause" when arguments.Count == 1:
+                {
+                    CheckTarget(member.Expression, name);
+                    var text = Text(arguments[0].Expression)
+                        ?? throw Problem(arguments[0], "AddWhereClause takes text in quotes, such as \"c.IsActive = 1\".");
+                    query.AddWhereClause(text.Trim());
+                    break;
+                }
+
+            case "AddParameter" when arguments.Count == 2:
+                {
+                    CheckTarget(member.Expression, name);
+                    var parameter = Text(arguments[0].Expression)
+                        ?? throw Problem(arguments[0], "The parameter's name should be text in quotes, such as \"@since\".");
+                    if (!TryValue(arguments[1].Expression, out var value) || value is null)
+                    {
+                        throw Problem(arguments[1], "The parameter's value should be a number, text, true, false or new DateTime(…).");
+                    }
+
+                    query.AddParameter(parameter, value);
+                    break;
+                }
+
+            case "AddWithClause" when arguments.Count == 2:
+                {
+                    // #68: query.AddWithClause("Name", "SELECT …"), as QueryCSharp.ToQueryBreakdownCode writes a CTE.
+                    CheckTarget(member.Expression, name);
+                    var table = Text(arguments[0].Expression)
+                        ?? throw Problem(arguments[0], "The CTE's name should be text in quotes, such as \"Recent\".");
+                    var sql = Text(arguments[1].Expression)
+                        ?? throw Problem(arguments[1], "The CTE's query should be text in quotes.");
+                    try
+                    {
+                        query.AddWithClause(table.Trim(), sql.Trim());
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        throw Problem(call, $"The CTE {table} couldn't be added: {ex.Message}");
+                    }
+
+                    break;
+                }
+
+            default:
+                throw Problem(call, $"{Brief(member)} isn't allowed here. {WhatIsRead}");
+        }
+    }
+
+    private static void CheckTarget(ExpressionSyntax target, string? name)
+    {
+        if (target is not IdentifierNameSyntax identifier || (name is not null && identifier.Identifier.ValueText != name))
+        {
+            throw Problem(target, name is null
+                ? "Keep the QueryBreakdown in a variable, such as var query = new QueryBreakdown(…);, and set its clauses through it."
+                : $"{Brief(target)} isn't the QueryBreakdown; that's {name}.");
+        }
+    }
+}

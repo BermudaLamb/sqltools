@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <!-- NuGet Package Metadata -->
+    <PackageId>SqlTools</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Lambda Associates</Authors>
+    <Company>Lambda Associates</Company>
+    <Product>SQL Utilities - Core</Product>
+    <Description>Core library for SQL utilities providing common interfaces, base classes, expression trees, and utilities for SQL query manipulation. Use SqlTools.SqlServer or SqlTools.Snowflake for dialect-specific implementations.</Description>
+    <PackageTags>sql;query-builder;sql-parser;database;core;abstractions</PackageTags>
+    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
+    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>Initial release with core SQL utilities, interfaces, and base classes for building SQL dialect-specific implementations.</PackageReleaseNotes>
+    <Copyright>Copyright © Lambda Associates 2024-2026</Copyright>
+
+    <!-- Build Configuration -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>symbols.nupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- Code Analysis -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="SqlTools\**" />
+    <EmbeddedResource Remove="SqlTools\**" />
+    <None Remove="SqlTools\**" />
+  </ItemGroup>
+
+</Project>

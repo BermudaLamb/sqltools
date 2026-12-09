@@ -1,0 +1,488 @@
+using System.Globalization;
+using System.Text;
+
+namespace SqlTools.Breakdowns.LinqToSql;
+
+/// <summary>The SQL dialects <see cref="SqlDialectConverter"/> converts between.</summary>
+public enum SqlDialect
+{
+    /// <summary>Microsoft SQL Server (T-SQL).</summary>
+    SqlServer,
+
+    /// <summary>PostgreSQL.</summary>
+    PostgreSql,
+
+    /// <summary>Snowflake.</summary>
+    Snowflake,
+}
+
+/// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
+/// <param name="Sql">The converted SQL. Comments and layout are kept.</param>
+/// <param name="Converted">What changed, such as <c>TOP (10) → LIMIT 10</c>, once each.</param>
+/// <param name="KeptAsWritten">What has no direct form in the target dialect, so was left as it was, and why.</param>
+public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, IReadOnlyList<string> KeptAsWritten);
+
+/// <summary>
+/// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
+/// OFFSET), quoted names, parameters, the default schema and common functions. It rewrites only the
+/// tokens that differ, so comments and layout are kept. Anything with no direct form in the target
+/// dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
+/// </summary>
+public static class SqlDialectConverter
+{
+    /// <summary>Converts <paramref name="sql"/> from one dialect to another.</summary>
+    /// <param name="sql">The SQL.</param>
+    /// <param name="from">The dialect it is written in.</param>
+    /// <param name="to">The dialect to write it in.</param>
+    /// <returns>The converted SQL, with what changed and what didn't.</returns>
+    public static SqlConversion Convert(string sql, SqlDialect from, SqlDialect to)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        if (from == to)
+        {
+            return new SqlConversion(sql, [], []);
+        }
+
+        var run = new Run(from, to);
+        var text = run.Rewrite(sql);
+        return new SqlConversion(text, run.Converted, run.Kept);
+    }
+
+    private static string Name(SqlDialect dialect) => dialect switch
+    {
+        SqlDialect.SqlServer => "SQL Server",
+        SqlDialect.PostgreSql => "PostgreSQL",
+        _ => "Snowflake",
+    };
+
+    /// <summary>One conversion: its dialects and the notes it gathers, shared by nested rewrites.</summary>
+    private sealed class Run(SqlDialect from, SqlDialect to)
+    {
+        private static readonly HashSet<string> DateParts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "year", "quarter", "month", "week", "day", "hour", "minute", "second",
+        };
+
+        public List<string> Converted { get; } = [];
+
+        public List<string> Kept { get; } = [];
+
+        private bool ToSqlServer => to == SqlDialect.SqlServer;
+
+        private void Change(string note)
+        {
+            if (!Converted.Contains(note, StringComparer.Ordinal)) Converted.Add(note);
+        }
+
+        private void Keep(string note)
+        {
+            if (!Kept.Contains(note, StringComparer.Ordinal)) Kept.Add(note);
+        }
+
+        /// <summary>A SELECT's scope: where TOP goes, whether it has ORDER BY, and the LIMIT a TOP becomes.</summary>
+        private sealed class Scope
+        {
+            public int? AfterSelect { get; set; }
+            public bool OrderBy { get; set; }
+            public string? Limit { get; set; }
+            public int LastEnd { get; set; } = -1;
+        }
+
+        private readonly record struct Edit(int Start, int End, string Text);
+
+        public string Rewrite(string sql)
+        {
+            var tokens = SqlText.Tokens(sql);
+            var edits = new List<Edit>();
+            var scopes = new Stack<Scope>();
+            scopes.Push(new Scope());
+            var multiline = sql.Contains('\n', StringComparison.Ordinal);
+
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                var t = tokens[i];
+                var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
+                var previous = i > 0 ? tokens[i - 1] : (SqlToken?)null;
+
+                if (t.IsSymbol("("))
+                {
+                    scopes.Peek().LastEnd = t.End;
+                    scopes.Push(new Scope());
+                    continue;
+                }
+
+                if (t.IsSymbol(")"))
+                {
+                    if (scopes.Count > 1) CloseScope(scopes.Pop(), edits, " ");
+                    scopes.Peek().LastEnd = t.End;
+                    continue;
+                }
+
+                var scope = scopes.Peek();
+                scope.LastEnd = t.End;
+
+                switch (t.Kind)
+                {
+                    case SqlTokenKind.QuotedName:
+                        Quote(sql, t, edits);
+                        continue;
+                    case SqlTokenKind.Parameter:
+                        // @@ROWCOUNT is a system function, not a parameter.
+                        if (previous is not { } at || !at.IsSymbol("@") || at.End != t.Start) Parameter(t, edits);
+                        continue;
+                    case SqlTokenKind.Symbol:
+                        Symbol(t, previous, next, edits);
+                        continue;
+                    case not SqlTokenKind.Word:
+                        continue;
+                }
+
+                if (t.Is("SELECT"))
+                {
+                    var after = i + 1;
+                    if (after < tokens.Count && (tokens[after].Is("DISTINCT") || tokens[after].Is("ALL"))) after++;
+                    scope.AfterSelect = tokens[after - 1].End;
+                    if (after < tokens.Count && tokens[after].Is("TOP") && !ToSqlServer)
+                    {
+                        i = Top(sql, tokens, after, scope, edits) - 1;
+                    }
+
+                    continue;
+                }
+
+                if (t.Is("ORDER") && next is { } by && by.Is("BY"))
+                {
+                    scope.OrderBy = true;
+                    continue;
+                }
+
+                if (t.Is("OFFSET") || t.Is("LIMIT") || t.Is("FETCH"))
+                {
+                    i = Paging(sql, tokens, i, scope, edits) - 1;
+                    continue;
+                }
+
+                if (next is { } open && open.IsSymbol("(") && !(previous is { } dot && dot.IsSymbol(".")))
+                {
+                    var skipTo = Function(sql, tokens, i, edits);
+                    if (skipTo > i) i = skipTo - 1;
+                    continue;
+                }
+
+                Word(tokens, i, edits);
+            }
+
+            CloseScope(scopes.Peek(), edits, multiline ? "\n" : " ");
+
+            var text = new StringBuilder(sql);
+            foreach (var edit in edits.OrderByDescending(e => e.Start).ThenByDescending(e => e.End))
+            {
+                text.Remove(edit.Start, edit.End - edit.Start).Insert(edit.Start, edit.Text);
+            }
+
+            return text.ToString();
+        }
+
+        private static void CloseScope(Scope scope, List<Edit> edits, string gap)
+        {
+            if (scope.Limit is not null && scope.LastEnd >= 0)
+            {
+                edits.Add(new Edit(scope.LastEnd, scope.LastEnd, gap + scope.Limit));
+            }
+        }
+
+        // ---- Names, parameters and symbols ----
+
+        private void Quote(string sql, SqlToken t, List<Edit> edits)
+        {
+            var bracket = sql[t.Start] == '[';
+            if (ToSqlServer == bracket) return;
+            if (ToSqlServer)
+            {
+                edits.Add(new Edit(t.Start, t.End, $"[{t.Value}]"));
+                Change("\"names\" → [names]");
+            }
+            else
+            {
+                edits.Add(new Edit(t.Start, t.End, $"\"{t.Value}\""));
+                Change("[names] → \"names\"");
+            }
+        }
+
+        private void Parameter(SqlToken t, List<Edit> edits)
+        {
+            var sigil = t.Value[0];
+            var name = t.Value[1..];
+            string? written = null;
+            if (ToSqlServer && sigil != '@')
+            {
+                written = sigil == '$' ? $"@p{name}" : $"@{name}";
+            }
+            else if (!ToSqlServer && sigil == '@')
+            {
+                written = $":{name}";
+            }
+            else if (to == SqlDialect.Snowflake && sigil == '$')
+            {
+                written = $":p{name}";
+            }
+
+            if (written is null) return;
+            edits.Add(new Edit(t.Start, t.End, written));
+            Change($"{t.Value} → {written}");
+        }
+
+        private void Symbol(SqlToken t, SqlToken? previous, SqlToken? next, List<Edit> edits)
+        {
+            if (t.Value == "||" && ToSqlServer)
+            {
+                edits.Add(new Edit(t.Start, t.End, "+"));
+                Change("|| → + to join text");
+            }
+            else if (t.Value == "+" && !ToSqlServer && from == SqlDialect.SqlServer
+                && (previous is { Kind: SqlTokenKind.String } || next is { Kind: SqlTokenKind.String }))
+            {
+                edits.Add(new Edit(t.Start, t.End, "||"));
+                Change("+ → || to join text");
+            }
+            else if (t.Value == "::" && ToSqlServer)
+            {
+                Keep("A :: cast has no SQL Server form, so it is kept as written. SQL Server would use CAST(value AS type).");
+            }
+        }
+
+        private void Word(List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var t = tokens[i];
+            var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
+            var isSchema = next is { } dot && dot.IsSymbol(".") && i + 2 < tokens.Count
+                && tokens[i + 2].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName
+                && !(i + 3 < tokens.Count && tokens[i + 3].IsSymbol("."));
+            if (isSchema && ToSqlServer && t.Value.Equals("public", StringComparison.OrdinalIgnoreCase))
+            {
+                edits.Add(new Edit(t.Start, t.End, "dbo"));
+                Change($"{t.Value} → dbo");
+                return;
+            }
+
+            if (isSchema && !ToSqlServer && from == SqlDialect.SqlServer && t.Value.Equals("dbo", StringComparison.OrdinalIgnoreCase))
+            {
+                var schema = to == SqlDialect.Snowflake ? "PUBLIC" : "public";
+                edits.Add(new Edit(t.Start, t.End, schema));
+                Change($"dbo → {schema}");
+                return;
+            }
+
+            if (ToSqlServer && (t.Is("ILIKE") || t.Is("INTERVAL") || t.Is("QUALIFY")))
+            {
+                Keep($"{t.Value.ToUpperInvariant()} has no SQL Server form, so it is kept as written.");
+            }
+            else if (to == SqlDialect.PostgreSql && t.Is("QUALIFY"))
+            {
+                Keep("QUALIFY has no PostgreSQL form, so it is kept as written. PostgreSQL would filter a subquery instead.");
+            }
+        }
+
+        // ---- Functions ----
+
+        private int Function(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var t = tokens[i];
+            var close = SqlQueryModel.Close(tokens, i + 1);
+            var call = SqlText.Between(sql, tokens, i, Math.Min(close, tokens.Count - 1));
+            var name = t.Value.ToUpperInvariant();
+
+            string? Rename(string to)
+            {
+                edits.Add(new Edit(t.Start, t.End, to));
+                Change($"{name}() → {to}()");
+                return to;
+            }
+
+            switch (name)
+            {
+                case "GETDATE" or "GETUTCDATE" or "SYSDATETIME" when !ToSqlServer:
+                    Rename(to == SqlDialect.PostgreSql ? "NOW" : "CURRENT_TIMESTAMP");
+                    return i + 1;
+                case "NOW" when to != SqlDialect.PostgreSql:
+                    Rename(ToSqlServer ? "GETDATE" : "CURRENT_TIMESTAMP");
+                    return i + 1;
+                case "ISNULL" when !ToSqlServer:
+                case "NVL" or "IFNULL" when to == SqlDialect.PostgreSql:
+                    Rename("COALESCE");
+                    return i + 1;
+                case "NVL" or "IFNULL" when ToSqlServer:
+                    Rename("ISNULL");
+                    return i + 1;
+                case "LEN" when !ToSqlServer:
+                    Rename("LENGTH");
+                    return i + 1;
+                case "LENGTH" or "CHAR_LENGTH" when ToSqlServer:
+                    Rename("LEN");
+                    return i + 1;
+                case "IIF" when to == SqlDialect.Snowflake:
+                    Rename("IFF");
+                    return i + 1;
+                case "IFF" when ToSqlServer:
+                    Rename("IIF");
+                    return i + 1;
+                case "DATEADD" when to == SqlDialect.PostgreSql:
+                    return DateAdd(sql, tokens, i, close, call, edits);
+                case "FORMAT" when !ToSqlServer:
+                    Keep($"{call} has no direct {Name(to)} form, so it is kept as written. {Name(to)} would use TO_CHAR(value, format), with its own format codes.");
+                    break;
+                case "CHARINDEX" when to == SqlDialect.PostgreSql:
+                    Keep($"{call} has no direct PostgreSQL form, so it is kept as written. PostgreSQL would use STRPOS(text, part), with the arguments the other way round.");
+                    break;
+                case "DATEDIFF" or "DATEPART" or "DATENAME" or "EOMONTH" or "IIF" or "CONVERT" or "TRY_CONVERT" when to == SqlDialect.PostgreSql:
+                case "EOMONTH" or "CONVERT" or "TRY_CONVERT" or "DATENAME" when to == SqlDialect.Snowflake:
+                    Keep($"{call} has no direct {Name(to)} form, so it is kept as written.");
+                    break;
+                case "DATE_TRUNC" or "TO_CHAR" or "TO_DATE" or "STRPOS" or "ARRAY_AGG" or "LISTAGG" or "GENERATE_SERIES" or "SPLIT_PART" when ToSqlServer:
+                    Keep($"{call} has no direct SQL Server form, so it is kept as written.");
+                    break;
+            }
+
+            return i + 1;
+        }
+
+        /// <summary>DATEADD(day, -30, x) → (x + INTERVAL '-30 day') for PostgreSQL, when the amount is a number.</summary>
+        private int DateAdd(string sql, List<SqlToken> tokens, int i, int close, string call, List<Edit> edits)
+        {
+            var args = SqlText.Split(tokens, i + 2, close - 1, t => t.IsSymbol(","));
+            var amount = args.Count == 3 ? SqlText.Between(sql, tokens, args[1].First, args[1].Last).Replace(" ", string.Empty, StringComparison.Ordinal) : null;
+            if (args.Count != 3 || args[0].First != args[0].Last || !DateParts.Contains(tokens[args[0].First].Value)
+                || !decimal.TryParse(amount, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
+            {
+                Keep($"{call} has no direct PostgreSQL form, so it is kept as written. PostgreSQL would add an INTERVAL.");
+                return i + 1;
+            }
+
+            var part = tokens[args[0].First].Value.ToLowerInvariant();
+            var value = sql[tokens[args[2].First].Start..tokens[args[2].Last].End];
+            var converted = Rewrite(value);
+            var text = $"({converted} + INTERVAL '{amount} {part}')";
+            edits.Add(new Edit(tokens[i].Start, tokens[close].End, text));
+            Change($"DATEADD({part}, n, x) → x + INTERVAL 'n {part}'");
+            return close + 1;
+        }
+
+        // ---- Paging ----
+
+        /// <summary>SELECT TOP (n): removed here, and LIMIT n added at the end of its SELECT.</summary>
+        private int Top(string sql, List<SqlToken> tokens, int at, Scope scope, List<Edit> edits)
+        {
+            int last;
+            string count;
+            if (at + 1 < tokens.Count && tokens[at + 1].IsSymbol("("))
+            {
+                last = SqlQueryModel.Close(tokens, at + 1);
+                count = SqlText.Between(sql, tokens, at + 2, last - 1);
+            }
+            else if (at + 1 < tokens.Count)
+            {
+                last = at + 1;
+                count = tokens[last].Value;
+            }
+            else
+            {
+                return at + 1;
+            }
+
+            var following = last + 1 < tokens.Count ? tokens[last + 1] : (SqlToken?)null;
+            if (following is { } percent && (percent.Is("PERCENT") || percent.Is("WITH")))
+            {
+                Keep($"TOP {count} {percent.Value.ToUpperInvariant()}… has no direct {Name(to)} form, so it is kept as written.");
+                return last + 1;
+            }
+
+            var end = following?.Start ?? tokens[last].End;
+            edits.Add(new Edit(tokens[at].Start, end, string.Empty));
+            var original = SqlText.Between(sql, tokens, at, last);
+            scope.Limit = $"LIMIT {count}";
+            Change($"{original} → LIMIT {count}");
+            return last + 1;
+        }
+
+        /// <summary>OFFSET … FETCH ↔ LIMIT … OFFSET, at the end of a SELECT.</summary>
+        private int Paging(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
+        {
+            // Read the whole paging tail: OFFSET n [ROW|ROWS], FETCH FIRST|NEXT m ROW|ROWS ONLY, LIMIT m|ALL.
+            string? offset = null;
+            string? limit = null;
+            var limitAll = false;
+            var at = i;
+            var last = i;
+            while (at < tokens.Count)
+            {
+                if (tokens[at].Is("OFFSET") && at + 1 < tokens.Count)
+                {
+                    offset = tokens[at + 1].Value;
+                    at += 2;
+                    if (at < tokens.Count && (tokens[at].Is("ROWS") || tokens[at].Is("ROW"))) at++;
+                }
+                else if (tokens[at].Is("FETCH") && at + 2 < tokens.Count)
+                {
+                    limit = tokens[at + 2].Value;
+                    at += 3;
+                    while (at < tokens.Count && (tokens[at].Is("ROWS") || tokens[at].Is("ROW") || tokens[at].Is("ONLY"))) at++;
+                }
+                else if (tokens[at].Is("LIMIT") && at + 1 < tokens.Count)
+                {
+                    limitAll = tokens[at + 1].Is("ALL");
+                    limit = limitAll ? null : tokens[at + 1].Value;
+                    at += 2;
+                }
+                else
+                {
+                    break;
+                }
+
+                last = at - 1;
+            }
+
+            var original = SqlText.Between(sql, tokens, i, last);
+            if (!ToSqlServer)
+            {
+                if (!tokens[i].Is("LIMIT") || tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH")))
+                {
+                    var text = string.Join(' ', new[] { limit is null ? null : $"LIMIT {limit}", offset is null ? null : $"OFFSET {offset}" }.OfType<string>());
+                    if (text != original)
+                    {
+                        edits.Add(new Edit(tokens[i].Start, tokens[last].End, text));
+                        Change($"{original} → {text}");
+                    }
+                }
+
+                return last + 1;
+            }
+
+            if (limit is null && offset is null)
+            {
+                // LIMIT ALL: no limit at all.
+                if (limitAll) edits.Add(new Edit(i > 0 ? tokens[i - 1].End : tokens[i].Start, tokens[last].End, string.Empty));
+                return last + 1;
+            }
+
+            // LIMIT alone is TOP, which needs no ORDER BY.
+            if (offset is null && scope.AfterSelect is { } select)
+            {
+                edits.Add(new Edit(i > 0 ? tokens[i - 1].End : tokens[i].Start, tokens[last].End, string.Empty));
+                edits.Add(new Edit(select, select, $" TOP ({limit})"));
+                Change($"{original} → TOP ({limit})");
+                return last + 1;
+            }
+
+            var fetch = $"OFFSET {offset ?? "0"} ROWS" + (limit is null ? string.Empty : $" FETCH NEXT {limit} ROWS ONLY");
+            if (!scope.OrderBy)
+            {
+                fetch = "ORDER BY (SELECT NULL) " + fetch;
+                Change("OFFSET needs an ORDER BY in SQL Server, so ORDER BY (SELECT NULL) was added");
+            }
+
+            edits.Add(new Edit(tokens[i].Start, tokens[last].End, fetch));
+            Change($"{original} → {fetch}");
+            return last + 1;
+        }
+    }
+}

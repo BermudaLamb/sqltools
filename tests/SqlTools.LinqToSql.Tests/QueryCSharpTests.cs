@@ -1,0 +1,361 @@
+using SqlTools.Breakdowns.LinqToSql;
+using SqlServerQuery = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
+
+namespace SqlTools.LinqToSql.Tests;
+
+/// <summary>
+/// Any query's breakdown written as C#: LINQ in query or method syntax, or QueryBreakdown code (#68).
+/// </summary>
+[TestFixture]
+public class QueryCSharpTests
+{
+    private const string Joins = """
+        SELECT c.CustomerId, c.Name, COUNT(o.OrderId) AS OrderCount, SUM(o.Total) AS Revenue
+        FROM dbo.Customers c
+        INNER JOIN dbo.Orders o ON o.CustomerId = c.CustomerId
+        WHERE o.OrderDate >= @since
+        GROUP BY c.CustomerId, c.Name
+        HAVING SUM(o.Total) > 1000
+        ORDER BY Revenue DESC
+        """;
+
+    private static SqlServerQuery Query(string sql) => SqlServerQuery.Parse(sql);
+
+    private static string Linq(string sql, LinqSyntax syntax = LinqSyntax.Query) =>
+        Query(sql).ToLinq(syntax).Code.ReplaceLineEndings("\n");
+
+    private static string Body(string code) => code[code.IndexOf("var query", StringComparison.Ordinal)..];
+
+    [Test]
+    public void Writes_joins_a_group_and_having_in_query_syntax()
+    {
+        var code = Query(Joins).ToLinq();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code.IsComplete, Is.True, string.Join("; ", code.NotInLinq));
+            Assert.That(code.Code, Does.StartWith("// The query as LINQ to SQL, in query syntax."));
+            Assert.That(code.Code, Does.Contain("DateTime since = default; // @since: give it its value."));
+            Assert.That(Body(code.Code), Is.EqualTo("""
+                var query =
+                    from c in db.Customers
+                    join o in db.Orders on c.CustomerId equals o.CustomerId
+                    where o.OrderDate >= since
+                    group o by new { c.CustomerId, c.Name } into g
+                    where g.Sum(o => o.Total) > 1000
+                    orderby g.Sum(o => o.Total) descending
+                    select new
+                    {
+                        g.Key.CustomerId,
+                        g.Key.Name,
+                        OrderCount = g.Count(o => o.OrderId != null),
+                        Revenue = g.Sum(o => o.Total),
+                    };
+                """.ReplaceLineEndings("\n")));
+        });
+    }
+
+    [Test]
+    public void Writes_joins_a_group_and_having_in_method_syntax()
+    {
+        Assert.That(Body(Linq(Joins, LinqSyntax.Method)), Is.EqualTo("""
+            var query = db.Customers
+                .Join(db.Orders, c => c.CustomerId, o => o.CustomerId, (c, o) => new { c, o })
+                .Where(x => x.o.OrderDate >= since)
+                .GroupBy(x => new { x.c.CustomerId, x.c.Name })
+                .Where(g => g.Sum(x => x.o.Total) > 1000)
+                .OrderByDescending(g => g.Sum(x => x.o.Total))
+                .Select(g => new
+                {
+                    g.Key.CustomerId,
+                    g.Key.Name,
+                    OrderCount = g.Count(x => x.o.OrderId != null),
+                    Revenue = g.Sum(x => x.o.Total),
+                });
+            """.ReplaceLineEndings("\n")));
+    }
+
+    [TestCase(LinqSyntax.Query)]
+    [TestCase(LinqSyntax.Method)]
+    public void The_LINQ_reads_back_as_the_same_query(LinqSyntax syntax)
+    {
+        var code = Query(Joins).ToLinq(syntax);
+        Assert.That(code.CanRead(), Is.True, code.Code);
+
+        var read = LinqQueryBreakdown.Parse(code.Code);
+        Assert.Multiple(() =>
+        {
+            Assert.That(read.WhereClause.Clause, Is.EqualTo("o.OrderDate >= @since"));
+            Assert.That(read.GroupByClause.Clause, Is.EqualTo("c.CustomerId, c.Name"));
+            Assert.That(read.HavingClause.Clause, Is.EqualTo("SUM(o.Total) > 1000"));
+        });
+    }
+
+    [Test]
+    public void Writes_a_simple_filter_and_order_with_the_row_as_it_is()
+    {
+        var sql = "SELECT * FROM dbo.Products p WHERE p.Price > 10 AND p.Name LIKE 'Choc%' ORDER BY p.Name";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Body(Linq(sql)), Is.EqualTo("""
+                var query =
+                    from p in db.Products
+                    where p.Price > 10
+                        && p.Name.StartsWith("Choc")
+                    orderby p.Name
+                    select p;
+                """.ReplaceLineEndings("\n")));
+            Assert.That(Body(Linq(sql, LinqSyntax.Method)), Is.EqualTo("""
+                var query = db.Products
+                    .Where(p => p.Price > 10 && p.Name.StartsWith("Choc"))
+                    .OrderBy(p => p.Name);
+                """.ReplaceLineEndings("\n")));
+        });
+    }
+
+    [Test]
+    public void Writes_top_and_distinct_as_Distinct_and_Take()
+    {
+        var code = Linq("SELECT DISTINCT TOP (10) c.City FROM Customers c ORDER BY c.City");
+
+        Assert.That(Body(code), Is.EqualTo("""
+            var query = (
+                from c in db.Customers
+                orderby c.City
+                select new { c.City })
+                .Distinct()
+                .Take(10);
+            """.ReplaceLineEndings("\n")));
+    }
+
+    [Test]
+    public void Writes_offset_and_fetch_as_Skip_and_Take()
+    {
+        var code = Linq("SELECT o.OrderId FROM Orders o ORDER BY o.OrderDate DESC OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY", LinqSyntax.Method);
+
+        Assert.That(code, Does.EndWith("""
+                .OrderByDescending(o => o.OrderDate)
+                .Select(o => new { o.OrderId })
+                .Skip(20)
+                .Take(10);
+            """.ReplaceLineEndings("\n")));
+    }
+
+    [Test]
+    public void Writes_limit_and_offset_as_Skip_and_Take()
+    {
+        // #78: the playground's PostgreSQL and Snowflake paging examples. Needs #74's single LIMIT.
+        const string tail = "\n    .Skip(20)\n    .Take(10);";
+        var postgres = SqlTools.Breakdowns.PostgreSql.QueryBreakdown.Parse(
+            "SELECT u.id, u.email FROM public.users u WHERE u.status = 'active' ORDER BY u.created_at DESC LIMIT 10 OFFSET 20");
+        var snowflake = SqlTools.Breakdowns.Snowflake.QueryBreakdown.Parse(
+            "SELECT ORDER_ID, AMOUNT FROM ANALYTICS.PUBLIC.ORDERS WHERE AMOUNT > 0 ORDER BY ORDER_DATE DESC LIMIT 10 OFFSET 20", false);
+
+        Assert.Multiple(() =>
+        {
+            foreach (var query in new SqlServerQuery[] { postgres, snowflake })
+            {
+                var code = query.ToLinq(LinqSyntax.Method);
+                Assert.That(code.Code, Does.EndWith(tail), code.Code);
+                Assert.That(code.NotInLinq, Is.Empty, code.Code);
+            }
+        });
+    }
+
+    [TestCase("c.Name LIKE '%son%'", "c.Name.Contains(\"son\")")]
+    [TestCase("c.Name LIKE '%son'", "c.Name.EndsWith(\"son\")")]
+    [TestCase("c.Name NOT LIKE 'A%'", "!c.Name.StartsWith(\"A\")")]
+    [TestCase("c.Region IN ('North', 'South')", "(c.Region == \"North\" || c.Region == \"South\")")]
+    [TestCase("c.Age BETWEEN 18 AND 65", "(c.Age >= 18 && c.Age <= 65)")]
+    [TestCase("c.Email IS NULL", "c.Email == null")]
+    [TestCase("c.Email IS NOT NULL", "c.Email != null")]
+    [TestCase("(c.A = 1 OR c.B <> 2)", "(c.A == 1 || c.B != 2)")]
+    [TestCase("UPPER(c.Name) = 'X'", "c.Name.ToUpper() == \"X\"")]
+    [TestCase("YEAR(c.Joined) = 2024", "c.Joined.Year == 2024")]
+    [TestCase("c.Joined >= DATEADD(day, -30, GETDATE())", "c.Joined >= DateTime.Now.AddDays(-30)")]
+    [TestCase("COALESCE(c.Nick, c.Name) = 'Al'", "(c.Nick ?? c.Name) == \"Al\"")]
+    [TestCase("c.Total * 2 + 1 > 10.5", "c.Total * 2 + 1 > 10.5m")]
+    public void Writes_conditions_as_CSharp(string condition, string expected)
+    {
+        var code = Linq($"SELECT c.Name FROM Customers c WHERE {condition}");
+
+        Assert.That(code, Does.Contain($"    where {expected}\n"));
+    }
+
+    [Test]
+    public void Writes_a_left_join_with_DefaultIfEmpty()
+    {
+        var sql = "SELECT c.Name, o.Total FROM Customers c LEFT JOIN Orders o ON o.CustomerId = c.CustomerId";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Linq(sql), Does.Contain("""
+                    join o in db.Orders on c.CustomerId equals o.CustomerId into oJoin
+                    from o in oJoin.DefaultIfEmpty()
+                """.ReplaceLineEndings("\n")));
+            Assert.That(Linq(sql, LinqSyntax.Method), Does.Contain(
+                ".GroupJoin(db.Orders, c => c.CustomerId, o => o.CustomerId, (c, oJoin) => new { c, oJoin })\n"
+                + "    .SelectMany(x => x.oJoin.DefaultIfEmpty(), (x, o) => new { x.c, o })"));
+        });
+    }
+
+    [Test]
+    public void Writes_a_composite_join_key_as_anonymous_objects()
+    {
+        var code = Linq("SELECT a.Id FROM A a INNER JOIN B b ON b.X = a.X AND b.Y = a.Y");
+
+        Assert.That(code, Does.Contain("join b in db.B on new { a.X, a.Y } equals new { b.X, b.Y }"));
+    }
+
+    [Test]
+    public void Counts_without_a_group_by_as_one_group()
+    {
+        var code = Linq("SELECT COUNT(*) AS Total FROM Orders o WHERE o.Total > 0");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("    group o by 1 into g\n"));
+            Assert.That(code, Does.Contain("    select new { Total = g.Count() };"));
+        });
+    }
+
+    [Test]
+    public void A_parameter_with_a_value_is_declared_with_it()
+    {
+        var query = Query("SELECT o.OrderId FROM Orders o WHERE o.OrderDate >= @since AND o.Total > @min");
+        query.AddParameter("@since", new DateTime(2024, 1, 1));
+        query.AddParameter("@min", 100);
+
+        var code = query.ToLinq().Code;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("var since = new DateTime(2024, 1, 1);"));
+            Assert.That(code, Does.Contain("var min = 100;"));
+            Assert.That(code, Does.Contain("where o.OrderDate >= since\n        && o.Total > min"));
+        });
+    }
+
+    [Test]
+    public void SQL_with_no_LINQ_form_is_noted_and_left_out()
+    {
+        var code = Query("""
+            SELECT c.Name, ROW_NUMBER() OVER (ORDER BY c.Name) AS RowNo
+            FROM Customers c
+            RIGHT JOIN Regions r ON r.RegionId = c.RegionId
+            """).ToLinq();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code.IsComplete, Is.False);
+            Assert.That(code.NotInLinq, Has.Count.EqualTo(2));
+            Assert.That(code.Code, Does.Contain("as far as LINQ goes"));
+            Assert.That(code.Code, Does.Contain("// Not in LINQ: RIGHT JOIN Regions r ON r.RegionId = c.RegionId (LINQ has no RIGHT JOIN)"));
+            Assert.That(code.Code, Does.Contain("// Not in LINQ: SELECT ROW_NUMBER() OVER (ORDER BY c.Name) AS RowNo (it's a window function"));
+            Assert.That(code.Code, Does.Contain("select new { c.Name };"));
+        });
+    }
+
+    [Test]
+    public void A_recursive_CTE_is_written_as_far_as_LINQ_goes()
+    {
+        var code = Query("""
+            WITH Org AS (
+                SELECT e.EmployeeId, e.ManagerId, 0 AS Depth FROM dbo.Employees e WHERE e.ManagerId IS NULL
+                UNION ALL
+                SELECT e.EmployeeId, e.ManagerId, o.Depth + 1 FROM dbo.Employees e INNER JOIN Org o ON e.ManagerId = o.EmployeeId
+            )
+            SELECT o.EmployeeId, o.Depth FROM Org o
+            """).ToLinq();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code.IsComplete, Is.False);
+            Assert.That(code.Code, Does.Contain("// Not in LINQ:"));
+            Assert.That(code.Code, Does.Contain("var org ="));
+            Assert.That(code.Code, Does.Contain("from o in org"));
+        });
+    }
+
+    [Test]
+    public void A_CTE_becomes_a_variable_the_query_reads()
+    {
+        var code = Linq("""
+            WITH Recent AS (SELECT o.CustomerId, o.Total FROM Orders o WHERE o.Total > 100)
+            SELECT r.CustomerId FROM Recent r
+            """);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("var recent =\n    from o in db.Orders\n    where o.Total > 100\n    select new { o.CustomerId, o.Total };"));
+            Assert.That(code, Does.Contain("var query =\n    from r in recent\n    select new { r.CustomerId };"));
+        });
+    }
+
+    [Test]
+    public void Writes_QueryBreakdown_code_that_reads_back_as_the_same_clauses()
+    {
+        var query = Query(Joins);
+        query.AddParameter("@since", new DateTime(2024, 1, 1));
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.SqlServer;"));
+            Assert.That(code, Does.Contain("var query = new QueryBreakdown(\n    selectClause: "));
+            Assert.That(code, Does.Contain("query.HavingClause.Clause = \"SUM(o.Total) > 1000\";"));
+            Assert.That(code, Does.Contain("query.AddParameter(\"@since\", new DateTime(2024, 1, 1));"));
+            Assert.That(read.SelectClause.Clause, Is.EqualTo(query.SelectClause.Clause.Trim()));
+            Assert.That(read.FromClause.Clause, Is.EqualTo(query.FromClause.Clause.Trim()));
+            Assert.That(read.WhereClause.Clause, Is.EqualTo(query.WhereClause.Clause.Trim()));
+            Assert.That(read.GroupByClause.Clause, Is.EqualTo(query.GroupByClause.Clause.Trim()));
+            Assert.That(read.OrderByClause.Clause, Is.EqualTo(query.OrderByClause.Clause.Trim()));
+            Assert.That(read.Parameters["@since"], Is.EqualTo(new DateTime(2024, 1, 1)));
+        });
+    }
+
+    [Test]
+    public void QueryBreakdown_code_uses_the_dialects_namespace()
+    {
+        // #75: a PostgreSQL or Snowflake query names its own QueryBreakdown.
+        var postgres = SqlTools.Breakdowns.PostgreSql.QueryBreakdown.Parse("SELECT u.id FROM public.users u");
+        var snowflake = SqlTools.Breakdowns.Snowflake.QueryBreakdown.Parse("SELECT ID FROM USERS", false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(postgres.ToQueryBreakdownCode(), Does.StartWith("using SqlTools.Breakdowns.PostgreSql;\n"));
+            Assert.That(snowflake.ToQueryBreakdownCode(), Does.StartWith("using SqlTools.Breakdowns.Snowflake;\n"));
+        });
+    }
+
+    [Test]
+    public void QueryBreakdown_code_adds_a_CTE_that_reads_back()
+    {
+        var query = Query("""
+            WITH Recent AS (SELECT o.CustomerId FROM Orders o WHERE o.Total > 100)
+            SELECT r.CustomerId FROM Recent r
+            """);
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("query.AddWithClause(\"Recent\", "));
+            Assert.That(read.WithClauses.Select(w => w.TableName), Is.EqualTo(new[] { "Recent" }));
+        });
+    }
+
+    [Test]
+    public void Null_is_refused()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentNullException>(() => QueryCSharp.ToLinq(null!));
+            Assert.Throws<ArgumentNullException>(() => QueryCSharp.ToQueryBreakdownCode(null!));
+        });
+    }
+}

@@ -1,0 +1,139 @@
+using System.Text;
+using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
+
+namespace SqlTools.Breakdowns.LinqToSql;
+
+/// <summary>Which way LINQ is written (#68).</summary>
+public enum LinqSyntax
+{
+    /// <summary><c>from c in db.Customers where … select c</c>.</summary>
+    Query,
+
+    /// <summary><c>db.Customers.Where(c => …).Select(c => …)</c>.</summary>
+    Method,
+}
+
+/// <summary>A query written as LINQ to SQL in C# (#68).</summary>
+/// <param name="Code">The C#.</param>
+/// <param name="Syntax">Query or method syntax.</param>
+/// <param name="NotInLinq">
+/// The parts of the SQL that LINQ can't express, each with why. The code leaves them out, with a
+/// <c>// Not in LINQ:</c> comment for each. Empty when the LINQ is the whole query.
+/// </param>
+public sealed record LinqCode(string Code, LinqSyntax Syntax, IReadOnlyList<string> NotInLinq)
+{
+    /// <summary>True when the LINQ is the whole query, with nothing left out.</summary>
+    public bool IsComplete => NotInLinq.Count == 0;
+}
+
+/// <summary>
+/// Writes any query's breakdown as C# (#68): as LINQ to SQL, in query or method syntax, or as code
+/// that builds the <c>QueryBreakdown</c> clause by clause.
+/// </summary>
+/// <remarks>
+/// Tables and columns keep their SQL names: <c>dbo.Customers c</c> becomes <c>db.Customers</c> with
+/// range variable <c>c</c>, where <c>db</c> stands for the DbContext or DataContext. A parameter such
+/// as <c>@since</c> becomes the variable <c>since</c>, declared above the query, with its value when
+/// the breakdown has one. A CTE becomes a variable of its own that the query reads from.
+/// </remarks>
+public static class QueryCSharp
+{
+    /// <summary>
+    /// Writes the query as LINQ to SQL. SQL that LINQ can't express, such as a recursive CTE, a
+    /// RIGHT JOIN or a window function, is left out with a <c>// Not in LINQ:</c> comment, and
+    /// listed in <see cref="LinqCode.NotInLinq"/>.
+    /// </summary>
+    /// <param name="query">The breakdown. Every dialect's derives from the SQL Server one.</param>
+    /// <param name="syntax">Query or method syntax.</param>
+    /// <returns>The C#, and what it leaves out.</returns>
+    public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax = LinqSyntax.Query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return LinqWriter.Write(query, syntax);
+    }
+
+    /// <summary>
+    /// Writes the tables the query uses as EF Core entities (#79): a partial class per table, named in
+    /// the singular, with the columns the query uses, and a partial <c>AppDbContext</c> with a
+    /// <c>DbSet</c> for each table, named as <c>db.</c> uses it in <see cref="ToLinq"/>'s code. Types
+    /// are guessed from how the query uses each column, and each says why in a comment.
+    /// </summary>
+    /// <param name="query">The breakdown.</param>
+    /// <returns>The C#.</returns>
+    public static string ToEntityCode(this SqlServerQueryBreakdown query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return EntityWriter.Write(query);
+    }
+
+    /// <summary>
+    /// Writes C# that builds the breakdown: <c>new QueryBreakdown(…)</c> with its SELECT, FROM and
+    /// WHERE, then lines setting its other clauses, adding its CTEs and its parameters' values.
+    /// </summary>
+    /// <param name="query">The breakdown.</param>
+    /// <returns>The C#.</returns>
+    public static string ToQueryBreakdownCode(this SqlServerQueryBreakdown query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        const string indent = "    ";
+        // #75: the dialect's own namespace; PostgreSQL's and Snowflake's QueryBreakdown derive from SQL Server's.
+        var text = new StringBuilder($"using {query.GetType().Namespace};\n\n// The query as a QueryBreakdown, clause by clause.\n");
+        var arguments = new List<string>();
+        void Argument(string name, string? clause)
+        {
+            if (!string.IsNullOrWhiteSpace(clause)) arguments.Add($"{indent}{name}: {CsText.Clause(clause, indent)}");
+        }
+
+        Argument("selectClause", query.SelectClause.Clause);
+        Argument("fromClause", query.FromClause.Clause);
+        Argument("whereClause", query.WhereClause.Clause);
+        text.Append("var query = new QueryBreakdown(\n").Append(string.Join(",\n", arguments)).Append(");\n");
+
+        var lines = new List<string>();
+        void Set(string property, string? clause)
+        {
+            if (!string.IsNullOrWhiteSpace(clause)) lines.Add($"query.{property}.Clause = {CsText.Clause(clause, string.Empty)};");
+        }
+
+        Set("GroupByClause", query.GroupByClause.Clause);
+        Set("HavingClause", query.HavingClause.Clause);
+        Set("OrderByClause", query.OrderByClause.Clause);
+
+        // CTEs added in code, or a parsed query's, read from its WITH text.
+        foreach (var cte in LinqWriter.Ctes(query))
+        {
+            lines.Add($"query.AddWithClause({CsText.String(cte.Name)}, {CsText.Clause(cte.Text, string.Empty)});");
+        }
+
+        foreach (var (name, value) in query.Parameters)
+        {
+            lines.Add(CsText.Value(value) is { } literal
+                ? $"query.AddParameter({CsText.String(name)}, {literal});"
+                : $"// {name} has a value C# can't write here.");
+        }
+
+        if (lines.Count > 0)
+        {
+            text.Append('\n').Append(string.Join("\n", lines)).Append('\n');
+        }
+
+        return text.ToString().TrimEnd('\n');
+    }
+
+    /// <summary>True when the C# can be read back by <see cref="LinqQueryBreakdown.TryParse(string, out LinqQueryBreakdown?, out string?)"/>.</summary>
+    /// <param name="code">The LINQ.</param>
+    /// <returns>True when it can be read.</returns>
+    public static bool CanRead(this LinqCode code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        try
+        {
+            LinqText.Read(code.Code);
+            return true;
+        }
+        catch (Exception ex) when (ex is CSharpQueryException or FormatException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+    }
+}
