@@ -43,7 +43,7 @@ public partial class LinqQueryBreakdown
     /// // SELECT o.OrderId, o.Total FROM Orders o WHERE o.OrderDate >= @since
     /// </code>
     /// </example>
-    public static LinqQueryBreakdown Parse(string csharp)
+    public static new LinqQueryBreakdown Parse(string csharp)
     {
         var clauses = LinqText.Read(csharp);
         var breakdown = new LinqQueryBreakdown
