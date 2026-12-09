@@ -292,11 +292,10 @@ public static class SqlDialectConverter
             var call = SqlText.Between(sql, tokens, i, Math.Min(close, tokens.Count - 1));
             var name = t.Value.ToUpperInvariant();
 
-            string? Rename(string to)
+            void Rename(string to)
             {
                 edits.Add(new Edit(t.Start, t.End, to));
                 Change($"{name}() → {to}()");
-                return to;
             }
 
             switch (name)

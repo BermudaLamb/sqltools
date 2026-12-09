@@ -28,7 +28,7 @@ public class QueryBreakdownCollectionBaseTests
         Assert.Multiple(() =>
         {
             Assert.That(collection.QueryBreakdowns, Is.Empty);
-            Assert.That(collection.Count, Is.Zero);
+            Assert.That(collection, Has.Count.EqualTo(0));
         });
     }
 
@@ -55,7 +55,7 @@ public class QueryBreakdownCollectionBaseTests
         Assert.Multiple(() =>
         {
             Assert.That(collection.QueryBreakdowns, Is.Empty);
-            Assert.That(collection.Count, Is.Zero);
+            Assert.That(collection, Has.Count.EqualTo(0));
         });
     }
 
@@ -75,7 +75,7 @@ public class QueryBreakdownCollectionBaseTests
         Assert.Multiple(() =>
         {
             Assert.That(collection.QueryBreakdowns, Is.EqualTo(new[] { a, b, c }));
-            Assert.That(collection.Count, Is.EqualTo(3));
+            Assert.That(collection, Has.Count.EqualTo(3));
         });
     }
 
@@ -104,7 +104,7 @@ public class QueryBreakdownCollectionBaseTests
         {
             Assert.That(removed, Is.True);
             Assert.That(collection.QueryBreakdowns, Is.EqualTo(new[] { b }));
-            Assert.That(collection.Count, Is.EqualTo(1));
+            Assert.That(collection, Has.Count.EqualTo(1));
         });
     }
 
@@ -118,7 +118,7 @@ public class QueryBreakdownCollectionBaseTests
         Assert.Multiple(() =>
         {
             Assert.That(removed, Is.False);
-            Assert.That(collection.Count, Is.EqualTo(1));
+            Assert.That(collection, Has.Count.EqualTo(1));
         });
     }
 
@@ -132,7 +132,7 @@ public class QueryBreakdownCollectionBaseTests
         Assert.Multiple(() =>
         {
             Assert.That(collection.QueryBreakdowns, Is.Empty);
-            Assert.That(collection.Count, Is.Zero);
+            Assert.That(collection, Has.Count.EqualTo(0));
         });
     }
 

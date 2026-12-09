@@ -308,11 +308,11 @@ public class QueryCSharpTests
             Assert.That(code, Does.Contain("var query = new QueryBreakdown(\n    selectClause: "));
             Assert.That(code, Does.Contain("query.HavingClause.Clause = \"SUM(o.Total) > 1000\";"));
             Assert.That(code, Does.Contain("query.AddParameter(\"@since\", new DateTime(2024, 1, 1));"));
-            Assert.That(read.SelectClause.Clause, Is.EqualTo(query.SelectClause.Clause.Trim()));
-            Assert.That(read.FromClause.Clause, Is.EqualTo(query.FromClause.Clause.Trim()));
-            Assert.That(read.WhereClause.Clause, Is.EqualTo(query.WhereClause.Clause.Trim()));
-            Assert.That(read.GroupByClause.Clause, Is.EqualTo(query.GroupByClause.Clause.Trim()));
-            Assert.That(read.OrderByClause.Clause, Is.EqualTo(query.OrderByClause.Clause.Trim()));
+            Assert.That(read.SelectClause.Clause, Is.EqualTo(query.SelectClause.Clause?.Trim()));
+            Assert.That(read.FromClause.Clause, Is.EqualTo(query.FromClause.Clause?.Trim()));
+            Assert.That(read.WhereClause.Clause, Is.EqualTo(query.WhereClause.Clause?.Trim()));
+            Assert.That(read.GroupByClause.Clause, Is.EqualTo(query.GroupByClause.Clause?.Trim()));
+            Assert.That(read.OrderByClause.Clause, Is.EqualTo(query.OrderByClause.Clause?.Trim()));
             Assert.That(read.Parameters["@since"], Is.EqualTo(new DateTime(2024, 1, 1)));
         });
     }

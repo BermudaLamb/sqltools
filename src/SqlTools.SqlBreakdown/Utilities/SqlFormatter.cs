@@ -190,13 +190,10 @@ public static class SqlFormatter
             {
                 context.BetweenOpen = false;
             }
-            else if (upper is "AND" or "OR" && context.IsQuery && context.CaseDepth == 0 && SplitsOnAndOr(context.Clause))
+            else if ((upper is "AND" or "OR" && context.IsQuery && context.CaseDepth == 0 && SplitsOnAndOr(context.Clause))
+                || StartsJoin(i, upper, context))
             {
-                ResolveBreak();
-                NewLine(context.Base + 1);
-            }
-            else if (StartsJoin(i, upper, context))
-            {
+                // A condition or a join starts its own line under the clause.
                 ResolveBreak();
                 NewLine(context.Base + 1);
             }

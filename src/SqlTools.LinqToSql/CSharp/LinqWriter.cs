@@ -296,9 +296,9 @@ internal sealed class LinqWriter
         }
 
         private string And(IEnumerable<SqlExpr> parts, RowScope rows, GroupScope? group = null) =>
-            string.Join(" && ", parts.Select(p => Write(p, rows, group, wrapOr: true)));
+            string.Join(" && ", parts.Select(p => WriteExpr(p, rows, group, wrapOr: true)));
 
-        private string Write(SqlExpr expr, RowScope rows, GroupScope? group, bool wrapOr = false)
+        private string WriteExpr(SqlExpr expr, RowScope rows, GroupScope? group, bool wrapOr = false)
         {
             var text = new CsExpr(rows, group, _writer.Parameter).Write(expr);
             return wrapOr && expr is SqlExpr.Binary { Op: "OR" } ? $"({text})" : text;
@@ -422,7 +422,7 @@ internal sealed class LinqWriter
 
                 try
                 {
-                    members.Add(Member(names[i], Write(item.Expr, rows, group)));
+                    members.Add(Member(names[i], WriteExpr(item.Expr, rows, group)));
                 }
                 catch (NotInLinqException ex)
                 {
@@ -444,7 +444,7 @@ internal sealed class LinqWriter
                 i++;
                 try
                 {
-                    var value = Write(expr, rows, null);
+                    var value = WriteExpr(expr, rows, null);
                     var name = CsText.Id(expr is SqlExpr.Column c ? c.Name : $"Key{i}");
                     if (!used.Add(name))
                     {
@@ -474,7 +474,7 @@ internal sealed class LinqWriter
         {
             try
             {
-                return (Write(item.Expr, rows, group), item.Descending);
+                return (WriteExpr(item.Expr, rows, group), item.Descending);
             }
             catch (NotInLinqException ex)
             {
@@ -492,7 +492,7 @@ internal sealed class LinqWriter
                 if (expr is null) continue;
                 try
                 {
-                    tail.Add($".{name}({Write(expr, new RowScope(), null)})");
+                    tail.Add($".{name}({WriteExpr(expr, new RowScope(), null)})");
                 }
                 catch (NotInLinqException ex)
                 {
@@ -544,10 +544,10 @@ internal sealed class LinqWriter
                 }
                 else
                 {
-                    var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), Write(k.Left, rows, null))).ToList());
+                    var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Left, rows, null))).ToList());
                     var inner = new RowScope { Default = alias, Missing = rows.Missing };
                     inner.Rows[source.Alias] = alias;
-                    var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), Write(k.Right, inner, null))).ToList());
+                    var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
                     if (source.Kind == JoinKind.Left)
                     {
                         if (rest.Count > 0)
@@ -571,7 +571,7 @@ internal sealed class LinqWriter
             }
 
             where.AddRange(_model.Where);
-            var conditions = Each(where, "WHERE", p => Write(p, rows, null, wrapOr: true));
+            var conditions = Each(where, "WHERE", p => WriteExpr(p, rows, null, wrapOr: true));
             if (conditions.Count > 0)
             {
                 lines.Add("where " + string.Join("\n" + Indent + Indent + "&& ", conditions));
@@ -605,14 +605,14 @@ internal sealed class LinqWriter
                 var (key, groupScope) = Group(rows, parameter, elementRows);
                 scope = groupScope;
                 lines.Add($"group {element} by {key} into {_g}");
-                var having = Each(_model.Having, "HAVING", p => Write(p, rows, scope, wrapOr: true));
+                var having = Each(_model.Having, "HAVING", p => WriteExpr(p, rows, scope, wrapOr: true));
                 if (having.Count > 0)
                 {
                     lines.Add("where " + string.Join("\n" + Indent + Indent + "&& ", having));
                 }
             }
 
-            var order = _order.Select(o => Order(o, rows, scope)).OfType<(string Expression, bool Descending)>().ToList();
+            var order = _order.Select(o => Order(o, rows, scope)).Where(o => o.HasValue).Select(o => o.GetValueOrDefault()).ToList();
             if (order.Count > 0)
             {
                 lines.Add("orderby " + string.Join(", ", order.Select(o => o.Expression + (o.Descending ? " descending" : string.Empty))));
@@ -675,8 +675,8 @@ internal sealed class LinqWriter
                 {
                     var inner = new RowScope { Default = alias, Missing = rows.Missing };
                     inner.Rows[source.Alias] = alias;
-                    var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), Write(k.Left, rows, null))).ToList());
-                    var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), Write(k.Right, inner, null))).ToList());
+                    var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Left, rows, null))).ToList());
+                    var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
                     if (source.Kind == JoinKind.Left)
                     {
                         if (rest.Count > 0)
@@ -703,7 +703,7 @@ internal sealed class LinqWriter
             }
 
             where.AddRange(_model.Where);
-            var conditions = Each(where, "WHERE", p => Write(p, rows, null, wrapOr: true));
+            var conditions = Each(where, "WHERE", p => WriteExpr(p, rows, null, wrapOr: true));
             if (conditions.Count > 0)
             {
                 calls.Add($".Where({param} => {string.Join(" && ", conditions)})");
@@ -716,7 +716,7 @@ internal sealed class LinqWriter
                 var (key, groupScope) = Group(rows, param, rows);
                 scope = groupScope;
                 calls.Add($".GroupBy({param} => {key})");
-                var having = Each(_model.Having, "HAVING", p => Write(p, rows, scope, wrapOr: true));
+                var having = Each(_model.Having, "HAVING", p => WriteExpr(p, rows, scope, wrapOr: true));
                 if (having.Count > 0)
                 {
                     calls.Add($".Where({_g} => {string.Join(" && ", having)})");
@@ -725,7 +725,7 @@ internal sealed class LinqWriter
                 current = _g;
             }
 
-            var order = _order.Select(o => Order(o, rows, scope)).OfType<(string Expression, bool Descending)>().ToList();
+            var order = _order.Select(o => Order(o, rows, scope)).Where(o => o.HasValue).Select(o => o.GetValueOrDefault()).ToList();
             for (var i = 0; i < order.Count; i++)
             {
                 var method = (i == 0 ? "OrderBy" : "ThenBy") + (order[i].Descending ? "Descending" : string.Empty);

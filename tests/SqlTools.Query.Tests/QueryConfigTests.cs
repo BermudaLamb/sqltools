@@ -6,6 +6,9 @@ namespace SqlTools.Query.Tests;
 [TestFixture]
 public class QueryConfigTests
 {
+    // How the playground's Builder sends QueryConfig (CA1869: one instance, reused).
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
     private static Filter Valid(int columnId) =>
         new(columnId, FilterType.List, [1], [], DatePart.Continuous, false, 0, 0);
 
@@ -174,7 +177,6 @@ public class QueryConfigTests
     [Test]
     public void Json_RoundTrips_ThroughTheConstructors()
     {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
         const string json = """
             {
               "rows": [ { "dataColumnId": 1, "columnAlias": "Region", "datePart": "Continuous", "sortDirection": "Desc" } ],
@@ -190,7 +192,7 @@ public class QueryConfigTests
             }
             """;
 
-        var config = JsonSerializer.Deserialize<QueryConfig>(json, options)!;
+        var config = JsonSerializer.Deserialize<QueryConfig>(json, WebJson)!;
 
         Assert.Multiple(() =>
         {

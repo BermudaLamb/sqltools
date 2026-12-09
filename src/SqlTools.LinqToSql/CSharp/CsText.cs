@@ -77,22 +77,26 @@ internal static class CsText
         _ => null,
     };
 
+    // Words in a parameter name that suggest its type (GuessType).
+    private static readonly string[] DateWords = ["date", "since", "until", "time", "from", "start", "end", "before", "after", "when", "day"];
+    private static readonly string[] IntWords = ["id", "count", "top", "page", "size", "number", "qty", "quantity", "limit", "offset", "skip", "take", "year", "month", "min", "max"];
+    private static readonly string[] DecimalWords = ["amount", "price", "total", "cost", "rate"];
+
     /// <summary>A guess at a parameter's type from its name, for one with no value.</summary>
     internal static string GuessType(string name)
     {
         var lower = name.ToLowerInvariant();
-        if (new[] { "date", "since", "until", "time", "from", "start", "end", "before", "after", "when", "day" }.Any(lower.Contains))
+        if (DateWords.Any(lower.Contains))
         {
             return "DateTime";
         }
 
-        if (new[] { "id", "count", "top", "page", "size", "number", "qty", "quantity", "limit", "offset", "skip", "take", "year", "month", "min", "max" }
-            .Any(w => lower == w || lower.EndsWith(w, StringComparison.Ordinal) || lower.StartsWith(w, StringComparison.Ordinal)))
+        if (IntWords.Any(w => lower == w || lower.EndsWith(w, StringComparison.Ordinal) || lower.StartsWith(w, StringComparison.Ordinal)))
         {
             return "int";
         }
 
-        if (new[] { "amount", "price", "total", "cost", "rate" }.Any(lower.Contains))
+        if (DecimalWords.Any(lower.Contains))
         {
             return "decimal";
         }

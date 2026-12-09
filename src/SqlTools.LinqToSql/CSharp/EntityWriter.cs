@@ -58,9 +58,9 @@ internal sealed class EntityWriter
         var writer = new EntityWriter(query.GetMergedParameters());
         var ctes = LinqWriter.Ctes(query);
         var cteNames = ctes.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var cte in ctes)
+        foreach (var cteQuery in ctes.Select(c => c.Query).OfType<SqlServerQueryBreakdown>())
         {
-            if (cte.Query is not null) writer.Read(cte.Query, cteNames);
+            writer.Read(cteQuery, cteNames);
         }
 
         writer.Read(query, cteNames);
@@ -77,13 +77,10 @@ internal sealed class EntityWriter
         foreach (var source in model.Sources)
         {
             Entity? entity = null;
-            if (!cteNames.Contains(source.Table))
+            if (!cteNames.Contains(source.Table) && !_entities.TryGetValue(source.Table, out entity))
             {
-                if (!_entities.TryGetValue(source.Table, out entity))
-                {
-                    entity = new Entity(source.Table, source.Schema);
-                    _entities[source.Table] = entity;
-                }
+                entity = new Entity(source.Table, source.Schema);
+                _entities[source.Table] = entity;
             }
 
             scope[source.Alias] = entity;
@@ -95,15 +92,15 @@ internal sealed class EntityWriter
         var context = new Scope(scope, only, model.Sources.Count == 1, aliases);
 
         foreach (var source in model.Sources.Where(s => s.On is not null)) Walk(source.On!, context, joined: true);
-        foreach (var item in model.Select)
+        foreach (var expr in model.Select.Select(item => item.Expr))
         {
-            if (item.Expr is SqlExpr.Star star)
+            if (expr is SqlExpr.Star star)
             {
                 foreach (var entity in StarEntities(star, context)) entity.SelectsStar = true;
             }
             else
             {
-                Walk(item.Expr, context);
+                Walk(expr, context);
             }
         }
 

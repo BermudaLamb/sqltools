@@ -402,7 +402,7 @@ internal sealed partial class LinqText
         _tables.Add(table);
     }
 
-    private string Equal(Value left, Value right, SyntaxNode node)
+    private static string Equal(Value left, Value right, SyntaxNode node)
     {
         var l = Columns(left, node);
         var r = Columns(right, node);
@@ -616,7 +616,7 @@ internal sealed partial class LinqText
         };
     }
 
-    private Value Binary(BinaryExpressionSyntax binary, Dictionary<string, Value> scope)
+    private Scalar Binary(BinaryExpressionSyntax binary, Dictionary<string, Value> scope)
     {
         var kind = binary.Kind();
         if (kind is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression)
@@ -659,7 +659,7 @@ internal sealed partial class LinqText
         return new Scalar($"{Sql(binary.Left, scope)} {op} {Sql(binary.Right, scope)}");
     }
 
-    private Value Call(InvocationExpressionSyntax call, Dictionary<string, Value> scope)
+    private Scalar Call(InvocationExpressionSyntax call, Dictionary<string, Value> scope)
     {
         if (call.Expression is not MemberAccessExpressionSyntax { Name: IdentifierNameSyntax } member)
         {
@@ -745,9 +745,9 @@ internal sealed partial class LinqText
 
     private static List<KeyValuePair<string, string>> Columns(Value value, SyntaxNode node) => value switch
     {
-        Scalar scalar => new List<KeyValuePair<string, string>> { new(ColumnName(scalar.Sql) ?? string.Empty, scalar.Sql) },
+        Scalar scalar => [new(ColumnName(scalar.Sql) ?? string.Empty, scalar.Sql)],
         Row row => row.Members.SelectMany(m => m.Value is Scalar member
-            ? new List<KeyValuePair<string, string>> { new(m.Key, member.Sql) }
+            ? [new(m.Key, member.Sql)]
             : Columns(m.Value, node)).ToList(),
         Group group => Columns(group.Key, node),
         _ => throw Problem(node, $"{Brief(node)} is a whole table here. Name its columns, such as c.Name."),

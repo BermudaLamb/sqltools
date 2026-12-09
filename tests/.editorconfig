@@ -1,0 +1,7 @@
+# Test code only (#102).
+
+[*.cs]
+# CA1861 (hoist constant array arguments into static readonly fields) is a performance
+# rule. A test builds its arrays once, and inline arrays keep the input next to the
+# assertion that uses it, so the rule only makes tests harder to read.
+dotnet_diagnostic.CA1861.severity = none

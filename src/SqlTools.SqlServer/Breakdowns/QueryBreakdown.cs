@@ -235,7 +235,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// PostgreSQL and Snowflake keep LIMIT and OFFSET in ORDER BY's text (#74), so a query with LIMIT and no
     /// ORDER BY has one; it is written without the ORDER BY keyword (#87).
     /// </summary>
-    public bool IsOrderByOnlyRowLimit => IsUsingOrderByClause && StartsWithRowLimit(OrderByClause.Clause);
+    public bool IsOrderByOnlyRowLimit => IsUsingOrderByClause && OrderByClause.Clause is { } clause && StartsWithRowLimit(clause);
 
     private static bool StartsWithRowLimit(string text)
     {
