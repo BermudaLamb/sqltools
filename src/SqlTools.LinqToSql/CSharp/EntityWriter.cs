@@ -38,6 +38,9 @@ internal sealed class EntityWriter
     // Each column an ON clause compares to a column of another table (#110), in the order met.
     private readonly List<(Column Left, Column Right)> _joins = [];
 
+    // Each relationship as OnModelCreating maps it (#112), in the order the joins come.
+    private readonly List<string> _mappings = [];
+
     private EntityWriter(IReadOnlyDictionary<string, object> values) => _values = values;
 
     /// <summary>A table as an entity: its class, and its columns in the order the query first uses them.</summary>
@@ -424,6 +427,16 @@ internal sealed class EntityWriter
                 .Append(" => Set<").Append(entity.Class).Append(">();\n");
         }
 
+        if (_mappings.Count > 0)
+        {
+            text.Append('\n')
+                .Append(Indent).Append("protected override void OnModelCreating(ModelBuilder modelBuilder)\n")
+                .Append(Indent).Append("{\n")
+                .Append(Indent).Append(Indent).Append("// The relationships the joins suggest; the navigations above say the same.\n")
+                .Append(string.Join("\n\n", _mappings)).Append('\n')
+                .Append(Indent).Append("}\n");
+        }
+
         text.Append('}');
         return text.ToString();
     }
@@ -520,7 +533,7 @@ internal sealed class EntityWriter
     }
 
     /// <summary>A reference from the foreign key's entity, and the collection back from the key's.</summary>
-    private static void Navigate(Column foreignKey, Entity principal)
+    private void Navigate(Column foreignKey, Entity principal)
     {
         var dependent = foreignKey.Owner;
         var key = KeyOf(principal)!;
@@ -537,7 +550,21 @@ internal sealed class EntityWriter
             $"{Indent}[InverseProperty(nameof({dependent.Class}.{reference}))]\n"
             + $"{Indent}public List<{dependent.Class}> {collection} {{ get; set; }} = [];"
             + $" // guessed: {dependent.Class}.{foreignKey.Name} is joined to {key.Name}");
+
+        // #112: the same relationship in the DbContext, for projects that configure it there.
+        var d = Lambda(dependent.Class);
+        var p = Lambda(principal.Class);
+        var mapping = new StringBuilder()
+            .Append(Indent).Append(Indent).Append("modelBuilder.Entity<").Append(dependent.Class).Append(">()\n")
+            .Append(Indent).Append(Indent).Append(Indent).Append($".HasOne({d} => {d}.{reference})\n")
+            .Append(Indent).Append(Indent).Append(Indent).Append($".WithMany({p} => {p}.{collection})\n")
+            .Append(Indent).Append(Indent).Append(Indent).Append($".HasForeignKey({d} => {d}.{CsText.Id(foreignKey.Name)})");
+        if (nullable) mapping.Append('\n').Append(Indent).Append(Indent).Append(Indent).Append(".IsRequired(false)");
+        _mappings.Add(mapping.Append(';').ToString());
     }
+
+    /// <summary>A lambda's parameter: the class's first letter, as o for Order.</summary>
+    private static string Lambda(string className) => className.TrimStart('@')[..1].ToLowerInvariant();
 
     /// <summary>The reference's name: the foreign key without its Id, as Customer for CustomerId.</summary>
     private static string NavigationName(string foreignKey, string principalClass)

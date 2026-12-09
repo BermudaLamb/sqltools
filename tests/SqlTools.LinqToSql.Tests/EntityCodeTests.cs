@@ -59,6 +59,15 @@ public class EntityCodeTests
             {
                 public DbSet<Customer> Customers => Set<Customer>();
                 public DbSet<Order> Orders => Set<Order>();
+
+                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                {
+                    // The relationships the joins suggest; the navigations above say the same.
+                    modelBuilder.Entity<Order>()
+                        .HasOne(o => o.Customer)
+                        .WithMany(c => c.Orders)
+                        .HasForeignKey(o => o.CustomerId);
+                }
             }
             """.ReplaceLineEndings("\n")));
     }
@@ -92,8 +101,52 @@ public class EntityCodeTests
             WHERE o.CustomerId IS NULL
             """);
 
-        Assert.That(code, Does.Contain("    public Customer? Customer { get; set; } // guessed: CustomerId is joined to Customer.CustomerId"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("    public Customer? Customer { get; set; } // guessed: CustomerId is joined to Customer.CustomerId"));
+            Assert.That(code, Does.Contain("            .HasForeignKey(o => o.CustomerId)\n            .IsRequired(false);"));
+        });
     }
+
+    [Test]
+    public void The_DbContext_maps_each_relationship_in_join_order()
+    {
+        var code = Entities("""
+            SELECT c.CustomerId, o.OrderId, s.ShipmentId, e.EmployeeId
+            FROM Customers c
+            JOIN Orders o ON o.CustomerId = c.CustomerId
+            JOIN Shipments s ON s.OrderId = o.OrderId
+            JOIN Employees e ON e.EmployeeId = o.EmployeeId
+            JOIN Employees m ON e.ManagerId = m.EmployeeId
+            """);
+
+        Assert.That(code, Does.Contain("""
+                    modelBuilder.Entity<Order>()
+                        .HasOne(o => o.Customer)
+                        .WithMany(c => c.Orders)
+                        .HasForeignKey(o => o.CustomerId);
+
+                    modelBuilder.Entity<Shipment>()
+                        .HasOne(s => s.Order)
+                        .WithMany(o => o.Shipments)
+                        .HasForeignKey(s => s.OrderId);
+
+                    modelBuilder.Entity<Order>()
+                        .HasOne(o => o.Employee)
+                        .WithMany(e => e.Orders)
+                        .HasForeignKey(o => o.EmployeeId);
+
+                    modelBuilder.Entity<Employee>()
+                        .HasOne(e => e.Manager)
+                        .WithMany(e => e.ManagerEmployees)
+                        .HasForeignKey(e => e.ManagerId);
+                }
+            """.ReplaceLineEndings("\n")));
+    }
+
+    [Test]
+    public void No_relationships_means_no_OnModelCreating() =>
+        Assert.That(Entities("SELECT p.Id, p.Name FROM Products p"), Does.Not.Contain("OnModelCreating"));
 
     [Test]
     public void Two_keys_to_one_table_are_two_relationships()
