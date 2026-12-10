@@ -91,6 +91,83 @@ public class QueryCSharpTests
         });
     }
 
+    // #122: the playground's joins example, where Customers know Orders and Orders know Shipments.
+    private const string Shipments = """
+        SELECT c.CustomerId, c.Name, COUNT(s.ShipmentId) AS ShipmentCount
+        FROM dbo.Customers c
+        INNER JOIN dbo.Orders o ON o.CustomerId = c.CustomerId
+        INNER JOIN dbo.Shipments s ON s.OrderId = o.orderid
+        GROUP BY c.CustomerId, c.Name
+        """;
+
+    private static string Navigations(string sql, LinqSyntax syntax = LinqSyntax.Query) =>
+        Query(sql).ToLinq(syntax, LinqJoins.Navigation).Code.ReplaceLineEndings("\n");
+
+    [Test]
+    public void Walks_the_navigations_in_query_syntax()
+    {
+        Assert.That(Body(Navigations(Shipments)), Does.StartWith("""
+            var query =
+                from c in db.Customers
+                from o in c.Orders
+                from s in o.Shipments
+                group s by new { c.CustomerId, c.Name } into g
+            """.ReplaceLineEndings("\n")));
+    }
+
+    [Test]
+    public void Walks_the_navigations_in_method_syntax()
+    {
+        Assert.That(Body(Navigations(Shipments, LinqSyntax.Method)), Does.StartWith("""
+            var query = db.Customers
+                .SelectMany(c => c.Orders, (c, o) => new { c, o })
+                .SelectMany(x => x.o.Shipments, (x, s) => new { x.c, x.o, s })
+                .GroupBy(x => new { x.c.CustomerId, x.c.Name })
+            """.ReplaceLineEndings("\n")));
+    }
+
+    [Test]
+    public void Joins_by_keys_unless_navigations_are_asked_for()
+    {
+        Assert.That(Linq(Shipments), Does.Contain("join o in db.Orders on c.CustomerId equals o.CustomerId"));
+    }
+
+    [Test]
+    public void Walks_a_left_join_with_DefaultIfEmpty()
+    {
+        var sql = "SELECT c.Name, o.Total FROM Customers c LEFT JOIN Orders o ON o.CustomerId = c.CustomerId AND o.Total > 10";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Navigations(sql), Does.Contain("from o in c.Orders.Where(o => o.Total > 10).DefaultIfEmpty()"));
+            Assert.That(Navigations(sql, LinqSyntax.Method), Does.Contain(
+                ".SelectMany(c => c.Orders.Where(o => o.Total > 10).DefaultIfEmpty(), (c, o) => new { c, o })"));
+        });
+    }
+
+    [TestCase("SELECT c.Name FROM Customers c JOIN Orders o ON o.CustomerId = c.Id", TestName = "A key EF's convention doesn't name")]
+    [TestCase("SELECT o.Total FROM Orders o JOIN Customers c ON c.CustomerId = o.CustomerId", TestName = "From the foreign key's side")]
+    [TestCase("SELECT a.Name FROM A a JOIN B b ON b.X = a.X AND b.Y = a.Y", TestName = "Two keys")]
+    public void Keeps_a_join_with_no_navigation_that_reads_back(string sql)
+    {
+        Assert.That(Navigations(sql), Does.Contain(" join ").And.Not.Contain("from o in c.").And.Not.Contain("from c in o."));
+    }
+
+    [TestCase(LinqSyntax.Query)]
+    [TestCase(LinqSyntax.Method)]
+    public void The_navigations_read_back_as_the_same_joins(LinqSyntax syntax)
+    {
+        var code = Query(Shipments).ToLinq(syntax, LinqJoins.Navigation);
+        Assert.That(code.CanRead(), Is.True, code.Code);
+
+        var read = LinqQueryBreakdown.Parse(code.Code);
+        Assert.That(read.FromClause.Clause?.ReplaceLineEndings("\n"), Is.EqualTo("""
+            Customers c
+            INNER JOIN Orders o ON c.CustomerId = o.CustomerId
+            INNER JOIN Shipments s ON o.OrderId = s.OrderId
+            """.ReplaceLineEndings("\n")));
+    }
+
     [Test]
     public void Writes_a_simple_filter_and_order_with_the_row_as_it_is()
     {

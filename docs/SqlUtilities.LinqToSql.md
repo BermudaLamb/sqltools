@@ -113,10 +113,11 @@ var breakdown = LinqQueryBreakdown.Parse("""
 
 - **The last statement is the query.** Statements before it can only set variables to values: numbers, text, `true`, `false` or `new DateTime(…)`.
 - **Tables and columns are read by name**, so no classes are needed. `db.Customers`, `context.Customers`, `Customers` and `db.Set<Customer>()` are all table `Customers`, and `c.Name` is its column `Name`.
+- **A navigation is a join by EF's convention (#122):** `from o in c.Orders` is `INNER JOIN Orders o ON c.CustomerId = o.CustomerId`. With `.DefaultIfEmpty()` it is a LEFT JOIN.
 - **A variable the query uses becomes a parameter**: `since` is `@since`, with its value when the C# sets one.
 - **What's read:**
   - Query syntax: `from`, `join`, `let`, `where`, `orderby`, `group … by … into` and `select`.
-  - Methods: `Where`, `Select`, `OrderBy`, `ThenBy` and their `Descending` forms, `Join`, `GroupBy`, `Distinct`, `Take`, `Skip`, `Count`, `First`, `Single`, `Sum`, `Average`, `Min` and `Max`.
+  - Methods: `Where`, `Select`, `OrderBy`, `ThenBy` and their `Descending` forms, `Join`, `SelectMany` over a navigation, `GroupBy`, `Distinct`, `Take`, `Skip`, `Count`, `First`, `Single`, `Sum`, `Average`, `Min` and `Max`.
   - Lambdas, member access, literals, operators, `?:`, `??` and anonymous objects.
   - The string methods `Contains`, `StartsWith`, `EndsWith`, `ToUpper`, `ToLower` and `Trim`.
 - **Anything else is refused with its line**, as a `CSharpQueryException`, for example `Line 4: File.Exists isn't allowed here.` `TryParse` returns that message instead of throwing.
@@ -151,6 +152,7 @@ using SqlTools.Breakdowns.LinqToSql;
 var query = SqlTools.Breakdowns.SqlServer.QueryBreakdown.Parse(sql);
 
 LinqCode linq = query.ToLinq(LinqSyntax.Query);   // or LinqSyntax.Method
+LinqCode walked = query.ToLinq(LinqSyntax.Query, LinqJoins.Navigation); // joins through navigations
 string code = linq.Code;
 bool whole = linq.IsComplete;                     // false when something was left out
 IReadOnlyList<string> leftOut = linq.NotInLinq;   // what was left out, and why
@@ -163,6 +165,7 @@ string builder = query.ToQueryBreakdownCode();    // new QueryBreakdown(…) plu
 
 - **Names:** tables and columns keep their SQL names. `dbo.Customers c` becomes `db.Customers` with the range variable `c`. A table without an alias gets a letter, so `Orders` becomes `o`.
 - **Joins:** INNER JOIN becomes `join … equals …`. A composite key becomes an anonymous object. LEFT JOIN becomes `into … DefaultIfEmpty()`. A comma or CROSS JOIN becomes a second `from`.
+- **Navigations (#122):** with `LinqJoins.Navigation`, a join from one table's key to another's foreign key walks the collection the entities declare. So `Orders o ON o.CustomerId = c.CustomerId` becomes `from o in c.Orders`, or `.SelectMany(c => c.Orders, (c, o) => new { c, o })`. A LEFT JOIN adds `.DefaultIfEmpty()`. Only a join on the key EF's convention names (`CustomerId` for `Customers`) walks a navigation, so the LINQ reads back as the same join. Any other join is written by its keys.
 - **Grouping:** GROUP BY and HAVING become `group … into g` and `where`. `COUNT(col)` becomes `g.Count(x => col != null)`.
 - **Aggregates without GROUP BY:** these become one group: `group c by 1`.
 - **Paging:** DISTINCT, TOP and OFFSET/FETCH/LIMIT become `Distinct`, `Skip` and `Take`.

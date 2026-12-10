@@ -13,6 +13,21 @@ public enum LinqSyntax
     Method,
 }
 
+/// <summary>How LINQ writes a join (#122).</summary>
+public enum LinqJoins
+{
+    /// <summary><c>join o in db.Orders on c.CustomerId equals o.CustomerId</c>: every join by its keys.</summary>
+    Join,
+
+    /// <summary>
+    /// <c>from o in c.Orders</c>: a join from a table's key to another's foreign key walks the
+    /// collection the entities (<see cref="QueryCSharp.ToEntityCode"/>) declare. Only a join on the
+    /// key EF's convention names, as CustomerId for Customers, so the LINQ reads back as the same
+    /// join; any other join is written by its keys.
+    /// </summary>
+    Navigation,
+}
+
 /// <summary>A query written as LINQ to SQL in C# (#68).</summary>
 /// <param name="Code">The C#.</param>
 /// <param name="Syntax">Query or method syntax.</param>
@@ -46,10 +61,21 @@ public static class QueryCSharp
     /// <param name="query">The breakdown. Every dialect's derives from the SQL Server one.</param>
     /// <param name="syntax">Query or method syntax.</param>
     /// <returns>The C#, and what it leaves out.</returns>
-    public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax = LinqSyntax.Query)
+    public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax = LinqSyntax.Query) =>
+        ToLinq(query, syntax, LinqJoins.Join);
+
+    /// <summary>
+    /// Writes the query as LINQ to SQL, with its joins written as <paramref name="joins"/> says (#122):
+    /// by their keys, or through the entities' navigations, as <c>from o in c.Orders</c>.
+    /// </summary>
+    /// <param name="query">The breakdown. Every dialect's derives from the SQL Server one.</param>
+    /// <param name="syntax">Query or method syntax.</param>
+    /// <param name="joins">Joins by their keys, or through navigations.</param>
+    /// <returns>The C#, and what it leaves out.</returns>
+    public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return LinqWriter.Write(query, syntax);
+        return LinqWriter.Write(query, syntax, joins);
     }
 
     /// <summary>

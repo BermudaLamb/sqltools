@@ -41,6 +41,9 @@ internal sealed class EntityWriter
     // Each relationship as OnModelCreating maps it (#112), in the order the joins come.
     private readonly List<string> _mappings = [];
 
+    // Each relationship Navigate makes, for the LINQ to walk (#122).
+    private readonly List<Relationship> _relationships = [];
+
     private EntityWriter(IReadOnlyDictionary<string, object> values) => _values = values;
 
     /// <summary>A table as an entity: its class, and its columns in the order the query first uses them.</summary>
@@ -48,7 +51,7 @@ internal sealed class EntityWriter
     {
         public string Table { get; } = table;
         public string? Schema { get; } = schema;
-        public string Class { get; set; } = Pascal(Singular(CsText.Id(table).TrimStart('@')));
+        public string Class { get; set; } = ClassName(table);
         public Dictionary<string, Column> Columns { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool SelectsStar { get; set; }
 
@@ -72,7 +75,29 @@ internal sealed class EntityWriter
     /// <summary>The entity classes, and the context with their DbSets and relationships (#116).</summary>
     internal readonly record struct Code(string Entities, string DbContext);
 
+    /// <summary>
+    /// A relationship the entities declare (#122): the dependent table's foreign key, the principal
+    /// table's key, and the principal's collection of dependents, as Customer.Orders.
+    /// </summary>
+    internal sealed record Relationship(string Dependent, string ForeignKey, string Principal, string Key, string PrincipalClass, string Collection);
+
     internal static Code Write(SqlServerQueryBreakdown query)
+    {
+        var writer = Build(query);
+        return writer is null
+            ? new Code(
+                "// The query reads no tables, so there are no entities to write.",
+                "// The query reads no tables, so the context has no DbSets to write.")
+            : new Code(writer.EntitiesText(), writer.DbContextText());
+    }
+
+    /// <summary>The relationships the entities for <paramref name="query"/> declare, named as they name them.</summary>
+    internal static IReadOnlyList<Relationship> Relationships(SqlServerQueryBreakdown query) => Build(query)?._relationships ?? [];
+
+    /// <summary>An entity's class name from its table's: Customer for Customers.</summary>
+    internal static string ClassName(string table) => Pascal(Singular(CsText.Id(table).TrimStart('@')));
+
+    private static EntityWriter? Build(SqlServerQueryBreakdown query)
     {
         var writer = new EntityWriter(query.GetMergedParameters());
         var ctes = LinqWriter.Ctes(query);
@@ -83,15 +108,10 @@ internal sealed class EntityWriter
         }
 
         writer.Read(query, cteNames);
-        if (writer._entities.Count == 0)
-        {
-            return new Code(
-                "// The query reads no tables, so there are no entities to write.",
-                "// The query reads no tables, so the context has no DbSets to write.");
-        }
+        if (writer._entities.Count == 0) return null;
 
         writer.Finish();
-        return new Code(writer.EntitiesText(), writer.DbContextText());
+        return writer;
     }
 
     private void Read(SqlServerQueryBreakdown query, HashSet<string> cteNames)
@@ -565,6 +585,7 @@ internal sealed class EntityWriter
             $"{Indent}[InverseProperty(nameof({dependent.Class}.{reference}))]\n"
             + $"{Indent}public List<{dependent.Class}> {collection} {{ get; set; }} = [];"
             + $" // guessed: {dependent.Class}.{foreignKey.Name} is joined to {key.Name}");
+        _relationships.Add(new Relationship(dependent.Table, foreignKey.Name, principal.Table, key.Name, principal.Class, collection));
 
         // #112: the same relationship in the DbContext, for projects that configure it there.
         var d = Lambda(dependent.Class);

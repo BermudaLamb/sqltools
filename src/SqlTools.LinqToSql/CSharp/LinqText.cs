@@ -16,6 +16,8 @@ namespace SqlTools.Breakdowns.LinqToSql;
 /// refused with its line. Tables are read by name, so <c>db.Customers</c>, <c>context.Customers</c>
 /// and <c>Customers</c> are all table <c>Customers</c>, and <c>c.Name</c> is its column <c>Name</c>.
 /// A variable from outside the query, such as <c>since</c>, becomes the parameter <c>@since</c>.
+/// A navigation, such as <c>from o in c.Orders</c>, is read by EF's convention (#122): table
+/// <c>Orders</c>, joined on <c>CustomerId</c>, the key Customers' class takes its name from.
 /// </remarks>
 internal sealed partial class LinqText
 {
@@ -24,7 +26,7 @@ internal sealed partial class LinqText
 
     private static readonly string[] QueryMethods =
     [
-        "Where", "Select", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Join", "GroupBy",
+        "Where", "Select", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Join", "SelectMany", "GroupBy",
         "Distinct", "Take", "Skip", "Count", "LongCount", "First", "FirstOrDefault", "Single", "SingleOrDefault",
         "Sum", "Average", "Min", "Max", "AsQueryable", "AsNoTracking", "AsEnumerable", "ToList", "ToArray",
     ];
@@ -54,6 +56,17 @@ internal sealed partial class LinqText
     }
 
     private sealed record Join(string Kind, Table Table, string? On);
+
+    /// <summary>A navigation walked from a row (#122): c.Orders, or c.Orders.DefaultIfEmpty() for a LEFT JOIN.</summary>
+    private sealed record Walk(Table Dependent, Table Principal, string Kind)
+    {
+        /// <summary>The join's ON, by convention: Customers c to Orders o on CustomerId. Call once both have aliases.</summary>
+        public string On()
+        {
+            var key = EntityWriter.ClassName(Principal.Name) + "Id";
+            return $"{Principal.Alias ?? Principal.Name}.{key} = {Dependent.Alias ?? Dependent.Name}.{key}";
+        }
+    }
 
     private readonly Dictionary<string, object?> _variables = new(StringComparer.Ordinal);
     private readonly Dictionary<string, object?> _parameters = new(StringComparer.Ordinal);
@@ -188,6 +201,16 @@ internal sealed partial class LinqText
                     return Lambda(arguments[3], scope, row, inner);
                 }
 
+            case "SelectMany":
+                {
+                    Expect(call, arguments, 2);
+                    var walk = WalkLambda(arguments[0], scope, row)
+                        ?? throw Problem(arguments[0], "SelectMany can be read over a navigation, such as SelectMany(c => c.Orders, (c, o) => new { c, o }).");
+                    var result = Lambda(arguments[1], scope, row, walk.Dependent);
+                    AddTable(walk.Dependent, walk.Kind, walk.On());
+                    return result;
+                }
+
             case "GroupBy":
                 {
                     if (arguments.Count is not (1 or 2))
@@ -292,6 +315,11 @@ internal sealed partial class LinqText
         {
             switch (clause)
             {
+                case FromClauseSyntax from when Navigation(from.Expression, variables) is { } walk:
+                    Bind(variables, from.Identifier.ValueText, walk.Dependent);
+                    AddTable(walk.Dependent, walk.Kind, walk.On());
+                    break;
+
                 case FromClauseSyntax from:
                     {
                         var table = Source(from.Expression, variables);
@@ -492,6 +520,36 @@ internal sealed partial class LinqText
             default:
                 throw Problem(expression, $"{Brief(expression)} isn't a table. Start from a table, such as db.Customers.");
         }
+    }
+
+    /// <summary>A lambda that walks a navigation from its row, as c => c.Orders in SelectMany.</summary>
+    private Walk? WalkLambda(ExpressionSyntax expression, Dictionary<string, Value> scope, Value row)
+    {
+        if (expression is not SimpleLambdaExpressionSyntax { ExpressionBody: { } body } lambda)
+        {
+            return null;
+        }
+
+        var inner = new Dictionary<string, Value>(scope, StringComparer.Ordinal);
+        Bind(inner, lambda.Parameter.Identifier.ValueText, row);
+        return Navigation(body, inner);
+    }
+
+    /// <summary>A table's collection of another, as c.Orders or x.o.Shipments, perhaps with DefaultIfEmpty().</summary>
+    private Walk? Navigation(ExpressionSyntax expression, Dictionary<string, Value> scope)
+    {
+        var kind = "INNER JOIN";
+        if (expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "DefaultIfEmpty" } outer, ArgumentList.Arguments.Count: 0 })
+        {
+            expression = outer.Expression;
+            kind = "LEFT JOIN";
+        }
+
+        return expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member
+            && Root(member) is { } root && scope.ContainsKey(root)
+            && Expr(member.Expression, scope) is Table principal
+            ? new Walk(new Table(name.Identifier.ValueText), principal, kind)
+            : null;
     }
 
     private static bool IsTableSource(InvocationExpressionSyntax call) =>

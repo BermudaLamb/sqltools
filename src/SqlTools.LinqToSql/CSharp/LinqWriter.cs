@@ -19,15 +19,21 @@ internal sealed class LinqWriter
     private readonly Dictionary<string, string> _ctes = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _variables = new(StringComparer.Ordinal) { "db" };
 
-    private LinqWriter(LinqSyntax syntax, IReadOnlyDictionary<string, object> values)
+    // The relationships the entities declare, so a join can walk a navigation (#122).
+    private readonly IReadOnlyList<EntityWriter.Relationship> _relationships;
+
+    private LinqWriter(LinqSyntax syntax, IReadOnlyDictionary<string, object> values, IReadOnlyList<EntityWriter.Relationship> relationships)
     {
         _syntax = syntax;
         _values = values;
+        _relationships = relationships;
     }
 
-    internal static LinqCode Write(SqlServerQueryBreakdown query, LinqSyntax syntax)
+    internal static LinqCode Write(SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins)
     {
-        var writer = new LinqWriter(syntax, query.GetMergedParameters());
+        // #122: with no relationships to walk, every join is written by its keys.
+        var relationships = joins == LinqJoins.Navigation ? EntityWriter.Relationships(query) : [];
+        var writer = new LinqWriter(syntax, query.GetMergedParameters(), relationships);
         var blocks = new List<string>();
         foreach (var cte in Ctes(query))
         {
@@ -239,6 +245,12 @@ internal sealed class LinqWriter
         private string Source(SqlSource source, List<SqlExpr> filters, RowScope scope)
         {
             var table = _writer._ctes.TryGetValue(source.Table, out var cte) ? cte : $"db.{CsText.Id(source.Table)}";
+            return Filtered(table, source, filters, scope);
+        }
+
+        // The rows of a table or navigation that pass the ON's filters on that table.
+        private string Filtered(string table, SqlSource source, List<SqlExpr> filters, RowScope scope)
+        {
             if (filters.Count == 0)
             {
                 return table;
@@ -248,6 +260,43 @@ internal sealed class LinqWriter
             var own = new RowScope { Default = alias, Missing = scope.Missing };
             own.Rows[source.Alias] = alias;
             return $"{table}.Where({alias} => {And(filters, own)})";
+        }
+
+        /// <summary>
+        /// The navigation a join walks (#122): the earlier table's collection of this one, as c.Orders
+        /// for Orders joined on its CustomerId to Customers' key. Only when the entities declare it and
+        /// "Edit as C#" reads it back as this join: on Customer + Id, the name EF's convention gives.
+        /// </summary>
+        private (string Principal, string Collection)? Navigation(SqlSource source, List<(SqlExpr Left, SqlExpr Right)> keys)
+        {
+            if (keys.Count != 1 || keys[0].Left is not SqlExpr.Column key || keys[0].Right is not SqlExpr.Column foreignKey)
+            {
+                return null;
+            }
+
+            static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            var principalAlias = key.Qualifier ?? _model.Sources[0].Alias;
+            var principal = _model.Sources.Find(s => Same(s.Alias, principalAlias));
+            if (principal is null || _writer._ctes.ContainsKey(principal.Table) || _writer._ctes.ContainsKey(source.Table))
+            {
+                return null;
+            }
+
+            var relationship = _writer._relationships.FirstOrDefault(r =>
+                Same(r.Dependent, source.Table) && Same(r.ForeignKey, foreignKey.Name) && Same(r.Principal, principal.Table) && Same(r.Key, key.Name));
+            var conventional = relationship?.PrincipalClass + "Id";
+            return relationship is not null && relationship.Collection == CsText.Id(source.Table)
+                && Same(foreignKey.Name, conventional) && Same(key.Name, conventional)
+                ? (principal.Alias, relationship.Collection)
+                : null;
+        }
+
+        private void LeftOnNote(SqlSource source, List<SqlExpr> rest)
+        {
+            if (rest.Count > 0)
+            {
+                Note($"{source.Text}: ON {string.Join(" AND ", rest.Select(r => r.Text))} (a LEFT JOIN's ON can only match keys and filter its own table)");
+            }
         }
 
         /// <summary>Splits a join's ON into key pairs (earlier table, this table), filters on this table, and the rest.</summary>
@@ -542,6 +591,21 @@ internal sealed class LinqWriter
                     lines.Add($"from {alias} in {table}");
                     where.AddRange(rest);
                 }
+                else if (Navigation(source, keys) is { } navigation)
+                {
+                    var walk = $"{rows.Rows[navigation.Principal]}.{navigation.Collection}";
+                    if (source.Kind == JoinKind.Left)
+                    {
+                        LeftOnNote(source, rest);
+                        lines.Add($"from {alias} in {Filtered(walk, source, filters, rows)}.DefaultIfEmpty()");
+                    }
+                    else
+                    {
+                        lines.Add($"from {alias} in {walk}");
+                        where.AddRange(filters);
+                        where.AddRange(rest);
+                    }
+                }
                 else
                 {
                     var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Left, rows, null))).ToList());
@@ -550,10 +614,7 @@ internal sealed class LinqWriter
                     var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
                     if (source.Kind == JoinKind.Left)
                     {
-                        if (rest.Count > 0)
-                        {
-                            Note($"{source.Text}: ON {string.Join(" AND ", rest.Select(r => r.Text))} (a LEFT JOIN's ON can only match keys and filter its own table)");
-                        }
+                        LeftOnNote(source, rest);
 
                         var group = source.Range + "Join";
                         lines.Add($"join {alias} in {table} on {left} equals {right} into {group}");
@@ -671,6 +732,22 @@ internal sealed class LinqWriter
                     calls.Add($".SelectMany({param} => {table}, ({param}, {alias}) => {result})");
                     where.AddRange(rest);
                 }
+                else if (Navigation(source, keys) is { } navigation)
+                {
+                    var walk = $"{rows.Rows[navigation.Principal]}.{navigation.Collection}";
+                    if (source.Kind == JoinKind.Left)
+                    {
+                        LeftOnNote(source, rest);
+                        walk = Filtered(walk, source, filters, rows) + ".DefaultIfEmpty()";
+                    }
+                    else
+                    {
+                        where.AddRange(filters);
+                        where.AddRange(rest);
+                    }
+
+                    calls.Add($".SelectMany({param} => {walk}, ({param}, {alias}) => {result})");
+                }
                 else
                 {
                     var inner = new RowScope { Default = alias, Missing = rows.Missing };
@@ -679,10 +756,7 @@ internal sealed class LinqWriter
                     var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
                     if (source.Kind == JoinKind.Left)
                     {
-                        if (rest.Count > 0)
-                        {
-                            Note($"{source.Text}: ON {string.Join(" AND ", rest.Select(r => r.Text))} (a LEFT JOIN's ON can only match keys and filter its own table)");
-                        }
+                        LeftOnNote(source, rest);
 
                         var group = source.Range + "Join";
                         var grouped = Anonymous(members.Append(group).ToList(), Indent, inline: true);

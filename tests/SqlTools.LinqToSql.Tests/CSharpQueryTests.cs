@@ -65,6 +65,32 @@ public class CSharpQueryTests
         });
     }
 
+    [TestCase("from c in db.Customers from o in c.Orders from s in o.Shipments select s.ShippedOn", TestName = "In query syntax")]
+    [TestCase("db.Customers.SelectMany(c => c.Orders, (c, o) => new { c, o }).SelectMany(x => x.o.Shipments, (x, s) => s.ShippedOn)", TestName = "In method syntax")]
+    public void Reads_navigations_as_joins_on_the_conventional_key(string csharp)
+    {
+        var query = LinqQueryBreakdown.Parse(csharp);
+
+        Assert.That(query.FromClause.Clause, Is.EqualTo(Lines(
+            "Customers c",
+            "INNER JOIN Orders o ON c.CustomerId = o.CustomerId",
+            "INNER JOIN Shipments s ON o.OrderId = s.OrderId")));
+    }
+
+    [Test]
+    public void Reads_DefaultIfEmpty_on_a_navigation_as_a_left_join()
+    {
+        var query = LinqQueryBreakdown.Parse("from c in db.Customers from o in c.Orders.DefaultIfEmpty() select new { c.Name, o.Total }");
+
+        Assert.That(query.FromClause.Clause, Is.EqualTo(Lines("Customers c", "LEFT JOIN Orders o ON c.CustomerId = o.CustomerId")));
+    }
+
+    [Test]
+    public void Refuses_SelectMany_over_anything_but_a_navigation()
+    {
+        Assert.That(Refused("db.Customers.SelectMany(c => db.Orders, (c, o) => o)").Message, Does.Contain("SelectMany can be read over a navigation"));
+    }
+
     [Test]
     public void Writes_the_sql()
     {
