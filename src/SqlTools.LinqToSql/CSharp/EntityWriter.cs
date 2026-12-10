@@ -5,9 +5,9 @@ namespace SqlTools.Breakdowns.LinqToSql;
 
 /// <summary>
 /// Writes the tables a query uses as EF Core entities (#79): a partial class per table with the
-/// columns the query uses, and a partial <c>DbContext</c> with a <c>DbSet</c> for each, named as
-/// <c>db.</c> uses it in the LINQ. Each type is guessed from how the query uses the column, with a
-/// comment saying why.
+/// columns the query uses. Separately (#116), a partial <c>DbContext</c> with a <c>DbSet</c> for each,
+/// named as <c>db.</c> uses it in the LINQ, and the relationships the joins suggest. Each type is
+/// guessed from how the query uses the column, with a comment saying why.
 /// </summary>
 internal sealed class EntityWriter
 {
@@ -69,7 +69,10 @@ internal sealed class EntityWriter
         public bool Joined { get; set; }
     }
 
-    internal static string Write(SqlServerQueryBreakdown query)
+    /// <summary>The entity classes, and the context with their DbSets and relationships (#116).</summary>
+    internal readonly record struct Code(string Entities, string DbContext);
+
+    internal static Code Write(SqlServerQueryBreakdown query)
     {
         var writer = new EntityWriter(query.GetMergedParameters());
         var ctes = LinqWriter.Ctes(query);
@@ -80,7 +83,15 @@ internal sealed class EntityWriter
         }
 
         writer.Read(query, cteNames);
-        return writer.Text();
+        if (writer._entities.Count == 0)
+        {
+            return new Code(
+                "// The query reads no tables, so there are no entities to write.",
+                "// The query reads no tables, so the context has no DbSets to write.");
+        }
+
+        writer.Finish();
+        return new Code(writer.EntitiesText(), writer.DbContextText());
     }
 
     private void Read(SqlServerQueryBreakdown query, HashSet<string> cteNames)
@@ -386,14 +397,9 @@ internal sealed class EntityWriter
 
     // ---- Writing ----
 
-    private string Text()
+    /// <summary>Gives each class a unique name, then relates the entities the joins connect.</summary>
+    private void Finish()
     {
-        var text = new StringBuilder();
-        if (_entities.Count == 0)
-        {
-            return "// The query reads no tables, so there are no entities to write.";
-        }
-
         // Class names unique, as Order for both Orders and dbo.Order would clash.
         var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entity in _entities.Values)
@@ -404,11 +410,14 @@ internal sealed class EntityWriter
         }
 
         Relate();
+    }
 
+    private string EntitiesText()
+    {
+        var text = new StringBuilder();
         var keyed = _entities.Values.Any(e => KeyOf(e) is not null);
         if (keyed) text.Append("using System.ComponentModel.DataAnnotations;\n");
-        text.Append("using System.ComponentModel.DataAnnotations.Schema;\n");
-        text.Append("using Microsoft.EntityFrameworkCore;\n\n");
+        text.Append("using System.ComponentModel.DataAnnotations.Schema;\n\n");
         text.Append("// The tables the query uses, as EF Core entities, with the columns it uses.\n");
         text.Append("// Each class is partial, so your own file can add the rest. Types are guessed.\n");
         if (_unplaced.Count > 0)
@@ -417,8 +426,14 @@ internal sealed class EntityWriter
         }
 
         foreach (var entity in _entities.Values) WriteEntity(text, entity);
+        return text.ToString().TrimEnd('\n');
+    }
 
-        text.Append("\n// db in the LINQ is this context.\n");
+    private string DbContextText()
+    {
+        var text = new StringBuilder();
+        text.Append("using Microsoft.EntityFrameworkCore;\n\n");
+        text.Append("// db in the LINQ is this context, with a DbSet for each of the query's entities.\n");
         text.Append("public partial class AppDbContext : DbContext\n{\n");
         foreach (var entity in _entities.Values)
         {
@@ -432,7 +447,7 @@ internal sealed class EntityWriter
             text.Append('\n')
                 .Append(Indent).Append("protected override void OnModelCreating(ModelBuilder modelBuilder)\n")
                 .Append(Indent).Append("{\n")
-                .Append(Indent).Append(Indent).Append("// The relationships the joins suggest; the navigations above say the same.\n")
+                .Append(Indent).Append(Indent).Append("// The relationships the joins suggest; the entities' navigations say the same.\n")
                 .Append(string.Join("\n\n", _mappings)).Append('\n')
                 .Append(Indent).Append("}\n");
         }

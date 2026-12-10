@@ -3,29 +3,32 @@ using SqlServerQuery = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
-/// <summary>#79: the tables a query uses, written as EF Core entities and a DbContext.</summary>
+/// <summary>#79: the tables a query uses, written as EF Core entities and (#116) a DbContext.</summary>
 [TestFixture]
 public class EntityCodeTests
 {
     private static string Entities(string sql) => SqlServerQuery.Parse(sql).ToEntityCode();
 
+    private static string Context(string sql) => SqlServerQuery.Parse(sql).ToDbContextCode();
+
+    private const string JoinsExample = """
+        SELECT c.CustomerId, c.Name, COUNT(o.OrderId) AS OrderCount, SUM(o.Total) AS Revenue
+        FROM dbo.Customers c
+        INNER JOIN dbo.Orders o ON o.CustomerId = c.CustomerId
+        WHERE o.OrderDate >= @since
+        GROUP BY c.CustomerId, c.Name
+        HAVING SUM(o.Total) > 1000
+        ORDER BY Revenue DESC
+        """;
+
     [Test]
-    public void Writes_the_joins_example_as_entities_and_DbSets()
+    public void Writes_the_joins_example_as_entities()
     {
-        var code = Entities("""
-            SELECT c.CustomerId, c.Name, COUNT(o.OrderId) AS OrderCount, SUM(o.Total) AS Revenue
-            FROM dbo.Customers c
-            INNER JOIN dbo.Orders o ON o.CustomerId = c.CustomerId
-            WHERE o.OrderDate >= @since
-            GROUP BY c.CustomerId, c.Name
-            HAVING SUM(o.Total) > 1000
-            ORDER BY Revenue DESC
-            """);
+        var code = Entities(JoinsExample);
 
         Assert.That(code, Is.EqualTo("""
             using System.ComponentModel.DataAnnotations;
             using System.ComponentModel.DataAnnotations.Schema;
-            using Microsoft.EntityFrameworkCore;
 
             // The tables the query uses, as EF Core entities, with the columns it uses.
             // Each class is partial, so your own file can add the rest. Types are guessed.
@@ -53,8 +56,18 @@ public class EntityCodeTests
                 [ForeignKey(nameof(CustomerId))]
                 public Customer Customer { get; set; } = null!; // guessed: CustomerId is joined to Customer.CustomerId
             }
+            """.ReplaceLineEndings("\n")));
+    }
 
-            // db in the LINQ is this context.
+    [Test]
+    public void Writes_the_joins_example_as_a_DbContext()
+    {
+        var code = Context(JoinsExample);
+
+        Assert.That(code, Is.EqualTo("""
+            using Microsoft.EntityFrameworkCore;
+
+            // db in the LINQ is this context, with a DbSet for each of the query's entities.
             public partial class AppDbContext : DbContext
             {
                 public DbSet<Customer> Customers => Set<Customer>();
@@ -62,7 +75,7 @@ public class EntityCodeTests
 
                 protected override void OnModelCreating(ModelBuilder modelBuilder)
                 {
-                    // The relationships the joins suggest; the navigations above say the same.
+                    // The relationships the joins suggest; the entities' navigations say the same.
                     modelBuilder.Entity<Order>()
                         .HasOne(o => o.Customer)
                         .WithMany(c => c.Orders)
@@ -94,24 +107,25 @@ public class EntityCodeTests
     [Test]
     public void A_foreign_key_tested_for_NULL_gives_a_nullable_reference()
     {
-        var code = Entities("""
+        const string sql = """
             SELECT c.CustomerId
             FROM Customers c
             LEFT JOIN Orders o ON o.CustomerId = c.CustomerId
             WHERE o.CustomerId IS NULL
-            """);
+            """;
+        var code = Entities(sql);
 
         Assert.Multiple(() =>
         {
             Assert.That(code, Does.Contain("    public Customer? Customer { get; set; } // guessed: CustomerId is joined to Customer.CustomerId"));
-            Assert.That(code, Does.Contain("            .HasForeignKey(o => o.CustomerId)\n            .IsRequired(false);"));
+            Assert.That(Context(sql), Does.Contain("            .HasForeignKey(o => o.CustomerId)\n            .IsRequired(false);"));
         });
     }
 
     [Test]
     public void The_DbContext_maps_each_relationship_in_join_order()
     {
-        var code = Entities("""
+        var code = Context("""
             SELECT c.CustomerId, o.OrderId, s.ShipmentId, e.EmployeeId
             FROM Customers c
             JOIN Orders o ON o.CustomerId = c.CustomerId
@@ -146,7 +160,7 @@ public class EntityCodeTests
 
     [Test]
     public void No_relationships_means_no_OnModelCreating() =>
-        Assert.That(Entities("SELECT p.Id, p.Name FROM Products p"), Does.Not.Contain("OnModelCreating"));
+        Assert.That(Context("SELECT p.Id, p.Name FROM Products p"), Does.Not.Contain("OnModelCreating"));
 
     [Test]
     public void Two_keys_to_one_table_are_two_relationships()
@@ -230,7 +244,7 @@ public class EntityCodeTests
         Assert.Multiple(() =>
         {
             Assert.That(code, Does.Contain($"public partial class {name}\n"));
-            Assert.That(code, Does.Contain($"public DbSet<{name}> {table} => Set<{name}>();"));
+            Assert.That(Context($"SELECT t.Id FROM {table} t"), Does.Contain($"public DbSet<{name}> {table} => Set<{name}>();"));
         });
     }
 
@@ -293,17 +307,32 @@ public class EntityCodeTests
     [Test]
     public void A_PostgreSQL_query_keeps_its_schema()
     {
-        var code = SqlTools.Breakdowns.PostgreSql.QueryBreakdown.Parse("SELECT u.id, u.email FROM public.users u WHERE u.status = 'active'").ToEntityCode();
+        var query = SqlTools.Breakdowns.PostgreSql.QueryBreakdown.Parse("SELECT u.id, u.email FROM public.users u WHERE u.status = 'active'");
+        var code = query.ToEntityCode();
 
         Assert.Multiple(() =>
         {
             Assert.That(code, Does.Contain("[Table(\"users\", Schema = \"public\")]\npublic partial class User\n"));
             Assert.That(code, Does.Contain("    [Key]\n    public int id { get; set; }"));
-            Assert.That(code, Does.Contain("public DbSet<User> users => Set<User>();"));
+            Assert.That(query.ToDbContextCode(), Does.Contain("public DbSet<User> users => Set<User>();"));
         });
     }
 
     [Test]
     public void Throws_for_no_query() =>
-        Assert.Throws<ArgumentNullException>(() => QueryCSharp.ToEntityCode(null!));
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentNullException>(() => QueryCSharp.ToEntityCode(null!));
+            Assert.Throws<ArgumentNullException>(() => QueryCSharp.ToDbContextCode(null!));
+        });
+
+    [Test]
+    public void A_query_with_no_tables_says_so_in_both()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Entities("SELECT 1 AS One"), Is.EqualTo("// The query reads no tables, so there are no entities to write."));
+            Assert.That(Context("SELECT 1 AS One"), Is.EqualTo("// The query reads no tables, so the context has no DbSets to write."));
+        });
+    }
 }

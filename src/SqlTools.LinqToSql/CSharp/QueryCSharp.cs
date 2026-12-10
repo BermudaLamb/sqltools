@@ -54,16 +54,30 @@ public static class QueryCSharp
 
     /// <summary>
     /// Writes the tables the query uses as EF Core entities (#79): a partial class per table, named in
-    /// the singular, with the columns the query uses, and a partial <c>AppDbContext</c> with a
-    /// <c>DbSet</c> for each table, named as <c>db.</c> uses it in <see cref="ToLinq"/>'s code. Types
-    /// are guessed from how the query uses each column, and each says why in a comment.
+    /// the singular, with the columns the query uses and the navigations its joins suggest. Types are
+    /// guessed from how the query uses each column, and each says why in a comment.
+    /// <see cref="ToDbContextCode"/> writes the context that goes with them.
     /// </summary>
     /// <param name="query">The breakdown.</param>
     /// <returns>The C#.</returns>
     public static string ToEntityCode(this SqlServerQueryBreakdown query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return EntityWriter.Write(query);
+        return EntityWriter.Write(query).Entities;
+    }
+
+    /// <summary>
+    /// Writes the context for <see cref="ToEntityCode"/>'s entities (#116): a partial
+    /// <c>AppDbContext</c> with a <c>DbSet</c> for each table, named as <c>db.</c> uses it in
+    /// <see cref="ToLinq"/>'s code, and an <c>OnModelCreating</c> mapping the relationships the
+    /// joins suggest.
+    /// </summary>
+    /// <param name="query">The breakdown.</param>
+    /// <returns>The C#.</returns>
+    public static string ToDbContextCode(this SqlServerQueryBreakdown query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return EntityWriter.Write(query).DbContext;
     }
 
     /// <summary>

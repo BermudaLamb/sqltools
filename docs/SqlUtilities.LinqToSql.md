@@ -971,8 +971,10 @@ var query = users.Where(u => u.Age > minAge).Where(u => u.Experience > minExp);
 - **One `public partial class` per table**, named in the singular with a capital letter (`dbo.Customers` → `Customer`) and mapped with `[Table("Customers", Schema = "dbo")]`. Each class has the columns the query uses. It's partial, so your own file can add the rest.
 - **The key:** a column named `Id` or `{Class}Id` gets `[Key]`. When the query uses neither, a comment says to add one or mark the class `[Keyless]`.
 - **Types are guessed** from how the query uses each column. A `// guessed:` comment says why, for example `summed` → `decimal`, `compared to @since, a DateTime`, `matched with LIKE` → `string`, or `joined to c.CustomerId` → `int`. A column tested with `IS NULL` or wrapped in `COALESCE` is nullable. With nothing to go on, the type comes from the column's name.
-- **`public partial class AppDbContext : DbContext`** has `DbSet<Customer> Customers => Set<Customer>();` for each table, named as `db.` uses it in the LINQ.
+- **Relationships:** when a join compares a foreign key such as `o.CustomerId` to another table's key, the dependent gets a `[ForeignKey]` reference (`Order.Customer`) and the principal an `[InverseProperty]` collection (`Customer.Orders`).
 - **CTEs are queries, not tables**, so they get no class, but the tables inside them do. When a query has more than one table, a column without a table qualifier is listed in a comment as not placed.
+
+`ToDbContextCode` writes the context that goes with them (#116): `public partial class AppDbContext : DbContext`, with `DbSet<Customer> Customers => Set<Customer>();` for each table, named as `db.` uses it in the LINQ. When the joins suggest relationships, an `OnModelCreating` maps each one with `HasOne`, `WithMany` and `HasForeignKey`, plus `.IsRequired(false)` when the foreign key can be NULL.
 
 ## Converting a query between dialects (#77)
 
