@@ -415,3 +415,6 @@ playground/playwright-report/
 /*.txt
 !/LICENSE.txt
 /*.csx
+
+# Claude Code agent worktrees
+/.claude/worktrees/
