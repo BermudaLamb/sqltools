@@ -210,7 +210,7 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
         {
             return Convert.ChangeType(paramEntity.ParameterValue, type);
         }
-        catch
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
         {
             // If conversion fails, use string value
             return paramEntity.ParameterValue;

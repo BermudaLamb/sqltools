@@ -24,6 +24,10 @@ public class QueryConfig
     [JsonConstructor]
     public QueryConfig(IEnumerable<FilterGroup> filterGroups, IEnumerable<Row> rows, IEnumerable<Value> values, bool withTotals, int rowLimit)
     {
+        // #118: a missing list is an ArgumentNullException here, not a NullReferenceException later.
+        ArgumentNullException.ThrowIfNull(filterGroups);
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(values);
         FilterGroups = filterGroups.Where(x => x.IsValid()).ToList();
         Rows = rows;
         Values = values;

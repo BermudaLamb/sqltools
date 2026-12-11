@@ -1,6 +1,6 @@
 using System.Data;
+using System.Data.Common;
 using System.Diagnostics;
-using System.Text;
 using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Exceptions;
@@ -805,14 +805,20 @@ public static partial class SqlUtils
     /// <param name="databaseServer">The database server name.</param>
     /// <param name="databaseName">The database name.</param>
     /// <returns>A SQL connection string using integrated security.</returns>
+    /// <remarks>
+    /// #118: built with <see cref="DbConnectionStringBuilder"/>, which quotes each value, so a name
+    /// such as <c>x;Password=y</c> stays one value rather than adding a setting.
+    /// </remarks>
     public static string GetSqlConnectionString(string databaseServer, string databaseName)
     {
-        var sb = new StringBuilder();
-        sb.Append($"data source={databaseServer};");
-        sb.Append($"initial catalog={databaseName};");
-        sb.Append("Integrated Security=SSPI;");
+        var builder = new DbConnectionStringBuilder
+        {
+            ["Data Source"] = databaseServer,
+            ["Initial Catalog"] = databaseName,
+            ["Integrated Security"] = "SSPI",
+        };
 
-        return sb.ToString();
+        return builder.ConnectionString;
     }
 
     #endregion

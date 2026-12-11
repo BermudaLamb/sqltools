@@ -67,6 +67,9 @@ public class Filter
     [JsonConstructor]
     public Filter(int dataColumnId, FilterType filterType, IEnumerable<object> values, IEnumerable<FilterCondition> conditions, DatePart datePart, bool listUseNotIn, int dateTimeFrameOffset, int dateTimeFrameCount)
     {
+        // #118: a missing list is an ArgumentNullException here, not a NullReferenceException later.
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(conditions);
         DataColumnId = dataColumnId;
         FilterType = filterType;
         Values = values;

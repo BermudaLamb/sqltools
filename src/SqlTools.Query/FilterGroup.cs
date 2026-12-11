@@ -18,6 +18,7 @@ public class FilterGroup
     [JsonConstructor]
     public FilterGroup(IEnumerable<Filter> filters, LogicalOperator logicalOperator)
     {
+        ArgumentNullException.ThrowIfNull(filters);
         Filters = filters.Where(x => x.IsValid()).ToList();
         LogicalOperator = logicalOperator;
     }
