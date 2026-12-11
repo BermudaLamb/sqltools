@@ -215,7 +215,7 @@ public class StatementExpressionParser : SqlServerStatementExpressionParser
 
 #pragma warning disable CS1570 // XML comment has badly formed XML
     /// <summary>
-    /// Parses a PostgreSQL operator expression (e.g., =, &gt;=, &pipe;&pipe;, .., etc.).
+    /// Parses a PostgreSQL operator expression (e.g., =, &gt;=, ||, .., etc.).
     /// For now, we treat operators as symbolic expressions.
     /// </summary>
     /// <param name="reader">The SQL statement reader positioned at the operator token.</param>

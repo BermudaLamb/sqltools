@@ -438,9 +438,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>
     /// <returns>The Snowflake SQL query string.</returns>
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high
     public override string GetSql(bool includeSetupFinish = true)
-#pragma warning restore S3776
     {
         var sb = new StringBuilder();
 

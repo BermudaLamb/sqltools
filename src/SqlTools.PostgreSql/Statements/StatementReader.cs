@@ -27,7 +27,6 @@ public class StatementReader : SqlServerStatementReader
     /// Attempts to handle additional PostgreSQL-specific characters that the base reader doesn't handle.
     /// </summary>
     /// <returns>True if the character was handled; false otherwise.</returns>
-#pragma warning disable S3776 // Cognitive Complexity - Refactoring this would reduce clarity
     protected override bool TryHandleAdditionalCharacter()
     {
         if (CurrentCharacter == '"')
@@ -161,7 +160,6 @@ public class StatementReader : SqlServerStatementReader
 
         return false;
     }
-#pragma warning restore S3776
 
     /// <summary>
     /// Handles PostgreSQL-specific identifier prefixes: underscores (_) can start identifiers.

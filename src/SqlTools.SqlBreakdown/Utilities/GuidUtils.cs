@@ -47,7 +47,7 @@ public static class GuidUtils
             return new Guid(value);
         }
 
-        if (!value.StartsWith("g", StringComparison.OrdinalIgnoreCase))
+        if (!value.StartsWith('g') && !value.StartsWith('G'))
         {
             return Guid.Empty;
         }
@@ -73,9 +73,7 @@ public static class GuidUtils
     /// </summary>
     /// <param name="text">The text to convert to a GUID.</param>
     /// <returns>A GUID representation of the input text.</returns>
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high - GUID translation logic inherently complex
     public static Guid TranslateTextToGuid(string text)
-#pragma warning restore S3776
     {
         string newguid = text.ToUpperInvariant();
 

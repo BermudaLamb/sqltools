@@ -626,9 +626,7 @@ public static partial class SqlUtils
     /// <param name="dataType">The SQL data type.</param>
     /// <param name="defaultValueDefinition">The default value definition string.</param>
     /// <returns>The parsed default value, or null if parsing fails.</returns>
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high - Large switch statement for SQL type parsing
     public static object? GetSqlDefaultValue(SqlDataType dataType, string defaultValueDefinition)
-#pragma warning restore S3776
     {
         if (string.IsNullOrEmpty(defaultValueDefinition))
         {

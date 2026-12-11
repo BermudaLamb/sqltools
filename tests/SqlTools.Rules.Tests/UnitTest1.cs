@@ -48,9 +48,11 @@ public class Tests
     [Test]
     public void Test3()
     {
-        var dictionary = new Dictionary<string, object>();
-        dictionary["key1"] = "value1";
-        dictionary["RowID"] = 123;
+        var dictionary = new Dictionary<string, object>
+        {
+            ["key1"] = "value1",
+            ["RowID"] = 123,
+        };
 
         var dictionaryParam = LinqExpression.Parameter(typeof(Dictionary<string, object>));
 

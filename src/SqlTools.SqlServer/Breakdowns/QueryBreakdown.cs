@@ -781,9 +781,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// Merges another query breakdown into this one.
     /// </summary>
     /// <param name="query">The query to merge.</param>
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high
     public void MergeWith(IQueryBreakdown query)
-#pragma warning restore S3776
     {
         FromClause.Clause = $"{FromClause.Clause} {query.FromClause.Clause}";
 

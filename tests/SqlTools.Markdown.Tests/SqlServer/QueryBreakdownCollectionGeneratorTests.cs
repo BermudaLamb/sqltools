@@ -11,7 +11,7 @@ public class QueryBreakdownCollectionGeneratorTests
     [SetUp]
     public void Setup()
     {
-        _collection = new QueryBreakdownCollection();
+        _collection = [];
     }
 
     [Test]

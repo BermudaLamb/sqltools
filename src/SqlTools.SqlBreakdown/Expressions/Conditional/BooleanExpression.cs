@@ -24,7 +24,7 @@ namespace SqlTools.SqlBreakdown.Expressions.Conditional;
 ///
 /// // Combine with logical operators
 /// var complexFilter = expensive &amp; inCategory; // AND
-/// var alternativeFilter = expensive &pipe; inCategory; // OR
+/// var alternativeFilter = expensive | inCategory; // OR
 /// var notExpensive = !expensive; // NOT
 ///
 /// // Use in query

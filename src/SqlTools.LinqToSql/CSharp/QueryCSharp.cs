@@ -95,7 +95,7 @@ public static class QueryCSharp
     /// <summary>
     /// Writes the context for <see cref="ToEntityCode"/>'s entities (#116): a partial
     /// <c>AppDbContext</c> with a <c>DbSet</c> for each table, named as <c>db.</c> uses it in
-    /// <see cref="ToLinq"/>'s code, and an <c>OnModelCreating</c> mapping the relationships the
+    /// <see cref="ToLinq(SqlServerQueryBreakdown, LinqSyntax)"/>'s code, and an <c>OnModelCreating</c> mapping the relationships the
     /// joins suggest.
     /// </summary>
     /// <param name="query">The breakdown.</param>

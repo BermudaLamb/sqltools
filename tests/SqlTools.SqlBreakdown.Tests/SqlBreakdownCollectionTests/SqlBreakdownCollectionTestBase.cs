@@ -18,8 +18,8 @@ public class SqlBreakdownCollectionTestBase
         public MockSqlBreakdown(string sql)
         {
             _sql = sql;
-            SetupClauses = new List<string>();
-            FinishClauses = new System.Collections.ArrayList();
+            SetupClauses = [];
+            FinishClauses = [];
         }
 
         public string? RawSql { get; set; }

@@ -207,7 +207,7 @@ public static partial class SqlUtils
     /// string sql;
     /// if (!string.IsNullOrEmpty(prefix))
     /// {
-    ///     sql = $"update S3Loot set PermissionSetID = {permissionId} where LootID in(select '{prefix}&pipe;'+cast(d.{dimLootIdCol} as nvarchar) from [{framework}].[{dimSqlObj}] d)";
+    ///     sql = $"update S3Loot set PermissionSetID = {permissionId} where LootID in(select '{prefix}|'+cast(d.{dimLootIdCol} as nvarchar) from [{framework}].[{dimSqlObj}] d)";
     /// }
     /// else
     /// {

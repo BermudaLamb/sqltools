@@ -185,11 +185,11 @@ public class CommandVisitor : IVisitor<string>
 #pragma warning disable CS1570 // XML comment has badly formed XML
     /// <summary>
     /// Visits a symbol literal expression and returns the symbolic operator as-is.
-    /// Used for database-specific operators like PostgreSQL's &gt;=, &pipe;&pipe;, etc.
+    /// Used for database-specific operators like PostgreSQL's &gt;=, ||, etc.
     /// </summary>
     /// <param name="symbolLiteral">The symbol literal expression to convert.</param>
     /// <returns>
-    /// The symbolic operator string (e.g., "&gt;=", "&pipe;&pipe;", "..").
+    /// The symbolic operator string (e.g., "&gt;=", "||", "..").
     /// </returns>
     public virtual string VisitSymbolLiteralExpression(SymbolLiteralExpression symbolLiteral) =>
         symbolLiteral.Value;

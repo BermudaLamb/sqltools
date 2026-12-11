@@ -6,14 +6,7 @@ namespace SqlTools.LinqToSql.Tests;
 [TestFixture]
 public class LinqQueryBreakdownTests
 {
-    private TestDataContext _context = null!;
     private static readonly string[] separator = new[] { "AND" };
-
-    [SetUp]
-    public void Setup()
-    {
-        _context = new TestDataContext();
-    }
 
     [Test]
     public void Analyze_SimpleSelectQuery_ExtractsCorrectClauses()
@@ -504,13 +497,6 @@ public class Order
 
 public class GetQueryTests
 {
-    private TestDataContext _context = null!;
-
-    [SetUp]
-    public void Setup()
-    {
-        _context = new TestDataContext();
-    }
 
     [Test]
     public void GetQuery_LinqBreakdown_ReturnsEmptyByDefault()

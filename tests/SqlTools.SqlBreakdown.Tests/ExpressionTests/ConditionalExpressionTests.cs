@@ -15,7 +15,7 @@ public class ConditionalExpressionTests : ExpressionTestsBase
             new ExpressionTestCase
             {
                 Name = "CaseExpression_{m}",
-                Arrange = new Dictionary<string, Expression>(),
+                Arrange = [],
                 Act = (columns, visitor) =>
                 {
                     var table = new RegisteredTableSource(101, "CLIENT_DSS", "DEPT", "PES");
@@ -38,7 +38,7 @@ public class ConditionalExpressionTests : ExpressionTestsBase
             new ExpressionTestCase
             {
                 Name = "CaseExpressionWithSum_{m}",
-                Arrange = new Dictionary<string, Expression>(),
+                Arrange = [],
                 Act = (columns, visitor) =>
                 {
                     var table = new RegisteredTableSource(101, "CLIENT_DSS", "DEPT", "PES");
@@ -61,7 +61,7 @@ public class ConditionalExpressionTests : ExpressionTestsBase
             new ExpressionTestCase
             {
                 Name = "CaseExpressionWithSumInSelectColumn_{m}",
-                Arrange = new Dictionary<string, Expression>(),
+                Arrange = [],
                 Act = (columns, visitor) =>
                 {
                     var table = new RegisteredTableSource(101, "CLIENT_DSS", "DEPT", "PES");
@@ -85,7 +85,7 @@ public class ConditionalExpressionTests : ExpressionTestsBase
             new ExpressionTestCase
             {
                 Name = "IfThenElseExpression_{m}",
-                Arrange = new Dictionary<string, Expression>(),
+                Arrange = [],
                 Act = (columns, visitor) =>
                 {
                     var table = new RegisteredTableSource(101, "CLIENT_DSS", "DEPT", "PES");

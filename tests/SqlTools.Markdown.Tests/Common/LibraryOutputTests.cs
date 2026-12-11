@@ -39,9 +39,11 @@ public class LibraryOutputTests
     [Test]
     public void SqlServer_BatchReport_ShowsParsedParametersWithOneAt()
     {
-        var collection = new SqlServerBreakdown.QueryBreakdownCollection();
-        collection.Add(SqlServerBreakdown.QueryBreakdown.Parse("SELECT id FROM orders WHERE customer_id = @customerId"));
-        collection.Add(SqlServerBreakdown.QueryBreakdown.Parse("SELECT name FROM customers WHERE id = @customerId"));
+        SqlServerBreakdown.QueryBreakdownCollection collection =
+        [
+            SqlServerBreakdown.QueryBreakdown.Parse("SELECT id FROM orders WHERE customer_id = @customerId"),
+            SqlServerBreakdown.QueryBreakdown.Parse("SELECT name FROM customers WHERE id = @customerId"),
+        ];
 
         var report = SqlServerCollection.GenerateCollectionReport(collection);
 
@@ -56,8 +58,10 @@ public class LibraryOutputTests
     [Test]
     public void Snowflake_BatchReport_ShowsParsedParametersWithOnePrefix()
     {
-        var collection = new SnowflakeBreakdown.QueryBreakdownCollection();
-        collection.Add(SnowflakeBreakdown.QueryBreakdown.Parse("SELECT ID FROM ORDERS WHERE CUSTOMER_ID = :customerId"));
+        SnowflakeBreakdown.QueryBreakdownCollection collection =
+        [
+            SnowflakeBreakdown.QueryBreakdown.Parse("SELECT ID FROM ORDERS WHERE CUSTOMER_ID = :customerId"),
+        ];
 
         var report = SnowflakeCollection.GenerateCollectionReport(collection);
 
@@ -73,8 +77,10 @@ public class LibraryOutputTests
     [Test]
     public void PostgreSql_BatchReport_ShowsPositionalParametersAsWritten()
     {
-        var collection = new PostgreSqlBreakdown.QueryBreakdownCollection();
-        collection.Add(PostgreSqlBreakdown.QueryBreakdown.Parse("SELECT id FROM orders WHERE customer_id = $1"));
+        PostgreSqlBreakdown.QueryBreakdownCollection collection =
+        [
+            PostgreSqlBreakdown.QueryBreakdown.Parse("SELECT id FROM orders WHERE customer_id = $1"),
+        ];
 
         var report = PostgreSqlCollection.GenerateCollectionReport(collection);
 

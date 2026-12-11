@@ -15,7 +15,7 @@ public class CTEColumnListTests
         var cte = new QueryBreakdown("id, name, email", "users");
         var withClause = new WithClause("user_summary", cte)
         {
-            ColumnList = new List<string> { "user_id", "user_name", "user_email" }
+            ColumnList = ["user_id", "user_name", "user_email"]
         };
 
         // Act & Assert
@@ -37,7 +37,7 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("active_users", cte)
         {
-            ColumnList = new List<string> { "user_id", "user_name", "user_email" }
+            ColumnList = ["user_id", "user_name", "user_email"]
         };
         mainQuery.AddWithClause(withClause);
 
@@ -79,7 +79,7 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("data", cte)
         {
-            ColumnList = new List<string>()
+            ColumnList = []
         };
         mainQuery.AddWithClause(withClause);
 
@@ -106,12 +106,12 @@ public class CTEColumnListTests
 
         var withClause1 = new WithClause("active_users", cte1)
         {
-            ColumnList = new List<string> { "user_id", "user_name" }
+            ColumnList = ["user_id", "user_name"]
         };
 
         var withClause2 = new WithClause("user_orders", cte2)
         {
-            ColumnList = new List<string> { "uid", "order_count" }
+            ColumnList = ["uid", "order_count"]
         };
 
         mainQuery.AddWithClause(withClause1);
@@ -140,7 +140,7 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("high_earners", cte)
         {
-            ColumnList = new List<string> { "emp_id", "emp_name", "emp_salary" }
+            ColumnList = ["emp_id", "emp_name", "emp_salary"]
         };
         mainQuery.AddWithClause(withClause);
 
@@ -174,7 +174,7 @@ public class CTEColumnListTests
         {
             IsRecursive = true,
             RecursiveQuery = recursiveQuery,
-            ColumnList = new List<string> { "emp_id", "mgr_id", "emp_name", "lvl" }
+            ColumnList = ["emp_id", "mgr_id", "emp_name", "lvl"]
         };
         mainQuery.AddWithClause(withClause);
 
@@ -259,14 +259,14 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("high_value_sales", factData)
         {
-            ColumnList = new List<string>
-            {
+            ColumnList =
+            [
                 "sale_date_key",
                 "product_key",
                 "customer_key",
                 "units_sold",
                 "total_revenue"
-            }
+            ]
         };
         mainQuery.AddWithClause(withClause);
 

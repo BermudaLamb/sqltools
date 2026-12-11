@@ -62,7 +62,6 @@ public class StatementParser
     /// </summary>
     /// <param name="sql">The SQL statement containing comments.</param>
     /// <returns>The SQL statement with comments removed.</returns>
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high
 #pragma warning disable S127 // "for" loop stop conditions should be invariant
     public virtual string RemoveSqlComments(string sql)
     {
@@ -131,15 +130,7 @@ public class StatementParser
         return result.ToString();
     }
 #pragma warning restore S127
-#pragma warning restore S3776
 
-    /// <summary>
-    /// Extracts single-line (--) and multi-line (/* */) SQL comments from the SQL statement.
-    /// Returns both the SQL without comments and the extracted comments.
-    /// </summary>
-    /// <param name="sql">The SQL statement containing comments.</param>
-    /// <param name="comments">The extracted comments as a list of strings.</param>
-    /// <returns>The SQL statement with comments removed.</returns>
     /// <summary>
     /// Runs <see cref="ExtractSqlComments"/> on <paramref name="rawText"/> and assigns the
     /// cleaned text to <paramref name="target"/>'s <see cref="ISqlClause.Clause"/> (trimmed)
@@ -156,7 +147,6 @@ public class StatementParser
         target.Comment = comments.Count > 0 ? string.Join(" ", comments) : null;
     }
 
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high
 #pragma warning disable S127 // "for" loop stop conditions should be invariant
     public virtual string ExtractSqlComments(string sql, out List<string> comments)
     {
@@ -235,7 +225,6 @@ public class StatementParser
         return result.ToString();
     }
 #pragma warning restore S127
-#pragma warning restore S3776
 
     #endregion
 
@@ -444,7 +433,6 @@ public class StatementParser
         }
     }
 
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high
     public virtual Dictionary<string, int> FindClausePositions(string sql)
     {
         var clausePositions = new Dictionary<string, int>();
@@ -460,7 +448,6 @@ public class StatementParser
         return clausePositions;
     }
 #pragma warning restore S127
-#pragma warning restore S3776
 
     /// <summary>
     /// Tokenizes SQL statement into a list of tokens for keyword extraction.
@@ -469,7 +456,6 @@ public class StatementParser
     /// </summary>
     /// <param name="sql">The SQL statement to tokenize.</param>
     /// <returns>List of tokens with type, value, and position.</returns>
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high
 #pragma warning disable S127 // "for" loop stop conditions should be invariant
     protected virtual List<(TokenType type, string value, int position)> TokenizeSql(string sql)
     {
@@ -620,7 +606,6 @@ public class StatementParser
         return tokens;
     }
 #pragma warning restore S127
-#pragma warning restore S3776
 
     /// <summary>
     /// Determines whether comments should be handled during tokenization.
@@ -966,9 +951,7 @@ public class StatementParser
 
     #region Helper Methods
 
-#pragma warning disable S3776 // Cognitive Complexity of methods should not be too high
     public virtual bool IsTopLevelKeyword(string sql, int position)
-#pragma warning restore S3776
     {
         // Check if the keyword at 'position' is at the top level (not in a subquery or string)
         int parenthesisDepth = 0;

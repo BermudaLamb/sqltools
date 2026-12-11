@@ -15,7 +15,7 @@ public class CTEColumnListTests
         var cte = new QueryBreakdown("id, name, email", "users");
         var withClause = new WithClause("user_summary", cte)
         {
-            ColumnList = new List<string> { "user_id", "user_name", "user_email" }
+            ColumnList = ["user_id", "user_name", "user_email"]
         };
 
         // Act & Assert
@@ -37,7 +37,7 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("active_users", cte)
         {
-            ColumnList = new List<string> { "user_id", "user_name", "user_email" }
+            ColumnList = ["user_id", "user_name", "user_email"]
         };
         mainQuery.AddWithClause(withClause);
 
@@ -79,7 +79,7 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("data", cte)
         {
-            ColumnList = new List<string>()  // Empty list
+            ColumnList = []  // Empty list
         };
         mainQuery.AddWithClause(withClause);
 
@@ -106,12 +106,12 @@ public class CTEColumnListTests
 
         var withClause1 = new WithClause("active_users", cte1)
         {
-            ColumnList = new List<string> { "user_id", "user_name" }
+            ColumnList = ["user_id", "user_name"]
         };
 
         var withClause2 = new WithClause("user_orders", cte2)
         {
-            ColumnList = new List<string> { "uid", "order_count" }
+            ColumnList = ["uid", "order_count"]
         };
 
         mainQuery.AddWithClause(withClause1);
@@ -136,7 +136,7 @@ public class CTEColumnListTests
 
         var withClause1 = new WithClause("user_data", cte1)
         {
-            ColumnList = new List<string> { "uid", "uname" }
+            ColumnList = ["uid", "uname"]
         };
 
         var withClause2 = new WithClause("dept_data", cte2)
@@ -172,7 +172,7 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("high_earners", cte)
         {
-            ColumnList = new List<string> { "emp_id", "emp_name", "emp_salary" }
+            ColumnList = ["emp_id", "emp_name", "emp_salary"]
         };
         mainQuery.AddWithClause(withClause);
 
@@ -206,7 +206,7 @@ public class CTEColumnListTests
         {
             IsRecursive = true,
             RecursiveQuery = recursiveQuery,
-            ColumnList = new List<string> { "emp_id", "mgr_id", "emp_name", "lvl" }
+            ColumnList = ["emp_id", "mgr_id", "emp_name", "lvl"]
         };
         mainQuery.AddWithClause(withClause);
 
@@ -232,14 +232,14 @@ public class CTEColumnListTests
 
         var innerWithClause = new WithClause("emp_data", innerCte)
         {
-            ColumnList = new List<string> { "emp_id", "dept_id" }
+            ColumnList = ["emp_id", "dept_id"]
         };
         outerCte.AddWithClause(innerWithClause);
 
         var mainQuery = new QueryBreakdown("*", "final_result");
         var outerWithClause = new WithClause("emp_hierarchy", outerCte)
         {
-            ColumnList = new List<string> { "info" }
+            ColumnList = ["info"]
         };
         mainQuery.AddWithClause(outerWithClause);
 
@@ -348,13 +348,13 @@ public class CTEColumnListTests
 
         var withClause = new WithClause("recent_sales", salesData)
         {
-            ColumnList = new List<string>
-            {
+            ColumnList =
+            [
                 "cust_id",      // Maps to customer_id
                 "order_id",     // Maps to order_id
                 "sale_date",    // Maps to order_date
                 "amount"        // Maps to order_amount
-            }
+            ]
         };
         mainQuery.AddWithClause(withClause);
 

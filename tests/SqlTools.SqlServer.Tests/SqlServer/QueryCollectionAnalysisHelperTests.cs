@@ -140,7 +140,7 @@ public class QueryCollectionAnalysisHelperTests
         var first = Query("id", "a", ("@id", 1));
         var second = Query("id", "b", ("@id", null));
 
-        QueryCollectionAnalysisHelper.SynchronizeParameters(new List<QueryBreakdown> { first, second });
+        QueryCollectionAnalysisHelper.SynchronizeParameters([first, second]);
 
         Assert.That(first.Parameters["@id"], Is.Null);
     }

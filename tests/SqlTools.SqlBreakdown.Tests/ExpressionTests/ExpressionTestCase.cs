@@ -16,7 +16,7 @@ public class ExpressionTestCase
     /// <summary>
     /// Gets or initializes the dictionary of expressions to arrange for the test.
     /// </summary>
-    public Dictionary<string, Expression> Arrange { get; init; } = new();
+    public Dictionary<string, Expression> Arrange { get; init; } = [];
 
     /// <summary>
     /// Gets or initializes the action to execute during the act phase of the test.

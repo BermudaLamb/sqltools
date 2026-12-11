@@ -6,13 +6,6 @@ namespace SqlTools.Markdown.Tests.LinqToSql;
 [TestFixture]
 public class QueryBreakdownGeneratorTests
 {
-    private TestDataContext _context = null!;
-
-    [SetUp]
-    public void Setup()
-    {
-        _context = new TestDataContext();
-    }
 
     [Test]
     public void GenerateMermaidDiagram_SimpleLinqQuery_GeneratesValidMermaid()
