@@ -155,48 +155,21 @@ public class DeleteBreakdown : SqlBreakdownBase
             return false;
         }
 
-        // Parse DELETE statement using regex
-        // Pattern: DELETE [table_alias] FROM table WHERE condition
-        var deleteMatch = System.Text.RegularExpressions.Regex.Match(sql,
-            @"DELETE\s+(.*?)\s+FROM\s+(.*?)(?:\s+WHERE\s+(.*))?$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline, SqlTools.SqlBreakdown.Utilities.RegexDefaults.MatchTimeout);
-
-        if (deleteMatch.Success)
+        // DELETE [target] FROM tables [WHERE condition], split at its own keywords: a FROM in a
+        // WHERE subquery stays in the WHERE (#142).
+        if (!SqlTools.Statements.SqlServer.ParsePreparation.TrySplitDeleteSql(
+                sql, out var deleteClause, out var fromClause, out var whereClause, out errorMessage))
         {
-            var deleteClause = deleteMatch.Groups[1].Value.Trim();
-            var fromClause = deleteMatch.Groups[2].Value.Trim();
-            var whereClause = deleteMatch.Groups.Count > 3 ? deleteMatch.Groups[3].Value.Trim() : string.Empty;
-
-            result = new DeleteBreakdown(fromClause, whereClause)
-            {
-                SetupClauses = setupClauses,
-                FinishClauses = finishClauses
-            };
-
-            ApplyDeleteClauseComments(result, parser, deleteClause);
-            return true;
-        }
-
-        // Try simpler pattern: DELETE FROM table WHERE condition
-        deleteMatch = System.Text.RegularExpressions.Regex.Match(sql,
-            @"DELETE\s+FROM\s+(.*?)(?:\s+WHERE\s+(.*))?$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline, SqlTools.SqlBreakdown.Utilities.RegexDefaults.MatchTimeout);
-
-        if (!deleteMatch.Success)
-        {
-            errorMessage = "Could not parse DELETE statement. Expected format: DELETE [alias] FROM table [WHERE condition]";
             return false;
         }
 
-        var simpleFromClause = deleteMatch.Groups[1].Value.Trim();
-        var simpleWhereClause = deleteMatch.Groups.Count > 2 ? deleteMatch.Groups[2].Value.Trim() : string.Empty;
-
-        result = new DeleteBreakdown(simpleFromClause, simpleWhereClause)
+        result = new DeleteBreakdown(fromClause, whereClause)
         {
             SetupClauses = setupClauses,
             FinishClauses = finishClauses
         };
 
+        ApplyDeleteClauseComments(result, parser, deleteClause);
         return true;
     }
 

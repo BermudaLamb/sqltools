@@ -128,21 +128,12 @@ public class UpdateBreakdown : SqlServerUpdateBreakdown
                 return false;
             }
 
-            // Parse UPDATE statement - handle both with and without FROM clause
-            var updateMatch = System.Text.RegularExpressions.Regex.Match(sql,
-                @"UPDATE\s+([^\s]+)\s+SET\s+(.*?)(?:\s+FROM\s+(.*?))?(?:\s+WHERE\s+(.*))?$",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline, SqlTools.SqlBreakdown.Utilities.RegexDefaults.MatchTimeout);
-
-            if (!updateMatch.Success)
+            // #142: split at the statement's own keywords, so a FROM or WHERE in a subquery stays in its clause.
+            if (!SqlTools.Statements.SqlServer.ParsePreparation.TrySplitUpdateSql(
+                    sql, out var tableName, out var setClause, out var fromClause, out var whereClause, out errorMessage))
             {
-                errorMessage = "Could not parse UPDATE statement. Expected format: UPDATE table SET column=value [FROM table] [WHERE condition]";
                 return false;
             }
-
-            var tableName = updateMatch.Groups[1].Value.Trim();
-            var setClause = updateMatch.Groups[2].Value.Trim();
-            var fromClause = updateMatch.Groups.Count > 3 ? updateMatch.Groups[3].Value.Trim() : string.Empty;
-            var whereClause = updateMatch.Groups.Count > 4 ? updateMatch.Groups[4].Value.Trim() : string.Empty;
 
             result = new UpdateBreakdown(tableName, setClause, whereClause, isMicrosoftSql: false)
             {

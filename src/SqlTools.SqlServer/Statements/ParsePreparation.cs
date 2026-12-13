@@ -66,6 +66,92 @@ public static class ParsePreparation
         finishClauses = [];
         normalizedSql = parser.ExtractFinishClauses(normalizedSql, finishClauses);
 
+        // #142: a statement's own closing semicolon isn't part of its last clause.
+        normalizedSql = TopLevelSql.TrimTrailingSemicolons(normalizedSql);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Splits <c>UPDATE table SET assignments [FROM tables] [WHERE condition]</c> at its own,
+    /// top-level keywords, so a FROM or WHERE in a subquery stays in its clause (#142).
+    /// Shared by the SQL Server and Snowflake UPDATE breakdowns.
+    /// </summary>
+    /// <param name="sql">The SQL passed through <see cref="TryRunPrelude"/>.</param>
+    /// <param name="tableName">On success, the table being updated.</param>
+    /// <param name="setClause">On success, the assignments.</param>
+    /// <param name="fromClause">On success, the FROM clause, or empty.</param>
+    /// <param name="whereClause">On success, the WHERE condition, or empty.</param>
+    /// <param name="errorMessage">On failure, a human-readable parse-error message.</param>
+    /// <returns><c>true</c> if the statement has a table and a SET clause.</returns>
+    public static bool TrySplitUpdateSql(string sql, out string tableName, out string setClause, out string fromClause, out string whereClause, out string errorMessage)
+    {
+        tableName = setClause = fromClause = whereClause = string.Empty;
+        errorMessage = null!;
+
+        int update = TopLevelSql.IndexOfKeyword(sql, "UPDATE");
+        int set = update < 0 ? -1 : TopLevelSql.IndexOfKeyword(sql, "SET", update + "UPDATE".Length);
+        string table = set < 0 ? string.Empty : sql[(update + "UPDATE".Length)..set].Trim();
+        if (table.Length == 0 || table.Any(char.IsWhiteSpace))
+        {
+            errorMessage = "Could not parse UPDATE statement. Expected format: UPDATE table SET column=value [FROM table] [WHERE condition]";
+            return false;
+        }
+
+        int setStart = set + "SET".Length;
+        int where = TopLevelSql.IndexOfKeyword(sql, "WHERE", setStart);
+        int from = TopLevelSql.IndexOfKeyword(sql, "FROM", setStart);
+        if (where >= 0 && from > where)
+        {
+            from = -1;
+        }
+
+        int whereStart = where < 0 ? sql.Length : where;
+        tableName = table;
+        setClause = sql[setStart..(from < 0 ? whereStart : from)].Trim();
+        fromClause = from < 0 ? string.Empty : sql[(from + "FROM".Length)..whereStart].Trim();
+        whereClause = where < 0 ? string.Empty : sql[(where + "WHERE".Length)..].Trim();
+        return true;
+    }
+
+    /// <summary>
+    /// Splits SQL Server's <c>DELETE [target] FROM tables [WHERE condition]</c> at its own,
+    /// top-level keywords, so a FROM in a WHERE subquery stays in the WHERE (#142). The table
+    /// list starts at the last top-level FROM before the WHERE, so
+    /// <c>DELETE FROM a FROM a JOIN b</c> keeps <c>FROM a</c> as its target.
+    /// </summary>
+    /// <param name="sql">The SQL passed through <see cref="TryRunPrelude"/>.</param>
+    /// <param name="deleteClause">On success, the text between DELETE and the table list, or empty.</param>
+    /// <param name="fromClause">On success, the table list.</param>
+    /// <param name="whereClause">On success, the WHERE condition, or empty.</param>
+    /// <param name="errorMessage">On failure, a human-readable parse-error message.</param>
+    /// <returns><c>true</c> if the statement has a FROM.</returns>
+    public static bool TrySplitDeleteSql(string sql, out string deleteClause, out string fromClause, out string whereClause, out string errorMessage)
+    {
+        deleteClause = fromClause = whereClause = string.Empty;
+        errorMessage = null!;
+
+        int delete = TopLevelSql.IndexOfKeyword(sql, "DELETE");
+        int afterDelete = delete + "DELETE".Length;
+        int from = delete < 0 ? -1 : TopLevelSql.IndexOfKeyword(sql, "FROM", afterDelete);
+        if (from < 0)
+        {
+            errorMessage = "Could not parse DELETE statement. Expected format: DELETE [alias] FROM table [WHERE condition]";
+            return false;
+        }
+
+        int where = TopLevelSql.IndexOfKeyword(sql, "WHERE", from + "FROM".Length);
+        int whereStart = where < 0 ? sql.Length : where;
+        for (int next = TopLevelSql.IndexOfKeyword(sql, "FROM", from + "FROM".Length);
+             next >= 0 && next < whereStart;
+             next = TopLevelSql.IndexOfKeyword(sql, "FROM", next + "FROM".Length))
+        {
+            from = next;
+        }
+
+        deleteClause = sql[afterDelete..from].Trim();
+        fromClause = sql[(from + "FROM".Length)..whereStart].Trim();
+        whereClause = where < 0 ? string.Empty : sql[(where + "WHERE".Length)..].Trim();
         return true;
     }
 
