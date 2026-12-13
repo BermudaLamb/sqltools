@@ -53,13 +53,14 @@ public class InsertBreakdown : SqlServerInsertBreakdown
         : base()
     {
         TableName.Clause = tableName;
-        InsertIntoClause.Clause = SqlUtils.GetSqlSafeColumnList(columnNames);
+        // #142: Snowflake names its columns plainly; brackets are SQL Server's.
+        InsertIntoClause.Clause = string.Join(",", columnNames.Select(SqlUtils.GetParameterName));
 
         // Generate parameter names for values (Snowflake uses :parameter syntax)
         var valuesList = new List<string>();
         foreach (string item in columnNames)
         {
-            valuesList.Add($":{item}");
+            valuesList.Add($":{SqlUtils.GetParameterName(item)}");
         }
         ValuesClause.Clause = string.Join(",", valuesList);
     }

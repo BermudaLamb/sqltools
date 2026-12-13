@@ -21,6 +21,7 @@ public class ProcedureBreakdown : SqlBreakdownBase
         Parser = new StatementParser();
         ProcedureName = new SqlClause();
         Parameters = [];
+        PositionalParameters = [];
     }
 
     /// <summary>
@@ -55,10 +56,16 @@ public class ProcedureBreakdown : SqlBreakdownBase
     public Dictionary<string, string> Parameters { get; set; }
 
     /// <summary>
+    /// Gets or sets the arguments given by position rather than by name, in order, as in
+    /// <c>EXEC dbo.P 1, 2</c>. They are written before the named ones (#142).
+    /// </summary>
+    public List<string> PositionalParameters { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether parameters are being used.
     /// </summary>
 #pragma warning disable S2325 // Methods and properties that don't access instance data should be static
-    public bool IsUsingParameters => Parameters.Count > 0;
+    public bool IsUsingParameters => Parameters.Count > 0 || PositionalParameters.Count > 0;
 #pragma warning restore S2325
 
     /// <summary>
@@ -98,7 +105,7 @@ public class ProcedureBreakdown : SqlBreakdownBase
         if (IsUsingParameters)
         {
             sb.AppendLine();
-            var paramList = new List<string>();
+            var paramList = PositionalParameters.Select(value => $"    {value}").ToList();
             foreach (var param in Parameters)
             {
                 paramList.Add($"    {param.Key} = {param.Value}");
@@ -178,25 +185,27 @@ public class ProcedureBreakdown : SqlBreakdownBase
             var procedureName = execMatch.Groups[1].Value.Trim();
             var parametersText = execMatch.Groups.Count > 2 ? execMatch.Groups[2].Value.Trim() : string.Empty;
 
+            // #142: split at top-level commas, so a comma in a quoted value or a call stays in it,
+            // and keep the arguments given by position as well as those given by name.
             var parameters = new Dictionary<string, string>();
-
-            if (!string.IsNullOrWhiteSpace(parametersText))
+            var positional = new List<string>();
+            foreach (var argument in SqlTools.SqlBreakdown.Utilities.TopLevelSql.Split(parametersText, ','))
             {
-                // Parse parameters - handle both @param = value and positional parameters
-                var paramMatches = Regex.Matches(parametersText,
-                    @"(@\w+)\s*=\s*([^,]+)(?:,|$)",
-                    RegexOptions.IgnoreCase, SqlTools.SqlBreakdown.Utilities.RegexDefaults.MatchTimeout);
-
-                parameters = paramMatches
-                    .Cast<System.Text.RegularExpressions.Match>()
-                    .ToDictionary(
-                        paramMatch => paramMatch.Groups[1].Value.Trim(),
-                        paramMatch => paramMatch.Groups[2].Value.Trim()
-                    );
+                var named = Regex.Match(argument, @"^(@\w+)\s*=\s*(.*)$",
+                    RegexOptions.Singleline, SqlTools.SqlBreakdown.Utilities.RegexDefaults.MatchTimeout);
+                if (named.Success)
+                {
+                    parameters[named.Groups[1].Value] = named.Groups[2].Value.Trim();
+                }
+                else if (argument.Length > 0)
+                {
+                    positional.Add(argument);
+                }
             }
 
             result = new ProcedureBreakdown(procedureName, parameters)
             {
+                PositionalParameters = positional,
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses
             };

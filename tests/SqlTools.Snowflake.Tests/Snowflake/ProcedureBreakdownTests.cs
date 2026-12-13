@@ -23,16 +23,17 @@ public class ProcedureBreakdownTests
     }
 
     [Test]
-    public void Parse_CallWithPositionalArguments_NumbersThem()
+    public void Parse_CallWithPositionalArguments_KeepsThemPositional()
     {
         var proc = ProcedureBreakdown.Parse("CALL my_db.public.load(1, 'abc')");
 
+        // #142: they were named @param1 and @param2, and written back as param1 => 1.
         Assert.Multiple(() =>
         {
             Assert.That(proc.ProcedureName.Clause, Is.EqualTo("my_db.public.load"));
-            Assert.That(proc.Parameters, Has.Count.EqualTo(2));
-            Assert.That(proc.Parameters["@param1"], Is.EqualTo("1"));
-            Assert.That(proc.Parameters["@param2"], Is.EqualTo("'abc'"));
+            Assert.That(proc.Parameters, Is.Empty);
+            Assert.That(proc.PositionalParameters, Is.EqualTo(new[] { "1", "'abc'" }));
+            Assert.That(proc.IsUsingParameters, Is.True);
         });
     }
 

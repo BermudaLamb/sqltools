@@ -52,6 +52,58 @@ public static class TopLevelSql
     }
 
     /// <summary>
+    /// Splits <paramref name="sql"/> at each top-level <paramref name="separator"/>, so a separator in
+    /// parentheses, quoted text, a bracketed name or a comment stays in its part. Each part is trimmed,
+    /// and empty text gives no parts.
+    /// </summary>
+    /// <param name="sql">The SQL to split, such as a procedure's argument list.</param>
+    /// <param name="separator">The separator, such as a comma.</param>
+    /// <returns>The trimmed parts.</returns>
+    public static List<string> Split(string sql, char separator)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+
+        var parts = new List<string>();
+        if (string.IsNullOrWhiteSpace(sql))
+        {
+            return parts;
+        }
+
+        int depth = 0;
+        int partStart = 0;
+        int i = 0;
+        while (i < sql.Length)
+        {
+            int skipped = SkipQuotedOrComment(sql, i);
+            if (skipped > i)
+            {
+                i = skipped;
+                continue;
+            }
+
+            char c = sql[i];
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth = Math.Max(depth - 1, 0);
+            }
+            else if (c == separator && depth == 0)
+            {
+                parts.Add(sql[partStart..i].Trim());
+                partStart = i + 1;
+            }
+
+            i++;
+        }
+
+        parts.Add(sql[partStart..].Trim());
+        return parts;
+    }
+
+    /// <summary>
     /// <paramref name="sql"/> without a trailing <c>;</c> (or several) and the white space around it.
     /// </summary>
     /// <param name="sql">The SQL statement.</param>

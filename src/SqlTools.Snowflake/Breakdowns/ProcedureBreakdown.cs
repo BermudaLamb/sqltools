@@ -59,10 +59,10 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
 
         if (IsUsingParameters)
         {
-            var paramList = new List<string>();
+            // #142: positional arguments first, as written, then the named ones with =>.
+            var paramList = new List<string>(PositionalParameters);
             foreach (var param in Parameters)
             {
-                // Snowflake uses positional or named parameters with => syntax
                 paramList.Add($"{param.Key.TrimStart('@')} => {param.Value}");
             }
             sb.Append(string.Join(", ", paramList));
@@ -166,8 +166,10 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
         var procedureName = callMatch.Groups[1].Value.Trim();
         var parametersText = callMatch.Groups.Count > 2 ? callMatch.Groups[2].Value.Trim() : string.Empty;
 
-        result = new ProcedureBreakdown(procedureName, ParseCallParameters(parametersText), isMicrosoftSql: false)
+        var (named, positional) = ParseCallParameters(parametersText);
+        result = new ProcedureBreakdown(procedureName, named, isMicrosoftSql: false)
         {
+            PositionalParameters = positional,
             SetupClauses = setupClauses,
             FinishClauses = finishClauses
         };
@@ -192,6 +194,7 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
         {
             ProcedureName = baseResult.ProcedureName,
             Parameters = baseResult.Parameters,
+            PositionalParameters = baseResult.PositionalParameters,
             SetupClauses = baseResult.SetupClauses,
             FinishClauses = baseResult.FinishClauses
         };
@@ -200,40 +203,31 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
     }
 
     /// <summary>
-    /// Parses the parameter list of a Snowflake CALL statement. Supports named (<c>param =&gt; value</c>)
-    /// syntax, falling back to positional values when no named parameters are present.
+    /// Parses the argument list of a Snowflake CALL statement: named (<c>param =&gt; value</c>)
+    /// arguments, and those given by position, which stay positional so the CALL is written back
+    /// as it was (#142). Arguments split at top-level commas only.
     /// </summary>
-    private static Dictionary<string, string> ParseCallParameters(string parametersText)
+    private static (Dictionary<string, string> Named, List<string> Positional) ParseCallParameters(string parametersText)
     {
-        var parameters = new Dictionary<string, string>();
+        var named = new Dictionary<string, string>();
+        var positional = new List<string>();
 
-        if (string.IsNullOrWhiteSpace(parametersText))
+        foreach (var argument in SqlTools.SqlBreakdown.Utilities.TopLevelSql.Split(parametersText, ','))
         {
-            return parameters;
-        }
-
-        // Parse parameters - Snowflake uses param => value syntax
-        var paramMatches = System.Text.RegularExpressions.Regex.Matches(parametersText,
-            @"(\w+)\s*=>\s*([^,]+)(?:,|$)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase, SqlTools.SqlBreakdown.Utilities.RegexDefaults.MatchTimeout);
-
-        foreach (var groups in paramMatches.Cast<System.Text.RegularExpressions.Match>().Select(paramMatch => paramMatch.Groups))
-        {
-            // Store with @ prefix for consistency with SQL Server
-            parameters["@" + groups[1].Value.Trim()] = groups[2].Value.Trim();
-        }
-
-        // If no named parameters found, try positional parameters (just values)
-        if (parameters.Count == 0)
-        {
-            var positionalParams = parametersText.Split(',');
-            for (int i = 0; i < positionalParams.Length; i++)
+            var match = System.Text.RegularExpressions.Regex.Match(argument, @"^(\w+)\s*=>\s*(.*)$",
+                System.Text.RegularExpressions.RegexOptions.Singleline, SqlTools.SqlBreakdown.Utilities.RegexDefaults.MatchTimeout);
+            if (match.Success)
             {
-                parameters[$"@param{i + 1}"] = positionalParams[i].Trim();
+                // Stored with @ for consistency with SQL Server.
+                named["@" + match.Groups[1].Value] = match.Groups[2].Value.Trim();
+            }
+            else if (argument.Length > 0)
+            {
+                positional.Add(argument);
             }
         }
 
-        return parameters;
+        return (named, positional);
     }
 
     #endregion

@@ -41,4 +41,19 @@ public class TopLevelSqlTests
     {
         Assert.That(TopLevelSql.TrimTrailingSemicolons(sql), Is.EqualTo(expected));
     }
+
+    [Test]
+    public void Split_AtTopLevelCommas_KeepsQuotedAndNestedCommas()
+    {
+        var parts = TopLevelSql.Split("1, 'x,y', COALESCE(a, b), [c,d], \"e,f\"", ',');
+
+        Assert.That(parts, Is.EqualTo(new[] { "1", "'x,y'", "COALESCE(a, b)", "[c,d]", "\"e,f\"" }));
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public void Split_EmptyText_GivesNoParts(string sql)
+    {
+        Assert.That(TopLevelSql.Split(sql, ','), Is.Empty);
+    }
 }

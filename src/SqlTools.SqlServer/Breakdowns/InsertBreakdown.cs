@@ -59,7 +59,8 @@ public class InsertBreakdown : SqlBreakdownBase
         var valuesList = new List<string>();
         foreach (string item in columnNames)
         {
-            valuesList.Add($"@{item}");
+            // #142: a bracketed column gives @Name, not @[Name].
+            valuesList.Add($"@{SqlUtils.GetParameterName(item)}");
         }
         ValuesClause.Clause = string.Join(",", valuesList);
     }
