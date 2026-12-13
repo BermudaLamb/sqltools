@@ -40,7 +40,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="RulesEngine" Version="5.0.3" PrivateAssets="compile;contentfiles;build;analyzers" />
+    <PackageReference Include="RulesEngine" PrivateAssets="compile;contentfiles;build;analyzers" />
   </ItemGroup>
 
 </Project>

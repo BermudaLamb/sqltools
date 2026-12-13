@@ -1,23 +1,23 @@
 using System.Data;
-using System.Data.SqlClient;
 using System.Diagnostics;
+using Microsoft.Data.SqlClient;
 
 namespace SqlTools.Breakdowns.SqlServer;
 
 /// <summary>
 /// A trace listener that writes trace messages to a SQL Server database.
 /// </summary>
-public class TraceListener : System.Diagnostics.TraceListener
+public sealed class SqlTraceListener : TraceListener
 {
     private readonly string _serverName;
     private readonly string _traceDbConnectionString;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="TraceListener"/> class.
+    /// Initializes a new instance of the <see cref="SqlTraceListener"/> class.
     /// </summary>
     /// <param name="serverName">The server name for logging.</param>
     /// <param name="traceDbConnectionString">The connection string to the trace database.</param>
-    public TraceListener(string serverName, string traceDbConnectionString)
+    public SqlTraceListener(string serverName, string traceDbConnectionString)
     {
         _serverName = serverName;
         _traceDbConnectionString = traceDbConnectionString;
@@ -63,17 +63,24 @@ public class TraceListener : System.Diagnostics.TraceListener
         }
         catch (SqlException)
         {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
+            // Open and ExecuteNonQuery raise SqlException when the trace server is unreachable,
+            // the login fails, the Trace table is missing or the insert is rejected. Tracing must
+            // not break the code being traced, so the message is dropped.
+            BreakIfDebugging();
         }
-        catch (Exception)
+        catch (InvalidOperationException)
         {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
+            // Open raises InvalidOperationException when the connection string names no server
+            // or the connection pool times out; dropped for the same reason.
+            BreakIfDebugging();
+        }
+    }
+
+    private static void BreakIfDebugging()
+    {
+        if (Debugger.IsAttached)
+        {
+            Debugger.Break();
         }
     }
 }

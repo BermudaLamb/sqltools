@@ -22,6 +22,9 @@ WORKDIR /src
 
 # Copy project files and restore
 COPY ["${PROJECT}.sln", "${PROJECT}.sln"]
+# The package versions (Directory.Packages.props) and the analyzer every project references
+# (Directory.Build.props) are part of the restore.
+COPY Directory.Build.props Directory.Packages.props ./
 COPY src/**/*.csproj ./
 RUN for file in $(ls *.csproj); do mkdir -p src/${file%.*}/ && mv $file src/${file%.*}/; done
 COPY tests/**/*.csproj ./

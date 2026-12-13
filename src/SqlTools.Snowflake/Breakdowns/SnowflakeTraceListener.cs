@@ -7,19 +7,25 @@ namespace SqlTools.Breakdowns.Snowflake;
 /// <summary>
 /// A trace listener that writes trace messages to a Snowflake database.
 /// </summary>
-public class TraceListener : System.Diagnostics.TraceListener
+/// <remarks>
+/// The listener resolves its ADO.NET provider through <see cref="DbProviderFactories"/>, so the
+/// provider (by default the Snowflake.Data connector's <c>Snowflake.Data.Client</c>) must be
+/// registered with <see cref="DbProviderFactories.RegisterFactory(string, DbProviderFactory)"/>
+/// before the first message is written.
+/// </remarks>
+public sealed class SnowflakeTraceListener : TraceListener
 {
     private readonly string _serverName;
     private readonly string _traceDbConnectionString;
     private readonly string _providerName;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="TraceListener"/> class.
+    /// Initializes a new instance of the <see cref="SnowflakeTraceListener"/> class.
     /// </summary>
     /// <param name="serverName">The server name for logging.</param>
     /// <param name="traceDbConnectionString">The connection string to the trace database.</param>
     /// <param name="providerName">The provider name (default: "Snowflake.Data.Client").</param>
-    public TraceListener(string serverName, string traceDbConnectionString, string providerName = "Snowflake.Data.Client")
+    public SnowflakeTraceListener(string serverName, string traceDbConnectionString, string providerName = "Snowflake.Data.Client")
     {
         _serverName = serverName;
         _traceDbConnectionString = traceDbConnectionString;
@@ -79,12 +85,27 @@ public class TraceListener : System.Diagnostics.TraceListener
 
             command.ExecuteNonQuery();
         }
-        catch (Exception)
+        catch (DbException)
         {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
+            // Open and ExecuteNonQuery raise a DbException (SnowflakeDbException for the Snowflake
+            // connector) when the account is unreachable, the login fails, the Trace table is
+            // missing or the insert is rejected. Tracing must not break the code being traced, so
+            // the message is dropped.
+            BreakIfDebugging();
+        }
+        catch (InvalidOperationException)
+        {
+            // Open and ExecuteNonQuery raise InvalidOperationException when the connection is in
+            // a state that does not allow the call; dropped for the same reason.
+            BreakIfDebugging();
+        }
+    }
+
+    private static void BreakIfDebugging()
+    {
+        if (Debugger.IsAttached)
+        {
+            Debugger.Break();
         }
     }
 }

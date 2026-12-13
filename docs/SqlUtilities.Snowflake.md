@@ -60,6 +60,10 @@ The `AddWhereClause` method automatically extracts both `:parameter` (Snowflake)
 - SqlTools.SqlServer (inherits SQL Server functionality)
 - SqlTools (core library)
 
+### SnowflakeTraceListener
+
+`SnowflakeTraceListener` writes trace messages to a `Trace` table through an ADO.NET provider it looks up with `DbProviderFactories` (by default `Snowflake.Data.Client`). This package does not reference the Snowflake connector, so add the Snowflake.Data package and register its factory with `DbProviderFactories.RegisterFactory` before tracing. A database error (`DbException`, such as `SnowflakeDbException`) or an `InvalidOperationException` drops the message; any other exception, such as an `ArgumentException` from an unregistered provider or a malformed connection string, reaches the caller.
+
 ## License
 
 MIT License - see LICENSE.txt for details

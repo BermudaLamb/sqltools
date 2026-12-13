@@ -56,7 +56,11 @@ The `AddWhereClause` method automatically extracts `@parameter` references and a
 ## Dependencies
 
 - SqlTools (core library)
-- System.Data.SqlClient
+- Microsoft.Data.SqlClient (connections encrypt by default; see below)
+
+### SqlTraceListener and connection encryption
+
+`SqlTraceListener` writes trace messages to a `Trace` table through Microsoft.Data.SqlClient, which defaults to `Encrypt=True` (System.Data.SqlClient defaulted to `False`). A server without a certificate the client trusts will refuse the connection, and the listener drops the message. Fix the certificate, or set `TrustServerCertificate=True` or `Encrypt=False` in the trace connection string if that suits your security policy. The same applies to connection strings from `SqlUtils.GetSqlConnectionString`, which sets no encryption keyword.
 
 ## License
 

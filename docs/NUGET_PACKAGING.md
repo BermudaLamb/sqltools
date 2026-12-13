@@ -76,9 +76,9 @@ Consider making internal classes/methods truly internal if they're implementatio
    ```
 
 ### Dependency Review
-- **System.Data.SqlClient (4.8.6)**: Consider if you actually need this dependency or if you can make it optional
+- **Microsoft.Data.SqlClient (5.2.2)**: Consider if you actually need this dependency or if you can make it optional
   - Many users may only need the parser/builder functionality without actual SQL execution
-  - Consider: `<PackageReference Include="System.Data.SqlClient" Version="4.8.6" Condition="..." />`
+  - Consider: `<PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" Condition="..." />`
 
 ### Versioning Strategy
 - **SemVer 2.0**: Follow semantic versioning (Major.Minor.Patch)

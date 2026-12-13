@@ -1,5 +1,5 @@
 using NUnit.Framework;
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using Testcontainers.MsSql;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Builders;

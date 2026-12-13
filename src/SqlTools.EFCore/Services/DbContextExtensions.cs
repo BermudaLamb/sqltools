@@ -63,17 +63,18 @@ public static class DbContextExtensions
     /// </summary>
     /// <param name="context">The DbContext instance.</param>
     /// <param name="id">The ID of the QueryBreakdownEntity to retrieve.</param>
+    /// <param name="cancellationToken">The token to cancel the operation.</param>
     /// <returns>The QueryBreakdownEntity with related entities included, or null if not found.</returns>
-    public static Task<QueryBreakdownEntity?> GetQueryBreakdownWithRelatedDataAsync(this DbContext context, int id)
+    public static Task<QueryBreakdownEntity?> GetQueryBreakdownWithRelatedDataAsync(this DbContext context, int id, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return GetQueryBreakdownWithRelatedDataCoreAsync(context, id);
+        return GetQueryBreakdownWithRelatedDataCoreAsync(context, id, cancellationToken);
     }
 
-    private static async Task<QueryBreakdownEntity?> GetQueryBreakdownWithRelatedDataCoreAsync(DbContext context, int id)
+    private static async Task<QueryBreakdownEntity?> GetQueryBreakdownWithRelatedDataCoreAsync(DbContext context, int id, CancellationToken cancellationToken)
     {
         return await context.Set<QueryBreakdownEntity>()
-            .FirstOrDefaultAsync(q => q.Id == id);
+            .FirstOrDefaultAsync(q => q.Id == id, cancellationToken);
     }
 }

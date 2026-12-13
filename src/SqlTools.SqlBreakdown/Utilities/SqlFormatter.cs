@@ -266,42 +266,42 @@ public static class SqlFormatter
             switch (token.Text)
             {
                 case "(":
-                {
-                    var holdsHead = _head is { TopArg: true } && context == _head;
-                    Append(token, "(", keyword: false, Hold(i, "(", keyword: false));
-                    _contexts.Push(NextUpper(i) is "SELECT" or "WITH"
-                        ? new Context { IsQuery = true, OpenLevel = _level, Base = _level + 1 }
-                        : new Context { Base = context.Base, HoldsHead = holdsHead });
-                    break;
-                }
-                case ")":
-                {
-                    if (_contexts.Count == 1)
                     {
-                        Append(token, ")", keyword: false, hold: false);
+                        var holdsHead = _head is { TopArg: true } && context == _head;
+                        Append(token, "(", keyword: false, Hold(i, "(", keyword: false));
+                        _contexts.Push(NextUpper(i) is "SELECT" or "WITH"
+                            ? new Context { IsQuery = true, OpenLevel = _level, Base = _level + 1 }
+                            : new Context { Base = context.Base, HoldsHead = holdsHead });
                         break;
                     }
-
-                    var closing = _contexts.Pop();
-                    if (closing.IsQuery)
+                case ")":
                     {
-                        _pendingBreak = null;
-                        _head = null;
-                        NewLine(closing.OpenLevel);
-                        Append(token, ")", keyword: false, hold: true);
-                    }
-                    else
-                    {
-                        Append(token, ")", keyword: false, Hold(i, ")", keyword: false));
-                    }
+                        if (_contexts.Count == 1)
+                        {
+                            Append(token, ")", keyword: false, hold: false);
+                            break;
+                        }
 
-                    if (closing.HoldsHead && _head is not null)
-                    {
-                        _head.TopArg = false;
-                    }
+                        var closing = _contexts.Pop();
+                        if (closing.IsQuery)
+                        {
+                            _pendingBreak = null;
+                            _head = null;
+                            NewLine(closing.OpenLevel);
+                            Append(token, ")", keyword: false, hold: true);
+                        }
+                        else
+                        {
+                            Append(token, ")", keyword: false, Hold(i, ")", keyword: false));
+                        }
 
-                    break;
-                }
+                        if (closing.HoldsHead && _head is not null)
+                        {
+                            _head.TopArg = false;
+                        }
+
+                        break;
+                    }
                 case ",":
                     Append(token, ",", keyword: false, Hold(i, ",", keyword: false));
                     if (context.IsQuery && context.CaseDepth == 0 && SplitsOnComma(context.Clause))
@@ -311,28 +311,28 @@ public static class SqlFormatter
 
                     break;
                 case ";":
-                {
-                    Append(token, ";", keyword: false, hold: true);
-                    while (_contexts.Count > 1)
                     {
-                        _contexts.Pop();
-                    }
+                        Append(token, ";", keyword: false, hold: true);
+                        while (_contexts.Count > 1)
+                        {
+                            _contexts.Pop();
+                        }
 
-                    var root = _contexts.Peek();
-                    root.Clause = null;
-                    root.CaseDepth = 0;
-                    root.BetweenOpen = false;
-                    _pendingBreak = null;
-                    _head = null;
-                    Flush();
-                    if (_lines.Count > 0 && _lines[^1].Length > 0)
-                    {
-                        _lines.Add(string.Empty);
-                    }
+                        var root = _contexts.Peek();
+                        root.Clause = null;
+                        root.CaseDepth = 0;
+                        root.BetweenOpen = false;
+                        _pendingBreak = null;
+                        _head = null;
+                        Flush();
+                        if (_lines.Count > 0 && _lines[^1].Length > 0)
+                        {
+                            _lines.Add(string.Empty);
+                        }
 
-                    _level = 0;
-                    break;
-                }
+                        _level = 0;
+                        break;
+                    }
                 default:
                     Append(token, token.Text, keyword: false, Hold(i, token.Text, keyword: false));
                     break;
@@ -612,21 +612,21 @@ internal static class SqlFormatterTokenizer
                 i = WordEnd(sql, i + 1);
                 return SqlTokenKind.Parameter;
             case '@' or '#':
-            {
-                var j = i + 1;
-                while (j < sql.Length && sql[j] == c)
                 {
-                    j++;
-                }
+                    var j = i + 1;
+                    while (j < sql.Length && sql[j] == c)
+                    {
+                        j++;
+                    }
 
-                if (j < sql.Length && IsWordStart(sql[j]))
-                {
-                    i = WordEnd(sql, j);
-                    return c == '@' ? SqlTokenKind.Parameter : SqlTokenKind.Word;
-                }
+                    if (j < sql.Length && IsWordStart(sql[j]))
+                    {
+                        i = WordEnd(sql, j);
+                        return c == '@' ? SqlTokenKind.Parameter : SqlTokenKind.Word;
+                    }
 
-                break;
-            }
+                    break;
+                }
             case '$' when char.IsDigit(next):
                 i = WordEnd(sql, i + 1);
                 return SqlTokenKind.Parameter;

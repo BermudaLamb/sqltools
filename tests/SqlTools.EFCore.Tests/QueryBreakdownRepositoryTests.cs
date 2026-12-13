@@ -167,4 +167,17 @@ public class QueryBreakdownRepositoryTests
         // Assert
         Assert.That(retrieved?.Parameters, Does.ContainKey("@UserId"));
     }
+
+    [Test]
+    public void GetAllAsync_WithCancelledToken_ThrowsOperationCanceledException()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        // Act & Assert
+        Assert.ThrowsAsync(
+            Is.InstanceOf<OperationCanceledException>(),
+            async () => await _repository.GetAllAsync(cts.Token));
+    }
 }

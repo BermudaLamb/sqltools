@@ -158,14 +158,14 @@ The `IQueryBreakdownRepository` provides the following operations:
 ```csharp
 public interface IQueryBreakdownRepository
 {
-    Task<int> AddAsync(QueryBreakdown queryBreakdown);
-    Task<QueryBreakdown?> GetByIdAsync(int id);
-    Task<QueryBreakdownEntity?> GetEntityByIdAsync(int id);
-    Task<List<QueryBreakdown>> GetAllAsync();
-    Task<List<QueryBreakdownEntity>> GetAllEntitiesAsync();
-    Task UpdateAsync(int id, QueryBreakdown queryBreakdown);
-    Task<bool> DeleteAsync(int id);
-    Task<int> GetCountAsync();
+    Task<int> AddAsync(QueryBreakdown queryBreakdown, CancellationToken cancellationToken = default);
+    Task<QueryBreakdown?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
+    Task<QueryBreakdownEntity?> GetEntityByIdAsync(int id, CancellationToken cancellationToken = default);
+    Task<List<QueryBreakdown>> GetAllAsync(CancellationToken cancellationToken = default);
+    Task<List<QueryBreakdownEntity>> GetAllEntitiesAsync(CancellationToken cancellationToken = default);
+    Task UpdateAsync(int id, QueryBreakdown queryBreakdown, CancellationToken cancellationToken = default);
+    Task<bool> DeleteAsync(int id, CancellationToken cancellationToken = default);
+    Task<int> GetCountAsync(CancellationToken cancellationToken = default);
 }
 ```
 
