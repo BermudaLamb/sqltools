@@ -114,6 +114,25 @@ public class SqlServerPagingUtilsTests
         Assert.That(sql, Does.Contain(" GROUP BY "));
     }
 
+    [Test]
+    public void GetPagingSql_WritesEachClausesText_NotItsTypeName()
+    {
+        var query = OrdersQuery();
+        query.GroupByClause.Clause = "ID, Name";
+
+        string sql = SqlServerPagingUtils.GetPagingSql(query, 0, 25, "Name");
+
+        // #138: the clauses were interpolated as objects, so their type names were written.
+        Assert.Multiple(() =>
+        {
+            Assert.That(sql, Does.Match(@"ID, Name INTO #FINALTABLE[0-9a-f]{32} FROM Orders"));
+            Assert.That(sql, Does.Contain("WHERE Active = 1"));
+            Assert.That(sql, Does.Contain("          ID, Name "));
+            Assert.That(sql, Does.Contain("ORDER BY Name"));
+            Assert.That(sql, Does.Not.Contain("SqlTools."));
+        });
+    }
+
     #endregion
 
     #region GetPagingSqlByStart
@@ -138,6 +157,32 @@ public class SqlServerPagingUtilsTests
         string sql = SqlServerPagingUtils.GetPagingSqlByStart(new QueryBreakdown("ID", "Orders"), 11, 10, "ID");
 
         Assert.That(sql, Does.Contain("RowNum BETWEEN 11 AND (11 + 10) - 1"));
+    }
+
+    [Test]
+    public void GetPagingSqlByStart_LeavesTheCallersQueryAsItWas()
+    {
+        var query = new QueryBreakdown("ID, Name", "Orders", "Active = 1", "Name");
+
+        SqlServerPagingUtils.GetPagingSqlByStart(query, 11, 10, "Name");
+
+        // #138: the clone shared its clauses with the caller's query, so the paging SELECT leaked into it.
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.SelectClause.Clause, Is.EqualTo("ID, Name"));
+            Assert.That(query.GetSql(), Does.Not.Contain("ROW_NUMBER"));
+        });
+    }
+
+    [Test]
+    public void GetPagingSqlByStart_CalledTwice_WritesTheSameSql()
+    {
+        var query = new QueryBreakdown("ID, Name", "Orders");
+
+        string first = SqlServerPagingUtils.GetPagingSqlByStart(query, 1, 10, "Name");
+        string second = SqlServerPagingUtils.GetPagingSqlByStart(query, 1, 10, "Name");
+
+        Assert.That(second, Is.EqualTo(first));
     }
 
     #endregion

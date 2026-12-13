@@ -147,8 +147,12 @@ public abstract class SqlBreakdownBase : ISqlBreakdown
     /// <summary>
     /// Creates a deep clone of this object.
     /// </summary>
+    /// <remarks>
+    /// Virtual, so a breakdown with clauses of its own deep-copies them however it is reached,
+    /// including through <see cref="ICloneable"/> (#138).
+    /// </remarks>
     /// <returns>A cloned instance.</returns>
-    public object Clone()
+    public virtual object Clone()
     {
         // Create a shallow copy
         var clone = (SqlBreakdownBase)MemberwiseClone();

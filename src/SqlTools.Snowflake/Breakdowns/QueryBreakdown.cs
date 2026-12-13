@@ -530,7 +530,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// Creates a deep clone of this Snowflake query breakdown.
     /// </summary>
     /// <returns>A cloned SnowflakeQueryBreakdown instance.</returns>
-    public new object Clone()
+    public override object Clone()
     {
         // Use the base class clone method but return as SnowflakeQueryBreakdown
         var baseClone = (SqlServerQueryBreakdown)base.Clone();

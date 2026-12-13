@@ -23,6 +23,7 @@ public static class SqlServerPagingUtils
         var sb = new StringBuilder();
         string finalTable = "#FINALTABLE" + Guid.NewGuid().ToString().Replace("-", string.Empty);
 
+        // Each clause's text, not the clause object: SqlClause has no ToString (#138).
         // Write out any setup clauses
         sb.AppendLine("--create setup clauses");
         foreach (string setup in queryBreakdown.SetupClauses)
@@ -36,24 +37,24 @@ public static class SqlServerPagingUtils
         {
             sb.Append($"SELECT Row_Number() Over (Order By {rowNumOrderBy}) as ROWNUM,");
             sb.AppendLine();
-            sb.Append($"{queryBreakdown.SelectClause} INTO {finalTable} FROM {queryBreakdown.FromClause}");
+            sb.Append($"{queryBreakdown.SelectClause.Clause} INTO {finalTable} FROM {queryBreakdown.FromClause.Clause}");
             sb.AppendLine();
 
             if (queryBreakdown.IsUsingWhereClause)
             {
-                sb.Append($"WHERE {queryBreakdown.WhereClause}");
+                sb.Append($"WHERE {queryBreakdown.WhereClause.Clause}");
                 sb.AppendLine();
             }
         }
         else
         {
             sb.AppendLine("SELECT");
-            sb.Append($"{queryBreakdown.SelectClause} INTO {finalTable} FROM {queryBreakdown.FromClause}");
+            sb.Append($"{queryBreakdown.SelectClause.Clause} INTO {finalTable} FROM {queryBreakdown.FromClause.Clause}");
             sb.AppendLine();
 
             if (queryBreakdown.IsUsingWhereClause)
             {
-                sb.Append($"WHERE {queryBreakdown.WhereClause}");
+                sb.Append($"WHERE {queryBreakdown.WhereClause.Clause}");
                 sb.AppendLine();
             }
         }
@@ -62,13 +63,13 @@ public static class SqlServerPagingUtils
         {
             sb.Append(" GROUP BY ");
             sb.AppendLine();
-            sb.Append($"          {queryBreakdown.GroupByClause} ");
+            sb.Append($"          {queryBreakdown.GroupByClause.Clause} ");
             sb.AppendLine();
         }
 
         if (queryBreakdown.IsUsingOrderByClause)
         {
-            sb.Append($"ORDER BY {queryBreakdown.OrderByClause}");
+            sb.Append($"ORDER BY {queryBreakdown.OrderByClause.Clause}");
             sb.AppendLine();
         }
 
@@ -117,6 +118,7 @@ public static class SqlServerPagingUtils
 
         // Setup innerQuery
         const string innerQueryAlias = "Query";
+        // A deep clone (#138), so setting its SELECT below leaves the caller's query as it was.
         var innerQuery = (IQueryBreakdown)((ICloneable)queryBreakdown).Clone();
 
         var innerSelectSb = new StringBuilder();

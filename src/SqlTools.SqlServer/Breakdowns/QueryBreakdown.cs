@@ -720,7 +720,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// Creates a deep clone of this query breakdown.
     /// </summary>
     /// <returns>A cloned instance.</returns>
-    public new object Clone()
+    public override object Clone()
     {
         // Start with base clone (handles SetupClauses and FinishClauses)
         var clone = (QueryBreakdown)base.Clone();
@@ -745,7 +745,9 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 var clonedQuery = w.Query is ICloneable cloneable
                     ? (IQueryBreakdown)cloneable.Clone()
                     : w.Query;
-                return new WithClause(w.TableName, clonedQuery!) { Clause = w.Clause, Comment = w.Comment, Sql = w.Sql };
+                // Not Sql = w.Sql: Sql is read from the original's query, and setting it would put
+                // the original's clause objects into the cloned query, sharing them again (#138).
+                return new WithClause(w.TableName, clonedQuery!) { Clause = w.Clause, Comment = w.Comment };
             }));
 
         // Deep copy parameters dictionary
