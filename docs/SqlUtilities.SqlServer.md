@@ -64,4 +64,4 @@ The `AddWhereClause` method automatically extracts `@parameter` references and a
 
 ## License
 
-MIT License - see LICENSE.txt for details
+MIT License - see LICENSE for details

@@ -255,7 +255,7 @@ Contributions are welcome! Please ensure:
 
 ## License
 
-See LICENSE.txt in the repository root.
+See LICENSE in the repository root.
 
 ## See Also
 

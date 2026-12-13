@@ -413,7 +413,6 @@ playground/playwright-report/
 
 # #118: build and test output written at the top level, and scratch scripts.
 /*.txt
-!/LICENSE.txt
 /*.csx
 
 # Claude Code agent worktrees

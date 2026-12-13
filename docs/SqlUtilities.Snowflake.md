@@ -66,4 +66,4 @@ The `AddWhereClause` method automatically extracts both `:parameter` (Snowflake)
 
 ## License
 
-MIT License - see LICENSE.txt for details
+MIT License - see LICENSE for details
