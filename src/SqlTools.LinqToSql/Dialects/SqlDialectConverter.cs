@@ -101,9 +101,6 @@ public static class SqlDialectConverter
             for (var i = 0; i < tokens.Count; i++)
             {
                 var t = tokens[i];
-                var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
-                var previous = i > 0 ? tokens[i - 1] : (SqlToken?)null;
-
                 if (t.IsSymbol("("))
                 {
                     scopes.Peek().LastEnd = t.End;
@@ -120,60 +117,91 @@ public static class SqlDialectConverter
 
                 var scope = scopes.Peek();
                 scope.LastEnd = t.End;
-
-                switch (t.Kind)
+                if (t.Kind == SqlTokenKind.Word)
                 {
-                    case SqlTokenKind.QuotedName:
-                        Quote(sql, t, edits);
-                        continue;
-                    case SqlTokenKind.Parameter:
-                        // @@ROWCOUNT is a system function, not a parameter.
-                        if (previous is not { } at || !at.IsSymbol("@") || at.End != t.Start) Parameter(t, edits);
-                        continue;
-                    case SqlTokenKind.Symbol:
-                        Symbol(t, previous, next, edits);
-                        continue;
-                    case not SqlTokenKind.Word:
-                        continue;
+                    i = RewriteWord(sql, tokens, i, scope, edits);
                 }
-
-                if (t.Is("SELECT"))
+                else
                 {
-                    var after = i + 1;
-                    if (after < tokens.Count && (tokens[after].Is("DISTINCT") || tokens[after].Is("ALL"))) after++;
-                    scope.AfterSelect = tokens[after - 1].End;
-                    if (after < tokens.Count && tokens[after].Is("TOP") && !ToSqlServer)
-                    {
-                        i = Top(sql, tokens, after, scope, edits) - 1;
-                    }
-
-                    continue;
+                    RewriteOther(sql, tokens, i, edits);
                 }
-
-                if (t.Is("ORDER") && next is { } by && by.Is("BY"))
-                {
-                    scope.OrderBy = true;
-                    continue;
-                }
-
-                if (t.Is("OFFSET") || t.Is("LIMIT") || t.Is("FETCH"))
-                {
-                    i = Paging(sql, tokens, i, scope, edits) - 1;
-                    continue;
-                }
-
-                if (next is { } open && open.IsSymbol("(") && !(previous is { } dot && dot.IsSymbol(".")))
-                {
-                    var skipTo = Function(sql, tokens, i, edits);
-                    if (skipTo > i) i = skipTo - 1;
-                    continue;
-                }
-
-                Word(tokens, i, edits);
             }
 
             CloseScope(scopes.Peek(), edits, multiline ? "\n" : " ");
+            return Apply(sql, edits);
+        }
 
+        // A quoted name, parameter or symbol at tokens[i].
+        private void RewriteOther(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var t = tokens[i];
+            var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
+            var previous = i > 0 ? tokens[i - 1] : (SqlToken?)null;
+            switch (t.Kind)
+            {
+                case SqlTokenKind.QuotedName:
+                    Quote(sql, t, edits);
+                    break;
+                case SqlTokenKind.Parameter:
+                    // @@ROWCOUNT is a system function, not a parameter.
+                    if (previous is not { } at || !at.IsSymbol("@") || at.End != t.Start) Parameter(t, edits);
+                    break;
+                case SqlTokenKind.Symbol:
+                    Symbol(t, previous, next, edits);
+                    break;
+            }
+        }
+
+        // A word at tokens[i]: SELECT and its TOP, ORDER BY, paging, a function call, or a word to rename.
+        // Returns the index of the last token it read.
+        private int RewriteWord(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
+        {
+            var t = tokens[i];
+            var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
+            var previous = i > 0 ? tokens[i - 1] : (SqlToken?)null;
+            if (t.Is("SELECT"))
+            {
+                return SelectStart(sql, tokens, i, scope, edits);
+            }
+
+            if (t.Is("ORDER") && next is { } by && by.Is("BY"))
+            {
+                scope.OrderBy = true;
+                return i;
+            }
+
+            if (t.Is("OFFSET") || t.Is("LIMIT") || t.Is("FETCH"))
+            {
+                return Paging(sql, tokens, i, scope, edits) - 1;
+            }
+
+            if (next is { } open && open.IsSymbol("(") && !(previous is { } dot && dot.IsSymbol(".")))
+            {
+                var skipTo = Function(sql, tokens, i, edits);
+                return skipTo > i ? skipTo - 1 : i;
+            }
+
+            Word(tokens, i, edits);
+            return i;
+        }
+
+        // SELECT [DISTINCT|ALL]: where a TOP goes, and a TOP to rewrite as LIMIT. Returns the index of the last token it read.
+        private int SelectStart(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
+        {
+            var after = i + 1;
+            if (after < tokens.Count && (tokens[after].Is("DISTINCT") || tokens[after].Is("ALL"))) after++;
+            scope.AfterSelect = tokens[after - 1].End;
+            if (after < tokens.Count && tokens[after].Is("TOP") && !ToSqlServer)
+            {
+                return Top(sql, tokens, after, scope, edits) - 1;
+            }
+
+            return i;
+        }
+
+        // The edits, applied from the end of the text so earlier positions stay right.
+        private static string Apply(string sql, List<Edit> edits)
+        {
             var text = new StringBuilder(sql);
             foreach (var edit in edits.OrderByDescending(e => e.Start).ThenByDescending(e => e.End))
             {
@@ -406,61 +434,103 @@ public static class SqlDialectConverter
         /// <summary>OFFSET … FETCH ↔ LIMIT … OFFSET, at the end of a SELECT.</summary>
         private int Paging(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
-            // Read the whole paging tail: OFFSET n [ROW|ROWS], FETCH FIRST|NEXT m ROW|ROWS ONLY, LIMIT m|ALL.
-            string? offset = null;
-            string? limit = null;
-            var limitAll = false;
+            var tail = ReadPaging(tokens, i);
+            var original = SqlText.Between(sql, tokens, i, tail.Last);
+            if (ToSqlServer)
+            {
+                PagingToSqlServer(tokens, i, tail, original, scope, edits);
+            }
+            else
+            {
+                PagingToLimit(tokens, i, tail, original, edits);
+            }
+
+            return tail.Last + 1;
+        }
+
+        /// <summary>A paging tail: OFFSET n [ROW|ROWS], FETCH FIRST|NEXT m ROW|ROWS ONLY, LIMIT m|ALL.</summary>
+        private sealed class PagingTail
+        {
+            public string? Offset { get; set; }
+            public string? Limit { get; set; }
+            public bool LimitAll { get; set; }
+            public int Last { get; set; }
+        }
+
+        // Reads the whole paging tail from tokens[i]; Last is its last token.
+        private static PagingTail ReadPaging(List<SqlToken> tokens, int i)
+        {
+            var tail = new PagingTail { Last = i };
             var at = i;
-            var last = i;
             while (at < tokens.Count)
             {
-                if (tokens[at].Is("OFFSET") && at + 1 < tokens.Count)
-                {
-                    offset = tokens[at + 1].Value;
-                    at += 2;
-                    if (at < tokens.Count && (tokens[at].Is("ROWS") || tokens[at].Is("ROW"))) at++;
-                }
-                else if (tokens[at].Is("FETCH") && at + 2 < tokens.Count)
-                {
-                    limit = tokens[at + 2].Value;
-                    at += 3;
-                    while (at < tokens.Count && (tokens[at].Is("ROWS") || tokens[at].Is("ROW") || tokens[at].Is("ONLY"))) at++;
-                }
-                else if (tokens[at].Is("LIMIT") && at + 1 < tokens.Count)
-                {
-                    limitAll = tokens[at + 1].Is("ALL");
-                    limit = limitAll ? null : tokens[at + 1].Value;
-                    at += 2;
-                }
-                else
-                {
-                    break;
-                }
-
-                last = at - 1;
+                var next = ReadPagingClause(tokens, at, tail);
+                if (next < 0) break;
+                at = next;
+                tail.Last = at - 1;
             }
 
-            var original = SqlText.Between(sql, tokens, i, last);
-            if (!ToSqlServer)
+            return tail;
+        }
+
+        // One OFFSET, FETCH or LIMIT clause at tokens[at] into tail; returns where the next starts, or -1 if there's none.
+        private static int ReadPagingClause(List<SqlToken> tokens, int at, PagingTail tail)
+        {
+            if (tokens[at].Is("OFFSET") && at + 1 < tokens.Count)
             {
-                if (!tokens[i].Is("LIMIT") || tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH")))
-                {
-                    var text = string.Join(' ', new[] { limit is null ? null : $"LIMIT {limit}", offset is null ? null : $"OFFSET {offset}" }.OfType<string>());
-                    if (text != original)
-                    {
-                        edits.Add(new Edit(tokens[i].Start, tokens[last].End, text));
-                        Change($"{original} → {text}");
-                    }
-                }
-
-                return last + 1;
+                tail.Offset = tokens[at + 1].Value;
+                at += 2;
+                if (IsAny(tokens, at, "ROWS", "ROW")) at++;
+                return at;
             }
 
+            if (tokens[at].Is("FETCH") && at + 2 < tokens.Count)
+            {
+                tail.Limit = tokens[at + 2].Value;
+                at += 3;
+                while (IsAny(tokens, at, "ROWS", "ROW", "ONLY")) at++;
+                return at;
+            }
+
+            if (tokens[at].Is("LIMIT") && at + 1 < tokens.Count)
+            {
+                tail.LimitAll = tokens[at + 1].Is("ALL");
+                tail.Limit = tail.LimitAll ? null : tokens[at + 1].Value;
+                return at + 2;
+            }
+
+            return -1;
+        }
+
+        private static bool IsAny(List<SqlToken> tokens, int at, params string[] words) =>
+            at < tokens.Count && words.Any(w => tokens[at].Is(w));
+
+        // To PostgreSQL or Snowflake: LIMIT m OFFSET n, unless it was already a plain LIMIT.
+        private void PagingToLimit(List<SqlToken> tokens, int i, PagingTail tail, string original, List<Edit> edits)
+        {
+            var last = tail.Last;
+            if (tokens[i].Is("LIMIT") && !tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH")))
+            {
+                return;
+            }
+
+            var text = string.Join(' ', new[] { tail.Limit is null ? null : $"LIMIT {tail.Limit}", tail.Offset is null ? null : $"OFFSET {tail.Offset}" }.OfType<string>());
+            if (text != original)
+            {
+                edits.Add(new Edit(tokens[i].Start, tokens[last].End, text));
+                Change($"{original} → {text}");
+            }
+        }
+
+        // To SQL Server: TOP for a LIMIT alone, otherwise OFFSET … FETCH, which needs an ORDER BY.
+        private void PagingToSqlServer(List<SqlToken> tokens, int i, PagingTail tail, string original, Scope scope, List<Edit> edits)
+        {
+            var (offset, limit, last) = (tail.Offset, tail.Limit, tail.Last);
             if (limit is null && offset is null)
             {
                 // LIMIT ALL: no limit at all.
-                if (limitAll) edits.Add(new Edit(i > 0 ? tokens[i - 1].End : tokens[i].Start, tokens[last].End, string.Empty));
-                return last + 1;
+                if (tail.LimitAll) edits.Add(new Edit(i > 0 ? tokens[i - 1].End : tokens[i].Start, tokens[last].End, string.Empty));
+                return;
             }
 
             // LIMIT alone is TOP, which needs no ORDER BY.
@@ -469,7 +539,7 @@ public static class SqlDialectConverter
                 edits.Add(new Edit(i > 0 ? tokens[i - 1].End : tokens[i].Start, tokens[last].End, string.Empty));
                 edits.Add(new Edit(select, select, $" TOP ({limit})"));
                 Change($"{original} → TOP ({limit})");
-                return last + 1;
+                return;
             }
 
             var fetch = $"OFFSET {offset ?? "0"} ROWS" + (limit is null ? string.Empty : $" FETCH NEXT {limit} ROWS ONLY");
@@ -481,7 +551,6 @@ public static class SqlDialectConverter
 
             edits.Add(new Edit(tokens[i].Start, tokens[last].End, fetch));
             Change($"{original} → {fetch}");
-            return last + 1;
         }
     }
 }
