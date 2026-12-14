@@ -62,74 +62,7 @@ public class StatementParser
     /// </summary>
     /// <param name="sql">The SQL statement containing comments.</param>
     /// <returns>The SQL statement with comments removed.</returns>
-#pragma warning disable S127 // "for" loop stop conditions should be invariant
-    public virtual string RemoveSqlComments(string sql)
-    {
-        var result = new StringBuilder();
-        var inString = false;
-        char stringChar = '\0';
-        var inMultiLineComment = false;
-
-        for (int i = 0; i < sql.Length; i++)
-        {
-            if (inMultiLineComment)
-            {
-                if (i + 1 < sql.Length && sql[i] == '*' && sql[i + 1] == '/')
-                {
-                    inMultiLineComment = false;
-                    i++; // Skip the '/'
-                }
-                continue;
-            }
-
-            if (!inString)
-            {
-                // Check for single-line comment
-                if (i + 1 < sql.Length && sql[i] == '-' && sql[i + 1] == '-')
-                {
-                    i++; // Skip the second '-'
-                    // Skip until end of line
-                    while (i < sql.Length && sql[i] != '\n' && sql[i] != '\r')
-                    {
-                        i++;
-                    }
-                    if (i < sql.Length)
-                    {
-                        result.Append(sql[i]); // Keep the newline
-                    }
-                    continue;
-                }
-
-                // Check for multi-line comment
-                if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*')
-                {
-                    inMultiLineComment = true;
-                    i++; // Skip the second character '*', loop increment will advance past it
-                    continue;
-                }
-
-                // Check for string start
-                if (sql[i] == '\'' || sql[i] == '"')
-                {
-                    inString = true;
-                    stringChar = sql[i];
-                }
-            }
-            else
-            {
-                // Check for string end
-                if (sql[i] == stringChar && (i == 0 || sql[i - 1] != '\\'))
-                {
-                    inString = false;
-                }
-            }
-
-            result.Append(sql[i]);
-        }
-
-        return result.ToString();
-    }
-#pragma warning restore S127
+    public virtual string RemoveSqlComments(string sql) => StripComments(sql, null);
 
     /// <summary>
     /// Runs <see cref="ExtractSqlComments"/> on <paramref name="rawText"/> and assigns the
@@ -147,76 +80,40 @@ public class StatementParser
         target.Comment = comments.Count > 0 ? string.Join(" ", comments) : null;
     }
 
-#pragma warning disable S127 // "for" loop stop conditions should be invariant
     public virtual string ExtractSqlComments(string sql, out List<string> comments)
     {
         comments = [];
-        var result = new StringBuilder();
-        var inString = false;
-        char stringChar = '\0';
-        var inMultiLineComment = false;
-        var currentComment = new StringBuilder();
+        return StripComments(sql, comments);
+    }
 
+    /// <summary>
+    /// The SQL outside its comments, adding each complete comment to <paramref name="comments"/> when it's given.
+    /// Comment marks inside a string don't start a comment, and a quote after a backslash doesn't end a string.
+    /// An unclosed /* comment runs to the end and isn't added.
+    /// </summary>
+#pragma warning disable S127 // "for" loop stop conditions should be invariant
+    private static string StripComments(string sql, List<string>? comments)
+    {
+        var result = new StringBuilder();
+        char? quote = null;
         for (int i = 0; i < sql.Length; i++)
         {
-            if (inMultiLineComment)
+            if (quote is null)
             {
-                currentComment.Append(sql[i]);
-                if (i + 1 < sql.Length && sql[i] == '*' && sql[i + 1] == '/')
+                var end = CommentEnd(sql, i);
+                if (end < 0) break;
+                if (end > i)
                 {
-                    currentComment.Append(sql[i + 1]); // Add '/'
-                    comments.Add(currentComment.ToString());
-                    currentComment.Clear();
-                    inMultiLineComment = false;
-                    i++; // Skip the '/'
-                }
-                continue;
-            }
-
-            if (!inString)
-            {
-                // Check for single-line comment
-                if (i + 1 < sql.Length && sql[i] == '-' && sql[i + 1] == '-')
-                {
-                    currentComment.Append(sql[i]);
-                    i++; // Skip the second '-'
-                    currentComment.Append(sql[i]);
-                    // Collect until end of line
-                    while (i + 1 < sql.Length && sql[i + 1] != '\n' && sql[i + 1] != '\r')
-                    {
-                        i++;
-                        currentComment.Append(sql[i]);
-                    }
-                    comments.Add(currentComment.ToString());
-                    currentComment.Clear();
-                    // The newline will be handled by the normal loop flow
+                    comments?.Add(sql[i..end]);
+                    i = end - 1;
                     continue;
                 }
 
-                // Check for multi-line comment
-                if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*')
-                {
-                    inMultiLineComment = true;
-                    currentComment.Append(sql[i]);
-                    i++; // Skip the second character '*'
-                    currentComment.Append(sql[i]);
-                    continue;
-                }
-
-                // Check for string start
-                if (sql[i] == '\'' || sql[i] == '"')
-                {
-                    inString = true;
-                    stringChar = sql[i];
-                }
+                if (sql[i] is '\'' or '"') quote = sql[i];
             }
-            else
+            else if (sql[i] == quote && (i == 0 || sql[i - 1] != '\\'))
             {
-                // Check for string end
-                if (sql[i] == stringChar && (i == 0 || sql[i - 1] != '\\'))
-                {
-                    inString = false;
-                }
+                quote = null;
             }
 
             result.Append(sql[i]);
@@ -225,6 +122,28 @@ public class StatementParser
         return result.ToString();
     }
 #pragma warning restore S127
+
+    // Where the comment starting at i ends: before the line break for --, after the */ for /*.
+    // i when no comment starts there; -1 for a /* that's never closed.
+    private static int CommentEnd(string sql, int i)
+    {
+        if (StartsWithAt(sql, i, '-', '-'))
+        {
+            var lineBreak = sql.IndexOfAny(separator, i + 2);
+            return lineBreak < 0 ? sql.Length : lineBreak;
+        }
+
+        if (StartsWithAt(sql, i, '/', '*'))
+        {
+            var close = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
+            return close < 0 ? -1 : close + 2;
+        }
+
+        return i;
+    }
+
+    private static bool StartsWithAt(string sql, int i, char first, char second) =>
+        i + 1 < sql.Length && sql[i] == first && sql[i + 1] == second;
 
     #endregion
 
@@ -456,156 +375,89 @@ public class StatementParser
     /// </summary>
     /// <param name="sql">The SQL statement to tokenize.</param>
     /// <returns>List of tokens with type, value, and position.</returns>
-#pragma warning disable S127 // "for" loop stop conditions should be invariant
     protected virtual List<(TokenType type, string value, int position)> TokenizeSql(string sql)
     {
         var tokens = new List<(TokenType type, string value, int position)>();
-
-        // Manual tokenization that respects SQL syntax
-        int i = 0;
-        bool inSingleLineComment = false;
-        bool inMultiLineComment = false;
-
+        var handleComments = ShouldHandleComments();
+        var i = 0;
         while (i < sql.Length)
         {
-            char c = sql[i];
-
-            // Handle comments - skip them during tokenization (if enabled)
-            if (ShouldHandleComments())
+            var afterComment = handleComments ? SkipComment(sql, i) : i;
+            if (afterComment > i)
             {
-                if (inSingleLineComment)
-                {
-                    if (c == '\n' || c == '\r')
-                    {
-                        inSingleLineComment = false;
-                    }
-                    i++;
-                    continue;
-                }
-
-                if (inMultiLineComment)
-                {
-                    if (i + 1 < sql.Length && c == '*' && sql[i + 1] == '/')
-                    {
-                        inMultiLineComment = false;
-                        i += 2; // Skip */
-                        continue;
-                    }
-                    i++;
-                    continue;
-                }
-
-                // Check for start of single-line comment
-                if (i + 1 < sql.Length && c == '-' && sql[i + 1] == '-')
-                {
-                    inSingleLineComment = true;
-                    i += 2;
-                    continue;
-                }
-
-                // Check for start of multi-line comment
-                if (i + 1 < sql.Length && c == '/' && sql[i + 1] == '*')
-                {
-                    inMultiLineComment = true;
-                    i += 2;
-                    continue;
-                }
+                i = afterComment;
+                continue;
             }
 
-            // Skip whitespace but track position
-            if (char.IsWhiteSpace(c))
+            if (char.IsWhiteSpace(sql[i]))
             {
                 i++;
                 continue;
             }
 
-            // Handle parentheses
-            if (c == '(')
-            {
-                tokens.Add((TokenType.LeftParenthesis, "(", i));
-                i++;
-                continue;
-            }
-
-            if (c == ')')
-            {
-                tokens.Add((TokenType.RightParenthesis, ")", i));
-                i++;
-                continue;
-            }
-
-            // Handle double-quote (dialect-specific: string literal or identifier)
-            if (c == '"')
-            {
-                var (token, newPosition) = HandleDoubleQuote(sql, i);
-                tokens.Add(token);
-                i = newPosition;
-                continue;
-            }
-
-            // Handle bracketed identifiers [ColumnName]
-            if (c == '[')
-            {
-                int start = i;
-                i++; // Skip opening bracket
-                var identifier = new StringBuilder();
-                while (i < sql.Length && sql[i] != ']')
-                {
-                    identifier.Append(sql[i]);
-                    i++;
-                }
-                if (i < sql.Length)
-                {
-                    i++; // Skip closing bracket
-                }
-
-                tokens.Add((TokenType.ColumnIdentifier, identifier.ToString(), start));
-                continue;
-            }
-
-            // Handle single-quoted string literals
-            if (c == '\'')
-            {
-                char quote = c;
-                int start = i;
-                var str = new StringBuilder();
-                str.Append(c);
-                i++;
-                while (i < sql.Length && sql[i] != quote)
-                {
-                    str.Append(sql[i]);
-                    i++;
-                }
-                if (i < sql.Length)
-                {
-                    str.Append(sql[i]); // Include closing quote
-                    i++;
-                }
-                tokens.Add((TokenType.String, str.ToString(), start));
-                continue;
-            }
-
-            // Handle words (potential keywords or identifiers)
-            if (IsWordStartCharacter(c))
-            {
-                int start = i;
-                var word = new StringBuilder();
-                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_'))
-                {
-                    word.Append(sql[i]);
-                    i++;
-                }
-                tokens.Add((TokenType.String, word.ToString(), start));
-                continue;
-            }
-
-            // Skip other characters (operators, commas, etc.)
-            i++;
+            var (token, next) = ReadToken(sql, i);
+            if (token is { } read) tokens.Add(read);
+            i = next;
         }
 
         return tokens;
     }
-#pragma warning restore S127
+
+    // Past the comment starting at i, its line break included for --; i when no comment starts there.
+    private static int SkipComment(string sql, int i)
+    {
+        var end = CommentEnd(sql, i);
+        if (end < 0) return sql.Length;
+        if (end > i && end < sql.Length && sql[i] == '-') return end + 1;
+        return end;
+    }
+
+    // The token at i, or none for operators, commas and other characters; and where the next starts.
+    private ((TokenType type, string value, int position)? token, int next) ReadToken(string sql, int i)
+    {
+        var c = sql[i];
+        switch (c)
+        {
+            case '(':
+                return ((TokenType.LeftParenthesis, "(", i), i + 1);
+            case ')':
+                return ((TokenType.RightParenthesis, ")", i), i + 1);
+            case '"':
+                // Dialect-specific: a string literal or an identifier.
+                var (quoted, afterQuote) = HandleDoubleQuote(sql, i);
+                return (quoted, afterQuote);
+            case '[':
+                return ReadEnclosed(sql, i, ']', TokenType.ColumnIdentifier);
+            case '\'':
+                return ReadString(sql, i, '\'');
+        }
+
+        if (!IsWordStartCharacter(c))
+        {
+            return (null, i + 1);
+        }
+
+        var end = i;
+        while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] == '_')) end++;
+        return ((TokenType.String, sql[i..end], i), end);
+    }
+
+    // A string literal from the opening quote at position, quotes included.
+    private static ((TokenType type, string value, int position) token, int newPosition) ReadString(string sql, int position, char quote)
+    {
+        var close = sql.IndexOf(quote, position + 1);
+        var end = close < 0 ? sql.Length : close + 1;
+        return ((TokenType.String, sql[position..end], position), end);
+    }
+
+    // The text inside an opening character at position and its closing one, without them.
+    private static ((TokenType type, string value, int position) token, int newPosition) ReadEnclosed(string sql, int position, char closing, TokenType type)
+    {
+        var close = sql.IndexOf(closing, position + 1);
+        return close < 0
+            ? ((type, sql[(position + 1)..], position), sql.Length)
+            : ((type, sql[(position + 1)..close], position), close + 1);
+    }
 
     /// <summary>
     /// Determines whether comments should be handled during tokenization.
