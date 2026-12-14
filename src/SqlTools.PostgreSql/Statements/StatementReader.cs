@@ -20,145 +20,117 @@ public class StatementReader : SqlServerStatementReader
     /// <summary>
     /// Handles PostgreSQL-specific characters: double-quotes (") for delimited identifiers,
     /// single quotes (') for string literals, dollar sign ($) for positional parameters,
-    /// colon (:) for named parameters, and at-sign (@) for named parameters.
-    /// </summary>
-    /// <returns>True if the character was handled; false otherwise.</returns>
-    /// <summary>
-    /// Attempts to handle additional PostgreSQL-specific characters that the base reader doesn't handle.
+    /// colon (:) and at-sign (@) for named parameters, and the operators the base reader doesn't read.
     /// </summary>
     /// <returns>True if the character was handled; false otherwise.</returns>
     protected override bool TryHandleAdditionalCharacter()
     {
-        if (CurrentCharacter == '"')
+        switch (CurrentCharacter)
         {
-            // PostgreSQL uses double quotes for delimited identifiers (case-sensitive)
-            MovePosition();
-            var quotedIdentifier = GrabStringValue();
-            _currentToken = new Token(TokenType.ColumnIdentifier, quotedIdentifier);
-            if (CurrentCharacter != '"')
-            {
-                throw new InvalidSyntaxException(
-                    $"Invalid syntax at position {Position}. Expected closing double quote.");
-            }
-            MovePosition();
-            return true;
-        }
-
-        if (CurrentCharacter == '\'')
-        {
-            // PostgreSQL uses single quotes for string literals
-            MovePosition();
-            var stringLiteral = GrabStringLiteral();
-            _currentToken = new Token(TokenType.String, stringLiteral);
-            if (CurrentCharacter != '\'')
-            {
-                throw new InvalidSyntaxException(
-                    $"Invalid syntax at position {Position}. Expected closing single quote.");
-            }
-            MovePosition();
-            return true;
-        }
-
-        if (CurrentCharacter == '$')
-        {
-            // PostgreSQL positional parameters: $1, $2, etc.
-            MovePosition();
-            if (char.IsDigit(CurrentCharacter))
-            {
-                var paramNumber = GrabNumberValue();
-                _currentToken = new Token(TokenType.Parameter, $"${paramNumber}");
+            case '"':
+                // PostgreSQL uses double quotes for delimited identifiers (case-sensitive)
+                ReadQuoted('"', TokenType.ColumnIdentifier, () => GrabStringValue(), "double quote");
                 return true;
-            }
+            case '\'':
+                // PostgreSQL uses single quotes for string literals
+                ReadQuoted('\'', TokenType.String, GrabStringLiteral, "single quote");
+                return true;
+            case '$':
+                ReadPositionalParameter();
+                return true;
+            case ':' or '@':
+                // :userId, or @userId (also SQL Server compatible)
+                ReadNamedParameter(CurrentCharacter);
+                return true;
+            case '=':
+                // =, => (PostgreSQL hstore + other operations)
+                ReadOperator('=', "=>");
+                return true;
+            case '|':
+                ReadOperator('|', "||");
+                return true;
+            case '<':
+                ReadOperator('<', "<=", "<>", "<<");
+                return true;
+            case '>':
+                ReadOperator('>', ">=", ">>");
+                return true;
+            case '.':
+                ReadDot();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // A quoted identifier or string: the text up to the closing quote, which has to be there.
+    private void ReadQuoted(char quote, TokenType type, Func<string> grab, string quoteName)
+    {
+        MovePosition();
+        _currentToken = new Token(type, grab());
+        if (CurrentCharacter != quote)
+        {
+            throw new InvalidSyntaxException(
+                $"Invalid syntax at position {Position}. Expected closing {quoteName}.");
+        }
+
+        MovePosition();
+    }
+
+    // PostgreSQL positional parameters: $1, $2, etc.
+    private void ReadPositionalParameter()
+    {
+        MovePosition();
+        if (!char.IsDigit(CurrentCharacter))
+        {
             throw new InvalidSyntaxException(
                 $"Invalid syntax at position {Position}. Expected digit after $.");
         }
 
-        if (CurrentCharacter == ':')
+        _currentToken = new Token(TokenType.Parameter, $"${GrabNumberValue()}");
+    }
+
+    // A named parameter after : or @, such as :userId.
+    private void ReadNamedParameter(char prefix)
+    {
+        MovePosition();
+        if (!char.IsLetter(CurrentCharacter) && CurrentCharacter != '_')
         {
-            // PostgreSQL colon-prefixed named parameters: :userId
-            MovePosition();
-            if (char.IsLetter(CurrentCharacter) || CurrentCharacter == '_')
-            {
-                var paramName = GrabStringValue();
-                _currentToken = new Token(TokenType.Parameter, $":{paramName}");
-                return true;
-            }
             throw new InvalidSyntaxException(
-                $"Invalid syntax at position {Position}. Expected identifier after :.");
+                $"Invalid syntax at position {Position}. Expected identifier after {prefix}.");
         }
 
-        if (CurrentCharacter == '@')
+        _currentToken = new Token(TokenType.Parameter, $"{prefix}{GrabStringValue()}");
+    }
+
+    // An operator: one of the two-character ones that start with first, else first on its own.
+    private void ReadOperator(char first, params string[] twoCharOperators)
+    {
+        MovePosition();
+        foreach (var twoCharOperator in twoCharOperators)
         {
-            // PostgreSQL at-sign named parameters: @userId (also SQL Server compatible)
-            MovePosition();
-            if (char.IsLetter(CurrentCharacter) || CurrentCharacter == '_')
+            if (TryMatchTwoCharOperator(twoCharOperator[1], twoCharOperator))
             {
-                var paramName = GrabStringValue();
-                _currentToken = new Token(TokenType.Parameter, $"@{paramName}");
-                return true;
+                return;
             }
-            throw new InvalidSyntaxException(
-                $"Invalid syntax at position {Position}. Expected identifier after @.");
         }
 
-        if (CurrentCharacter == '=')
+        _currentToken = new Token(TokenType.Operator, first.ToString());
+    }
+
+    // The .. range operator (used in arrays and ranges), or a single . for column qualification (table.column).
+    private void ReadDot()
+    {
+        if (Position + 1 < Length && _sqlStatement[Position + 1] == '.')
         {
-            // =, => (PostgreSQL hstore + other operations)
             MovePosition();
-            if (TryMatchTwoCharOperator('>', "=>")) return true;
-            _currentToken = new Token(TokenType.Operator, "=");
-            return true;
+            MovePosition();
+            _currentToken = new Token(TokenType.Operator, "..");
+            return;
         }
 
-        if (CurrentCharacter == '|')
-        {
-            // |, ||
-            MovePosition();
-            if (TryMatchTwoCharOperator('|', "||")) return true;
-            _currentToken = new Token(TokenType.Operator, "|");
-            return true;
-        }
-
-        if (CurrentCharacter == '<')
-        {
-            // <, <=, <>, <<
-            MovePosition();
-            if (TryMatchTwoCharOperator('=', "<=")) return true;
-            if (TryMatchTwoCharOperator('>', "<>")) return true;
-            if (TryMatchTwoCharOperator('<', "<<")) return true;
-            _currentToken = new Token(TokenType.Operator, "<");
-            return true;
-        }
-
-        if (CurrentCharacter == '>')
-        {
-            // >, >=, >>
-            MovePosition();
-            if (TryMatchTwoCharOperator('=', ">=")) return true;
-            if (TryMatchTwoCharOperator('>', ">>")) return true;
-            _currentToken = new Token(TokenType.Operator, ">");
-            return true;
-        }
-
-        if (CurrentCharacter == '.')
-        {
-            // Handle .. range operator (used in arrays and ranges)
-            // and single . for column qualification (table.column)
-            if (Position + 1 < Length && _sqlStatement[Position + 1] == '.')
-            {
-                MovePosition();
-                MovePosition();
-                _currentToken = new Token(TokenType.Operator, "..");
-                return true;
-            }
-            // Single . is used for column qualification (table.column)
-            // Return it as an Operator token
-            MovePosition();
-            _currentToken = new Token(TokenType.Operator, ".");
-            return true;
-        }
-
-        return false;
+        MovePosition();
+        _currentToken = new Token(TokenType.Operator, ".");
     }
 
     /// <summary>

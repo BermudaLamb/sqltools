@@ -79,99 +79,121 @@ internal static class SqlText
         var i = 0;
         while (i < sql.Length)
         {
-            var c = sql[i];
-            if (char.IsWhiteSpace(c))
+            if (char.IsWhiteSpace(sql[i]))
             {
                 i++;
-                continue;
             }
-
-            var start = i;
-            if (c == '-' && At(sql, i + 1) == '-')
+            else if (!SkipComment(sql, ref i))
             {
-                while (i < sql.Length && sql[i] != '\n') i++;
-                continue;
+                tokens.Add(ReadToken(sql, ref i));
             }
-
-            if (c == '/' && At(sql, i + 1) == '*')
-            {
-                var close = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
-                i = close < 0 ? sql.Length : close + 2;
-                continue;
-            }
-
-            if (c == '\'' || ((c == 'N' || c == 'n') && At(sql, i + 1) == '\''))
-            {
-                i += c == '\'' ? 1 : 2;
-                var value = new StringBuilder();
-                while (i < sql.Length)
-                {
-                    if (sql[i] == '\'')
-                    {
-                        if (At(sql, i + 1) == '\'')
-                        {
-                            value.Append('\'');
-                            i += 2;
-                            continue;
-                        }
-
-                        i++;
-                        break;
-                    }
-
-                    value.Append(sql[i++]);
-                }
-
-                tokens.Add(new SqlToken(SqlTokenKind.String, value.ToString(), start, i));
-                continue;
-            }
-
-            if (c == '[' || c == '"' || c == '`')
-            {
-                var end = c == '[' ? ']' : c;
-                var close = sql.IndexOf(end, i + 1);
-                close = close < 0 ? sql.Length : close;
-                tokens.Add(new SqlToken(SqlTokenKind.QuotedName, sql[(i + 1)..close], start, Math.Min(close + 1, sql.Length)));
-                i = close + 1;
-                continue;
-            }
-
-            if ((c == '@' || c == ':' || c == '$') && i + 1 < sql.Length && (char.IsLetterOrDigit(sql[i + 1]) || sql[i + 1] == '_')
-                && !(c == ':' && At(sql, i + 1) == ':'))
-            {
-                i++;
-                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_')) i++;
-                tokens.Add(new SqlToken(SqlTokenKind.Parameter, sql[start..i], start, i));
-                continue;
-            }
-
-            if (char.IsDigit(c) || (c == '.' && char.IsDigit(At(sql, i + 1))))
-            {
-                while (i < sql.Length && (char.IsDigit(sql[i]) || sql[i] == '.')) i++;
-                tokens.Add(new SqlToken(SqlTokenKind.Number, sql[start..i], start, i));
-                continue;
-            }
-
-            if (char.IsLetter(c) || c == '_' || c == '#')
-            {
-                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_' || sql[i] == '$' || sql[i] == '#')) i++;
-                tokens.Add(new SqlToken(SqlTokenKind.Word, sql[start..i], start, i));
-                continue;
-            }
-
-            var two = i + 1 < sql.Length ? sql.Substring(i, 2) : string.Empty;
-            if (two is "<>" or "!=" or "<=" or ">=" or "||" or "::")
-            {
-                tokens.Add(new SqlToken(SqlTokenKind.Symbol, two, start, i + 2));
-                i += 2;
-                continue;
-            }
-
-            tokens.Add(new SqlToken(SqlTokenKind.Symbol, c.ToString(), start, i + 1));
-            i++;
         }
 
         return tokens;
+    }
+
+    // Moves past a -- or /* comment starting at i; false when none does.
+    private static bool SkipComment(string sql, ref int i)
+    {
+        if (sql[i] == '-' && At(sql, i + 1) == '-')
+        {
+            var lineBreak = sql.IndexOf('\n', i);
+            i = lineBreak < 0 ? sql.Length : lineBreak;
+            return true;
+        }
+
+        if (sql[i] == '/' && At(sql, i + 1) == '*')
+        {
+            var close = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
+            i = close < 0 ? sql.Length : close + 2;
+            return true;
+        }
+
+        return false;
+    }
+
+    // The token starting at i, moving i past it.
+    private static SqlToken ReadToken(string sql, ref int i)
+    {
+        var start = i;
+        var c = sql[i];
+        if (c == '\'' || ((c == 'N' || c == 'n') && At(sql, i + 1) == '\''))
+        {
+            return ReadString(sql, ref i);
+        }
+
+        if (c == '[' || c == '"' || c == '`')
+        {
+            return ReadQuotedName(sql, ref i);
+        }
+
+        if ((c == '@' || c == ':' || c == '$') && IsNamePart(At(sql, i + 1)) && !(c == ':' && At(sql, i + 1) == ':'))
+        {
+            i++;
+            return Run(sql, ref i, start, SqlTokenKind.Parameter, IsNamePart);
+        }
+
+        if (char.IsDigit(c) || (c == '.' && char.IsDigit(At(sql, i + 1))))
+        {
+            return Run(sql, ref i, start, SqlTokenKind.Number, ch => char.IsDigit(ch) || ch == '.');
+        }
+
+        if (char.IsLetter(c) || c == '_' || c == '#')
+        {
+            return Run(sql, ref i, start, SqlTokenKind.Word, ch => IsNamePart(ch) || ch == '$' || ch == '#');
+        }
+
+        var two = i + 1 < sql.Length ? sql.Substring(i, 2) : string.Empty;
+        var symbol = two is "<>" or "!=" or "<=" or ">=" or "||" or "::" ? two : c.ToString();
+        i += symbol.Length;
+        return new SqlToken(SqlTokenKind.Symbol, symbol, start, i);
+    }
+
+    private static bool IsNamePart(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    // The characters from i that are part of the token, which started at start.
+    private static SqlToken Run(string sql, ref int i, int start, SqlTokenKind kind, Func<char, bool> part)
+    {
+        while (i < sql.Length && part(sql[i])) i++;
+        return new SqlToken(kind, sql[start..i], start, i);
+    }
+
+    // A string, with or without N before it; '' inside is one quote. An unclosed one runs to the end.
+    private static SqlToken ReadString(string sql, ref int i)
+    {
+        var start = i;
+        i += sql[i] == '\'' ? 1 : 2;
+        var value = new StringBuilder();
+        while (i < sql.Length)
+        {
+            if (sql[i] != '\'')
+            {
+                value.Append(sql[i++]);
+            }
+            else if (At(sql, i + 1) == '\'')
+            {
+                value.Append('\'');
+                i += 2;
+            }
+            else
+            {
+                i++;
+                break;
+            }
+        }
+
+        return new SqlToken(SqlTokenKind.String, value.ToString(), start, i);
+    }
+
+    // A name in [ ], " " or ` `. An unclosed one runs to the end.
+    private static SqlToken ReadQuotedName(string sql, ref int i)
+    {
+        var start = i;
+        var end = sql[i] == '[' ? ']' : sql[i];
+        var close = sql.IndexOf(end, i + 1);
+        close = close < 0 ? sql.Length : close;
+        i = close + 1;
+        return new SqlToken(SqlTokenKind.QuotedName, sql[(start + 1)..close], start, Math.Min(close + 1, sql.Length));
     }
 
     private static char At(string text, int index) => index < text.Length ? text[index] : '\0';
@@ -355,6 +377,12 @@ internal sealed class SqlExprReader
             return Span(first, new SqlExpr.IsNull(left, negated));
         }
 
+        return Negatable(first, left);
+    }
+
+    // LIKE, IN or BETWEEN after the left side, each of which can have NOT before it.
+    private SqlExpr Negatable(int first, SqlExpr left)
+    {
         var not = Peek().Is("NOT") && (Peek(1).Is("LIKE") || Peek(1).Is("IN") || Peek(1).Is("BETWEEN"));
         if (not) _at++;
         if (TakeWord("LIKE"))

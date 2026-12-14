@@ -587,6 +587,43 @@ internal static class SqlFormatterTokenizer
         var next = i + 1 < sql.Length ? sql[i + 1] : '\0';
         var afterValue = !space && tokens.Count > 0 && IsValue(tokens[^1]);
 
+        if (ReadComment(sql, ref i, c, next) is { } comment)
+        {
+            return comment;
+        }
+
+        if (ReadMarked(sql, ref i, c, next, afterValue) is { } marked)
+        {
+            return marked;
+        }
+
+        if (char.IsDigit(c) || c == '.')
+        {
+            i = NumberEnd(sql, i);
+            return SqlTokenKind.Number;
+        }
+
+        if (IsWordStart(c))
+        {
+            return ReadWord(sql, ref i, c);
+        }
+
+        foreach (var op in Operators)
+        {
+            if (string.CompareOrdinal(sql, i, op, 0, op.Length) == 0)
+            {
+                i += op.Length;
+                return SqlTokenKind.Operator;
+            }
+        }
+
+        i++;
+        return SqlTokenKind.Operator;
+    }
+
+    // A -- or /* comment starting at i; null when none does.
+    private static SqlTokenKind? ReadComment(string sql, ref int i, char c, char next)
+    {
         if (c == '-' && next == '-')
         {
             var end = sql.IndexOf('\n', i);
@@ -601,6 +638,12 @@ internal static class SqlFormatterTokenizer
             return SqlTokenKind.BlockComment;
         }
 
+        return null;
+    }
+
+    // A token its first character marks: a quoted name or string, a parameter or punctuation; null for any other.
+    private static SqlTokenKind? ReadMarked(string sql, ref int i, char c, char next, bool afterValue)
+    {
         switch (c)
         {
             case '\'':
@@ -622,21 +665,7 @@ internal static class SqlFormatterTokenizer
                 i = WordEnd(sql, i + 1);
                 return SqlTokenKind.Parameter;
             case '@' or '#':
-                {
-                    var j = i + 1;
-                    while (j < sql.Length && sql[j] == c)
-                    {
-                        j++;
-                    }
-
-                    if (j < sql.Length && IsWordStart(sql[j]))
-                    {
-                        i = WordEnd(sql, j);
-                        return c == '@' ? SqlTokenKind.Parameter : SqlTokenKind.Word;
-                    }
-
-                    break;
-                }
+                return ReadPrefixed(sql, ref i, c);
             case '$' when char.IsDigit(next):
                 i = WordEnd(sql, i + 1);
                 return SqlTokenKind.Parameter;
@@ -648,37 +677,40 @@ internal static class SqlFormatterTokenizer
                 return SqlTokenKind.Punctuation;
         }
 
-        if (char.IsDigit(c) || c == '.')
+        return null;
+    }
+
+    // @name or #name (any number of @ or #): a parameter, or a word such as a temp table; null when no word follows.
+    private static SqlTokenKind? ReadPrefixed(string sql, ref int i, char c)
+    {
+        var j = i + 1;
+        while (j < sql.Length && sql[j] == c)
         {
-            i = NumberEnd(sql, i);
-            return SqlTokenKind.Number;
+            j++;
         }
 
-        if (IsWordStart(c))
+        if (j < sql.Length && IsWordStart(sql[j]))
         {
-            var start = i;
-            i = WordEnd(sql, i);
-            // N'…', E'…', X'…', B'…': a one-letter prefix right before a string is part of it.
-            if (i - start == 1 && i < sql.Length && sql[i] == '\'' && "NnEeXxBb".Contains(c))
-            {
-                i = Quoted(sql, i, '\'');
-                return SqlTokenKind.Text;
-            }
-
-            return SqlTokenKind.Word;
+            i = WordEnd(sql, j);
+            return c == '@' ? SqlTokenKind.Parameter : SqlTokenKind.Word;
         }
 
-        foreach (var op in Operators)
+        return null;
+    }
+
+    // A word starting at i, or a string with a one-letter prefix.
+    private static SqlTokenKind ReadWord(string sql, ref int i, char c)
+    {
+        var start = i;
+        i = WordEnd(sql, i);
+        // N'…', E'…', X'…', B'…': a one-letter prefix right before a string is part of it.
+        if (i - start == 1 && i < sql.Length && sql[i] == '\'' && "NnEeXxBb".Contains(c))
         {
-            if (string.CompareOrdinal(sql, i, op, 0, op.Length) == 0)
-            {
-                i += op.Length;
-                return SqlTokenKind.Operator;
-            }
+            i = Quoted(sql, i, '\'');
+            return SqlTokenKind.Text;
         }
 
-        i++;
-        return SqlTokenKind.Operator;
+        return SqlTokenKind.Word;
     }
 
     private static bool IsValue(SqlToken token) =>

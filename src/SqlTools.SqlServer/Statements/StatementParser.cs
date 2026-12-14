@@ -108,20 +108,26 @@ public class StatementParser
                     i = end - 1;
                     continue;
                 }
-
-                if (sql[i] is '\'' or '"') quote = sql[i];
-            }
-            else if (sql[i] == quote && (i == 0 || sql[i - 1] != '\\'))
-            {
-                quote = null;
             }
 
+            quote = QuoteAfter(sql, i, quote);
             result.Append(sql[i]);
         }
 
         return result.ToString();
     }
 #pragma warning restore S127
+
+    // The string quote open after the character at i: one that starts there, or null when it ends there.
+    private static char? QuoteAfter(string sql, int i, char? quote)
+    {
+        if (quote is null)
+        {
+            return sql[i] is '\'' or '"' ? sql[i] : null;
+        }
+
+        return sql[i] == quote && (i == 0 || sql[i - 1] != '\\') ? null : quote;
+    }
 
     // Where the comment starting at i ends: before the line break for --, after the */ for /*.
     // i when no comment starts there; -1 for a /* that's never closed.

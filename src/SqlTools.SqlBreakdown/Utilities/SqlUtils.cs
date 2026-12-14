@@ -633,13 +633,7 @@ public static partial class SqlUtils
             return null;
         }
 
-        string s = defaultValueDefinition;
-
-        // Strip outside parentheses
-        while (s.Length > 0 && s[0] == '(' && s[s.Length - 1] == ')')
-        {
-            s = s.Substring(1, s.Length - 2);
-        }
+        string s = StripParentheses(defaultValueDefinition);
 
         try
         {
@@ -649,11 +643,7 @@ public static partial class SqlUtils
                     return long.Parse(s);
 
                 case SqlDataType.Binary:
-                    if (Debugger.IsAttached)
-                    {
-                        Debugger.Break(); // Not supported yet
-                    }
-                    return null;
+                    return NotSupported();
 
                 case SqlDataType.Bit:
                     return s == "1";
@@ -663,11 +653,7 @@ public static partial class SqlUtils
 
                 case SqlDataType.DateTime:
                 case SqlDataType.Date:
-                    if (string.Equals(s, "getdate()", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return DateTime.Now;
-                    }
-                    return DateTime.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
+                    return DefaultDate(s, s);
 
                 case SqlDataType.Decimal:
                     return decimal.Parse(s);
@@ -676,11 +662,7 @@ public static partial class SqlUtils
                     return float.Parse(s);
 
                 case SqlDataType.Image:
-                    if (Debugger.IsAttached)
-                    {
-                        Debugger.Break();
-                    }
-                    return null;
+                    return NotSupported();
 
                 case SqlDataType.Int:
                     return int.Parse(s);
@@ -701,11 +683,7 @@ public static partial class SqlUtils
                     return double.Parse(s.Trim('\''));
 
                 case SqlDataType.SmallDateTime:
-                    if (string.Equals(s, "getdate()", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return DateTime.Now;
-                    }
-                    return DateTime.Parse(s.Trim('\''), System.Globalization.CultureInfo.InvariantCulture);
+                    return DefaultDate(s, s.Trim('\''));
 
                 case SqlDataType.SmallInt:
                     return short.Parse(s);
@@ -727,30 +705,10 @@ public static partial class SqlUtils
                     return byte.Parse(s);
 
                 case SqlDataType.UniqueIdentifier:
-                    if (string.Equals(s, "[dbo].[ZeroGUID]()", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return Guid.Empty;
-                    }
-                    if (string.Equals(s, "dbo.ZeroGUID()", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return Guid.Empty;
-                    }
-                    if (string.Equals(s, "newid()", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return Guid.NewGuid();
-                    }
-                    if (string.Equals(s, "newsequentialid()", StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new NotImplementedException(); // How to implement this?
-                    }
-                    return new Guid(s.Trim('\''));
+                    return DefaultGuid(s);
 
                 case SqlDataType.VarBinary:
-                    if (Debugger.IsAttached)
-                    {
-                        Debugger.Break(); // Not supported yet
-                    }
-                    return null;
+                    return NotSupported();
 
                 case SqlDataType.VarChar:
                     return s.Trim('\'');
@@ -758,24 +716,59 @@ public static partial class SqlUtils
         }
         catch
         {
-            // Only want to do this if we absolutely have to, catch any special functions like [dbo].[ZeroGUID]()
-            try
-            {
-                string toTest = s.Trim('\'');
-                if (string.IsNullOrEmpty(toTest))
-                {
-                    return null;
-                }
-
-                // Would need to execute SQL here - skipping for this conversion
-            }
-            catch
-            {
-                // Swallow exception
-            }
+            // A value that doesn't parse, such as a special function: reading it would need SQL to run, so it has none.
         }
 
         return null;
+    }
+
+    // The definition without the brackets around all of it, however many there are.
+    private static string StripParentheses(string s)
+    {
+        while (s.Length > 0 && s[0] == '(' && s[s.Length - 1] == ')')
+        {
+            s = s.Substring(1, s.Length - 2);
+        }
+
+        return s;
+    }
+
+    // A type whose default isn't read yet.
+    private static object? NotSupported()
+    {
+        if (Debugger.IsAttached)
+        {
+            Debugger.Break(); // Not supported yet
+        }
+
+        return null;
+    }
+
+    // getdate() as now, else the date in text.
+    private static DateTime DefaultDate(string s, string text) =>
+        string.Equals(s, "getdate()", StringComparison.OrdinalIgnoreCase)
+            ? DateTime.Now
+            : DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+    private static Guid DefaultGuid(string s)
+    {
+        if (string.Equals(s, "[dbo].[ZeroGUID]()", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s, "dbo.ZeroGUID()", StringComparison.OrdinalIgnoreCase))
+        {
+            return Guid.Empty;
+        }
+
+        if (string.Equals(s, "newid()", StringComparison.OrdinalIgnoreCase))
+        {
+            return Guid.NewGuid();
+        }
+
+        if (string.Equals(s, "newsequentialid()", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotImplementedException(); // How to implement this?
+        }
+
+        return new Guid(s.Trim('\''));
     }
 
     #endregion
