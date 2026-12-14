@@ -271,37 +271,9 @@ internal sealed class SqlQueryModel
     {
         string? why = kind is null ? $"LINQ has no {string.Join(' ', join)}" : null;
         var name = new List<string>();
-        if (at <= last && tokens[at].IsSymbol("("))
-        {
-            at = Close(tokens, at) + 1;
-            why ??= "it reads a subquery";
-        }
-
-        while (at <= last && tokens[at].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName && !NotAlias.Contains(tokens[at].Value))
-        {
-            name.Add(tokens[at++].Value);
-            if (at <= last && tokens[at].IsSymbol(".")) at++;
-            else break;
-        }
-
-        if (at <= last && tokens[at].IsSymbol("("))
-        {
-            at = Close(tokens, at) + 1;
-            why ??= "it reads a table-valued function";
-        }
-
-        if (at <= last && tokens[at].Is("AS")) at++;
-        string? alias = null;
-        if (at <= last && tokens[at].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName && !NotAlias.Contains(tokens[at].Value))
-        {
-            alias = tokens[at++].Value;
-        }
-
-        // Table hints: WITH (NOLOCK).
-        if (at < last && tokens[at].Is("WITH") && tokens[at + 1].IsSymbol("("))
-        {
-            at = Close(tokens, at + 1) + 1;
-        }
+        var nameWhy = ReadSourceName(tokens, ref at, last, name);
+        why ??= nameWhy;
+        var alias = ReadAlias(tokens, ref at, last);
 
         SqlExpr? on = null;
         if (at <= last && tokens[at].Is("ON"))
@@ -324,12 +296,64 @@ internal sealed class SqlQueryModel
         alias ??= name.Count > 0 ? name[^1] : null;
         if (why is not null)
         {
-            Notes.Add($"{(kind == JoinKind.First ? "FROM " : string.Empty)}{text} ({why})");
-            if (alias is not null) Missing.Add(alias);
+            NoteUnread(kind, text, why, alias);
             return;
         }
 
         Sources.Add(new SqlSource(name[^1], alias!, kind!.Value, on, text, named ? CsText.Id(alias!) : Letter(alias!), name.Count > 1 ? name[^2] : null));
+    }
+
+    // A source LINQ can't read: a note saying why, and its alias marked missing so references to it are noted too.
+    private void NoteUnread(JoinKind? kind, string text, string why, string? alias)
+    {
+        Notes.Add($"{(kind == JoinKind.First ? "FROM " : string.Empty)}{text} ({why})");
+        if (alias is not null) Missing.Add(alias);
+    }
+
+    // A source's dotted name into name, past any subquery or table-valued function's brackets;
+    // returns why LINQ can't read it, or null.
+    private static string? ReadSourceName(List<SqlToken> tokens, ref int at, int last, List<string> name)
+    {
+        string? why = null;
+        if (at <= last && tokens[at].IsSymbol("("))
+        {
+            at = Close(tokens, at) + 1;
+            why = "it reads a subquery";
+        }
+
+        while (at <= last && tokens[at].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName && !NotAlias.Contains(tokens[at].Value))
+        {
+            name.Add(tokens[at++].Value);
+            if (at <= last && tokens[at].IsSymbol(".")) at++;
+            else break;
+        }
+
+        if (at <= last && tokens[at].IsSymbol("("))
+        {
+            at = Close(tokens, at) + 1;
+            why ??= "it reads a table-valued function";
+        }
+
+        return why;
+    }
+
+    // [AS] alias, then past any table hints such as WITH (NOLOCK); null when there's no alias.
+    private static string? ReadAlias(List<SqlToken> tokens, ref int at, int last)
+    {
+        if (at <= last && tokens[at].Is("AS")) at++;
+        string? alias = null;
+        if (at <= last && tokens[at].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName && !NotAlias.Contains(tokens[at].Value))
+        {
+            alias = tokens[at++].Value;
+        }
+
+        // Table hints: WITH (NOLOCK).
+        if (at < last && tokens[at].Is("WITH") && tokens[at + 1].IsSymbol("("))
+        {
+            at = Close(tokens, at + 1) + 1;
+        }
+
+        return alias;
     }
 
     // A table with no alias gets a letter for its range variable, unique in the query: o for Orders.
@@ -378,64 +402,69 @@ internal sealed class SqlQueryModel
     private void ReadOrderBy(string sql)
     {
         var tokens = SqlText.Tokens(sql);
-        var end = tokens.Count;
+        var end = PagingStart(tokens);
+        foreach (var (first, last) in SqlText.Split(tokens, 0, end - 1, t => t.IsSymbol(",")))
+        {
+            if (first > last) continue;
+            OrderBy.Add(OrderItem(sql, tokens, first, last));
+        }
+
+        ReadPaging(sql, tokens, end);
+    }
+
+    // Where OFFSET, LIMIT or FETCH starts, outside brackets; the end when there's none.
+    private static int PagingStart(List<SqlToken> tokens)
+    {
         var depth = 0;
         for (var i = 0; i < tokens.Count; i++)
         {
             if (tokens[i].IsSymbol("(")) depth++;
             else if (tokens[i].IsSymbol(")")) depth--;
-            else if (depth == 0 && (tokens[i].Is("OFFSET") || tokens[i].Is("LIMIT") || tokens[i].Is("FETCH")))
-            {
-                end = i;
-                break;
-            }
+            else if (depth == 0 && (tokens[i].Is("OFFSET") || tokens[i].Is("LIMIT") || tokens[i].Is("FETCH"))) return i;
         }
 
-        foreach (var (first, last) in SqlText.Split(tokens, 0, end - 1, t => t.IsSymbol(",")))
+        return tokens.Count;
+    }
+
+    // One ORDER BY item: its expression and direction. NULLS FIRST or LAST becomes a note.
+    private SqlOrderItem OrderItem(string sql, List<SqlToken> tokens, int first, int last)
+    {
+        var to = last;
+        var descending = false;
+        if (tokens[to].Is("DESC"))
         {
-            if (first > last) continue;
-            var to = last;
-            var descending = false;
-            if (tokens[to].Is("DESC"))
-            {
-                descending = true;
-                to--;
-            }
-            else if (tokens[to].Is("ASC"))
-            {
-                to--;
-            }
-
-            if (to - 1 > first && tokens[to - 1].Is("NULLS"))
-            {
-                Notes.Add($"ORDER BY {SqlText.Between(sql, tokens, first, last)} (LINQ has no NULLS FIRST or LAST)");
-                to -= 2;
-                if (tokens[to].Is("DESC")) { descending = true; to--; }
-                else if (tokens[to].Is("ASC")) to--;
-            }
-
-            OrderBy.Add(new SqlOrderItem(SqlExprReader.Read(sql, tokens, first, to), descending));
+            descending = true;
+            to--;
+        }
+        else if (tokens[to].Is("ASC"))
+        {
+            to--;
         }
 
-        // OFFSET n ROWS FETCH NEXT m ROWS ONLY, or LIMIT m OFFSET n.
+        if (to - 1 > first && tokens[to - 1].Is("NULLS"))
+        {
+            Notes.Add($"ORDER BY {SqlText.Between(sql, tokens, first, last)} (LINQ has no NULLS FIRST or LAST)");
+            to -= 2;
+            if (tokens[to].Is("DESC")) { descending = true; to--; }
+            else if (tokens[to].Is("ASC")) to--;
+        }
+
+        return new SqlOrderItem(SqlExprReader.Read(sql, tokens, first, to), descending);
+    }
+
+    // OFFSET n ROWS FETCH NEXT m ROWS ONLY, or LIMIT m OFFSET n, into Skip and Take.
+    private void ReadPaging(string sql, List<SqlToken> tokens, int end)
+    {
         var at = end;
         while (at < tokens.Count)
         {
             if (tokens[at].Is("OFFSET"))
             {
-                var stop = Find(tokens, at + 1, "ROWS", "ROW", "FETCH", "LIMIT");
-                Skip = SqlExprReader.Read(sql, tokens, at + 1, stop - 1);
-                at = stop;
-                if (at < tokens.Count && (tokens[at].Is("ROWS") || tokens[at].Is("ROW"))) at++;
+                at = ReadOffset(sql, tokens, at);
             }
             else if (tokens[at].Is("FETCH"))
             {
-                var from = at + 2; // FETCH NEXT|FIRST
-                var stop = Find(tokens, from, "ROWS", "ROW", "ONLY");
-                Take = SqlExprReader.Read(sql, tokens, from, stop - 1);
-                at = Find(tokens, stop, "OFFSET", "LIMIT");
-                if (at < tokens.Count && tokens[at].Is("ONLY")) at++;
-                while (at < tokens.Count && !tokens[at].Is("OFFSET") && !tokens[at].Is("LIMIT")) at++;
+                at = ReadFetch(sql, tokens, at);
             }
             else if (tokens[at].Is("LIMIT"))
             {
@@ -453,6 +482,28 @@ internal sealed class SqlQueryModel
                 break;
             }
         }
+    }
+
+    // OFFSET n [ROWS] into Skip; returns where reading goes on.
+    private int ReadOffset(string sql, List<SqlToken> tokens, int at)
+    {
+        var stop = Find(tokens, at + 1, "ROWS", "ROW", "FETCH", "LIMIT");
+        Skip = SqlExprReader.Read(sql, tokens, at + 1, stop - 1);
+        at = stop;
+        if (at < tokens.Count && (tokens[at].Is("ROWS") || tokens[at].Is("ROW"))) at++;
+        return at;
+    }
+
+    // FETCH NEXT|FIRST m ROWS ONLY into Take; returns where reading goes on.
+    private int ReadFetch(string sql, List<SqlToken> tokens, int at)
+    {
+        var from = at + 2; // FETCH NEXT|FIRST
+        var stop = Find(tokens, from, "ROWS", "ROW", "ONLY");
+        Take = SqlExprReader.Read(sql, tokens, from, stop - 1);
+        at = Find(tokens, stop, "OFFSET", "LIMIT");
+        if (at < tokens.Count && tokens[at].Is("ONLY")) at++;
+        while (at < tokens.Count && !tokens[at].Is("OFFSET") && !tokens[at].Is("LIMIT")) at++;
+        return at;
     }
 
     private static int Find(List<SqlToken> tokens, int from, params string[] words)
