@@ -380,8 +380,12 @@ internal sealed class CsExpr(RowScope rows, GroupScope? group, Func<string, stri
     private string Offset(SqlExpr start) =>
         start is SqlExpr.Number { Value: var n } && int.TryParse(n, out var at) ? (at - 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{Wrap(start, 7)} - 1";
 
-    private static string DatePart(SqlExpr part) =>
-        part is SqlExpr.Column { Qualifier: null } c ? c.Name.ToUpperInvariant() : part is SqlExpr.Str s ? s.Value.ToUpperInvariant() : string.Empty;
+    private static string DatePart(SqlExpr part) => part switch
+    {
+        SqlExpr.Column { Qualifier: null } c => c.Name.ToUpperInvariant(),
+        SqlExpr.Str s => s.Value.ToUpperInvariant(),
+        _ => string.Empty,
+    };
 
     private static string AddPart(SqlExpr part) => DatePart(part) switch
     {

@@ -404,8 +404,8 @@ internal sealed class LinqWriter
             for (var i = 0; i < _select.Count; i++)
             {
                 var item = _select[i];
-                var name = _columns is { } list && i < list.Count ? list[i]
-                    : item.Alias ?? (item.Expr is SqlExpr.Column c ? c.Name : $"Column{i + 1}");
+                var ownName = item.Alias ?? (item.Expr is SqlExpr.Column c ? c.Name : $"Column{i + 1}");
+                var name = _columns is { } list && i < list.Count ? list[i] : ownName;
                 var id = CsText.Id(name);
                 var unique = id;
                 for (var n = 2; !used.Add(unique); n++) unique = id + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
