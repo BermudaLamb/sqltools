@@ -422,26 +422,7 @@ internal sealed class LinqWriter
             var stars = _select.Where(s => s.Expr is SqlExpr.Star).ToList();
             if (_select.Count == 1 && stars.Count == 1)
             {
-                if (group is not null)
-                {
-                    Note("SELECT * of a group (choose the columns to select)");
-                    return $"{group.Name}.Key";
-                }
-
-                var star = (SqlExpr.Star)stars[0].Expr;
-                if (star.Qualifier is { } q && rows.Rows.TryGetValue(q, out var row))
-                {
-                    identity = _model.Sources.Count == 1;
-                    return row;
-                }
-
-                if (_model.Sources.Count == 1)
-                {
-                    identity = true;
-                    return rows.Rows.Values.First();
-                }
-
-                return Anonymous(rows.Rows.Values.ToList(), indent);
+                return StarOnly((SqlExpr.Star)stars[0].Expr, rows, group, indent, out identity);
             }
 
             var names = Names();
@@ -451,21 +432,7 @@ internal sealed class LinqWriter
                 var item = _select[i];
                 if (item.Expr is SqlExpr.Star star)
                 {
-                    if (group is not null)
-                    {
-                        Note($"SELECT {item.Expr.Text} of a group (choose the columns to select)");
-                        continue;
-                    }
-
-                    if (star.Qualifier is null)
-                    {
-                        members.AddRange(rows.Rows.Values);
-                    }
-                    else if (rows.Rows.TryGetValue(star.Qualifier, out var row))
-                    {
-                        members.Add(row);
-                    }
-
+                    AddStarMembers(star, rows, group, members);
                     continue;
                 }
 
@@ -480,6 +447,50 @@ internal sealed class LinqWriter
             }
 
             return Anonymous(members, indent);
+        }
+
+        // SELECT * or SELECT t.* on its own: the row itself when there's one source, otherwise every row.
+        private string StarOnly(SqlExpr.Star star, RowScope rows, GroupScope? group, string indent, out bool identity)
+        {
+            identity = false;
+            if (group is not null)
+            {
+                Note("SELECT * of a group (choose the columns to select)");
+                return $"{group.Name}.Key";
+            }
+
+            if (star.Qualifier is { } q && rows.Rows.TryGetValue(q, out var row))
+            {
+                identity = _model.Sources.Count == 1;
+                return row;
+            }
+
+            if (_model.Sources.Count == 1)
+            {
+                identity = true;
+                return rows.Rows.Values.First();
+            }
+
+            return Anonymous(rows.Rows.Values.ToList(), indent);
+        }
+
+        // A * or t.* among other columns: every row, or that one row, as members.
+        private void AddStarMembers(SqlExpr.Star star, RowScope rows, GroupScope? group, List<string> members)
+        {
+            if (group is not null)
+            {
+                Note($"SELECT {star.Text} of a group (choose the columns to select)");
+                return;
+            }
+
+            if (star.Qualifier is null)
+            {
+                members.AddRange(rows.Rows.Values);
+            }
+            else if (rows.Rows.TryGetValue(star.Qualifier, out var row))
+            {
+                members.Add(row);
+            }
         }
 
         /// <summary>The group: its key, and the scope for writing with it.</summary>
@@ -569,65 +580,12 @@ internal sealed class LinqWriter
             var earlier = new List<string>();
             foreach (var source in _model.Sources)
             {
-                var alias = source.Range;
-                List<(SqlExpr Left, SqlExpr Right)> keys = [];
-                List<SqlExpr> filters = [];
-                List<SqlExpr> rest = [];
-                if (source.Kind != JoinKind.First)
+                if (!AddQuerySource(source, rows, lines, where, earlier))
                 {
-                    (keys, filters, rest) = Join(source, earlier);
+                    continue;
                 }
 
-                var table = Source(source, filters, rows);
-                if (source.Kind == JoinKind.First || source.Kind == JoinKind.Cross || keys.Count == 0)
-                {
-                    if (source.Kind == JoinKind.Left)
-                    {
-                        Note($"{source.Text} (a LEFT JOIN needs keys that are equal)");
-                        rows.Missing.Add(source.Alias);
-                        continue;
-                    }
-
-                    lines.Add($"from {alias} in {table}");
-                    where.AddRange(rest);
-                }
-                else if (Navigation(source, keys) is { } navigation)
-                {
-                    var walk = $"{rows.Rows[navigation.Principal]}.{navigation.Collection}";
-                    if (source.Kind == JoinKind.Left)
-                    {
-                        LeftOnNote(source, rest);
-                        lines.Add($"from {alias} in {Filtered(walk, source, filters, rows)}.DefaultIfEmpty()");
-                    }
-                    else
-                    {
-                        lines.Add($"from {alias} in {walk}");
-                        where.AddRange(filters);
-                        where.AddRange(rest);
-                    }
-                }
-                else
-                {
-                    var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Left, rows, null))).ToList());
-                    var inner = new RowScope { Default = alias, Missing = rows.Missing };
-                    inner.Rows[source.Alias] = alias;
-                    var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
-                    if (source.Kind == JoinKind.Left)
-                    {
-                        LeftOnNote(source, rest);
-
-                        var group = source.Range + "Join";
-                        lines.Add($"join {alias} in {table} on {left} equals {right} into {group}");
-                        lines.Add($"from {alias} in {group}.DefaultIfEmpty()");
-                    }
-                    else
-                    {
-                        lines.Add($"join {alias} in {table} on {left} equals {right}");
-                        where.AddRange(rest);
-                    }
-                }
-
-                rows.Rows[source.Alias] = alias;
+                rows.Rows[source.Alias] = source.Range;
                 earlier.Add(source.Alias);
             }
 
@@ -646,22 +604,7 @@ internal sealed class LinqWriter
                     .SelectMany(CsExpr.Descendants).OfType<SqlExpr.Call>().Where(CsExpr.HasAggregate)
                     .SelectMany(c => c.Arguments).SelectMany(CsExpr.Qualifiers).Select(q => q ?? first.Alias)
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                string element;
-                var elementRows = new RowScope { Missing = rows.Missing };
-                if (rows.Rows.Count == 1 || used.Count <= 1)
-                {
-                    var only = used.Count == 1 && rows.Rows.TryGetValue(used[0], out var row) ? row : rows.Rows.Values.First();
-                    element = only;
-                    foreach (var r in rows.Rows) elementRows.Rows[r.Key] = r.Value;
-                    elementRows.Default = rows.Default;
-                }
-                else
-                {
-                    element = Anonymous(rows.Rows.Values.ToList(), Indent, inline: true);
-                    foreach (var r in rows.Rows) elementRows.Rows[r.Key] = $"{_x}.{r.Value}";
-                    elementRows.Default = $"{_x}.{rows.Default}";
-                }
-
+                var (element, elementRows) = GroupElement(rows, used);
                 var parameter = element.StartsWith("new", StringComparison.Ordinal) ? _x : element;
                 var (key, groupScope) = Group(rows, parameter, elementRows);
                 scope = groupScope;
@@ -688,6 +631,166 @@ internal sealed class LinqWriter
                 : " (\n" + body + ")\n" + string.Join("\n", tail.Select(t => Indent + t));
         }
 
+        // One FROM or JOIN source as query-syntax lines: from, join … on … equals, or a navigation walk.
+        // False when it can't be written (a LEFT JOIN without equal keys), so it isn't in scope.
+        private bool AddQuerySource(SqlSource source, RowScope rows, List<string> lines, List<SqlExpr> where, List<string> earlier)
+        {
+            var alias = source.Range;
+            List<(SqlExpr Left, SqlExpr Right)> keys = [];
+            List<SqlExpr> filters = [];
+            List<SqlExpr> rest = [];
+            if (source.Kind != JoinKind.First)
+            {
+                (keys, filters, rest) = Join(source, earlier);
+            }
+
+            var table = Source(source, filters, rows);
+            if (source.Kind == JoinKind.First || source.Kind == JoinKind.Cross || keys.Count == 0)
+            {
+                if (source.Kind == JoinKind.Left)
+                {
+                    Note($"{source.Text} (a LEFT JOIN needs keys that are equal)");
+                    rows.Missing.Add(source.Alias);
+                    return false;
+                }
+
+                lines.Add($"from {alias} in {table}");
+                where.AddRange(rest);
+            }
+            else if (Navigation(source, keys) is { } navigation)
+            {
+                var walk = $"{rows.Rows[navigation.Principal]}.{navigation.Collection}";
+                if (source.Kind == JoinKind.Left)
+                {
+                    LeftOnNote(source, rest);
+                    lines.Add($"from {alias} in {Filtered(walk, source, filters, rows)}.DefaultIfEmpty()");
+                }
+                else
+                {
+                    lines.Add($"from {alias} in {walk}");
+                    where.AddRange(filters);
+                    where.AddRange(rest);
+                }
+            }
+            else
+            {
+                AddKeyJoin(source, table, keys, rest, rows, lines, where);
+            }
+
+            return true;
+        }
+
+        // join … on … equals …, and for a LEFT JOIN, into a group read with DefaultIfEmpty.
+        private void AddKeyJoin(SqlSource source, string table, List<(SqlExpr Left, SqlExpr Right)> keys, List<SqlExpr> rest,
+            RowScope rows, List<string> lines, List<SqlExpr> where)
+        {
+            var alias = source.Range;
+            var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Left, rows, null))).ToList());
+            var inner = new RowScope { Default = alias, Missing = rows.Missing };
+            inner.Rows[source.Alias] = alias;
+            var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
+            if (source.Kind == JoinKind.Left)
+            {
+                LeftOnNote(source, rest);
+
+                var group = source.Range + "Join";
+                lines.Add($"join {alias} in {table} on {left} equals {right} into {group}");
+                lines.Add($"from {alias} in {group}.DefaultIfEmpty()");
+            }
+            else
+            {
+                lines.Add($"join {alias} in {table} on {left} equals {right}");
+                where.AddRange(rest);
+            }
+        }
+
+        // One joined source as method-syntax calls: SelectMany, Join, or GroupJoin for a LEFT JOIN.
+        // Returns the scope of the rows after it, or null when it can't be written (a LEFT JOIN without equal keys).
+        private RowScope? AddMethodSource(SqlSource source, SqlSource first, RowScope rows, string param,
+            List<string> calls, List<SqlExpr> where, List<string> earlier)
+        {
+            var alias = source.Range;
+            var (keys, filters, rest) = Join(source, earlier);
+            var table = Source(source, filters, rows);
+            var members = rows.Rows.Values.ToList();
+            var next = new RowScope { Missing = rows.Missing };
+            foreach (var r in rows.Rows) next.Rows[r.Key] = $"{_x}.{Last(r.Value)}";
+            next.Rows[source.Alias] = $"{_x}.{alias}";
+            next.Default = $"{_x}.{first.Range}";
+            var result = Anonymous(members.Append(alias).ToList(), Indent, inline: true);
+
+            if (source.Kind == JoinKind.Cross || keys.Count == 0)
+            {
+                if (source.Kind == JoinKind.Left)
+                {
+                    Note($"{source.Text} (a LEFT JOIN needs keys that are equal)");
+                    rows.Missing.Add(source.Alias);
+                    return null;
+                }
+
+                calls.Add($".SelectMany({param} => {table}, ({param}, {alias}) => {result})");
+                where.AddRange(rest);
+            }
+            else if (Navigation(source, keys) is { } navigation)
+            {
+                var walk = $"{rows.Rows[navigation.Principal]}.{navigation.Collection}";
+                if (source.Kind == JoinKind.Left)
+                {
+                    LeftOnNote(source, rest);
+                    walk = Filtered(walk, source, filters, rows) + ".DefaultIfEmpty()";
+                }
+                else
+                {
+                    where.AddRange(filters);
+                    where.AddRange(rest);
+                }
+
+                calls.Add($".SelectMany({param} => {walk}, ({param}, {alias}) => {result})");
+            }
+            else
+            {
+                var inner = new RowScope { Default = alias, Missing = rows.Missing };
+                inner.Rows[source.Alias] = alias;
+                var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Left, rows, null))).ToList());
+                var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
+                if (source.Kind == JoinKind.Left)
+                {
+                    LeftOnNote(source, rest);
+
+                    var group = source.Range + "Join";
+                    var grouped = Anonymous(members.Append(group).ToList(), Indent, inline: true);
+                    calls.Add($".GroupJoin({table}, {param} => {left}, {alias} => {right}, ({param}, {group}) => {grouped})");
+                    var kept = rows.Rows.Values.Select(v => $"{_x}.{Last(v)}").Append(alias).ToList();
+                    calls.Add($".SelectMany({_x} => {_x}.{group}.DefaultIfEmpty(), ({_x}, {alias}) => {Anonymous(kept, Indent, inline: true)})");
+                }
+                else
+                {
+                    calls.Add($".Join({table}, {param} => {left}, {alias} => {right}, ({param}, {alias}) => {result})");
+                    where.AddRange(rest);
+                }
+            }
+
+            return next;
+        }
+
+        // What a group holds: the one table's row when the aggregates read only one, otherwise every row together.
+        private (string Element, RowScope Rows) GroupElement(RowScope rows, List<string> used)
+        {
+            var elementRows = new RowScope { Missing = rows.Missing };
+            if (rows.Rows.Count == 1 || used.Count <= 1)
+            {
+                var only = used.Count == 1 && rows.Rows.TryGetValue(used[0], out var row) ? row : rows.Rows.Values.First();
+                foreach (var r in rows.Rows) elementRows.Rows[r.Key] = r.Value;
+                elementRows.Default = rows.Default;
+                return (only, elementRows);
+            }
+
+            var element = Anonymous(rows.Rows.Values.ToList(), Indent, inline: true);
+            foreach (var r in rows.Rows) elementRows.Rows[r.Key] = $"{_x}.{r.Value}";
+            elementRows.Default = $"{_x}.{rows.Default}";
+            return (element, elementRows);
+        }
+
         // The member name of a row in an anonymous object: o for x.o.
         private static string Last(string path) => path[(path.LastIndexOf('.') + 1)..];
 
@@ -710,65 +813,10 @@ internal sealed class LinqWriter
 
             foreach (var source in _model.Sources.Skip(1))
             {
-                var alias = source.Range;
-                var (keys, filters, rest) = Join(source, earlier);
-                var table = Source(source, filters, rows);
-                var members = rows.Rows.Values.ToList();
-                var next = new RowScope { Missing = rows.Missing };
-                foreach (var r in rows.Rows) next.Rows[r.Key] = $"{_x}.{Last(r.Value)}";
-                next.Rows[source.Alias] = $"{_x}.{alias}";
-                next.Default = $"{_x}.{first.Range}";
-                var result = Anonymous(members.Append(alias).ToList(), Indent, inline: true);
-
-                if (source.Kind == JoinKind.Cross || keys.Count == 0)
+                var next = AddMethodSource(source, first, rows, param, calls, where, earlier);
+                if (next is null)
                 {
-                    if (source.Kind == JoinKind.Left)
-                    {
-                        Note($"{source.Text} (a LEFT JOIN needs keys that are equal)");
-                        rows.Missing.Add(source.Alias);
-                        continue;
-                    }
-
-                    calls.Add($".SelectMany({param} => {table}, ({param}, {alias}) => {result})");
-                    where.AddRange(rest);
-                }
-                else if (Navigation(source, keys) is { } navigation)
-                {
-                    var walk = $"{rows.Rows[navigation.Principal]}.{navigation.Collection}";
-                    if (source.Kind == JoinKind.Left)
-                    {
-                        LeftOnNote(source, rest);
-                        walk = Filtered(walk, source, filters, rows) + ".DefaultIfEmpty()";
-                    }
-                    else
-                    {
-                        where.AddRange(filters);
-                        where.AddRange(rest);
-                    }
-
-                    calls.Add($".SelectMany({param} => {walk}, ({param}, {alias}) => {result})");
-                }
-                else
-                {
-                    var inner = new RowScope { Default = alias, Missing = rows.Missing };
-                    inner.Rows[source.Alias] = alias;
-                    var left = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Left, rows, null))).ToList());
-                    var right = Key(keys.Select((k, i) => (KeyName(k.Right, i), WriteExpr(k.Right, inner, null))).ToList());
-                    if (source.Kind == JoinKind.Left)
-                    {
-                        LeftOnNote(source, rest);
-
-                        var group = source.Range + "Join";
-                        var grouped = Anonymous(members.Append(group).ToList(), Indent, inline: true);
-                        calls.Add($".GroupJoin({table}, {param} => {left}, {alias} => {right}, ({param}, {group}) => {grouped})");
-                        var kept = rows.Rows.Values.Select(v => $"{_x}.{Last(v)}").Append(alias).ToList();
-                        calls.Add($".SelectMany({_x} => {_x}.{group}.DefaultIfEmpty(), ({_x}, {alias}) => {Anonymous(kept, Indent, inline: true)})");
-                    }
-                    else
-                    {
-                        calls.Add($".Join({table}, {param} => {left}, {alias} => {right}, ({param}, {alias}) => {result})");
-                        where.AddRange(rest);
-                    }
+                    continue;
                 }
 
                 rows = next;
