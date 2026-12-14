@@ -395,6 +395,26 @@ public class QueryCSharpTests
     }
 
     [Test]
+    public void Writes_QueryBreakdown_clauses_as_verbatim_strings_that_read_back()
+    {
+        // #192: @"…" with quotes doubled, not """ raw strings.
+        var query = Query("SELECT c.Name FROM Customers c WHERE c.Path <> 'a\\b'");
+        query.SelectClause.Clause = "c.Name,\n    o.Total AS \"Order Total\"";
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Not.Contain("\"\"\"\n"));
+            Assert.That(code, Does.Contain("    selectClause: @\"\n        c.Name,\n            o.Total AS \"\"Order Total\"\"\""));
+            Assert.That(code, Does.Contain("@\"c.Path <> 'a\\b'\""));
+            Assert.That(read.SelectClause.Clause, Is.EqualTo("c.Name,\n    o.Total AS \"Order Total\""));
+            Assert.That(read.WhereClause.Clause, Is.EqualTo("c.Path <> 'a\\b'"));
+        });
+    }
+
+    [Test]
     public void QueryBreakdown_code_uses_the_dialects_namespace()
     {
         // #75: a PostgreSQL or Snowflake query names its own QueryBreakdown.

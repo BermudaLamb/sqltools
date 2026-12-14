@@ -110,35 +110,26 @@ internal static class CsText
     }
 
     /// <summary>
-    /// Text as a C# literal for a clause: in quotes when it's one plain line, else a raw string
-    /// literal, its lines indented under the code that holds it.
+    /// Text as a C# literal for a clause (#192): in quotes when it's one plain line, <c>@"…"</c> when
+    /// that line has a quote or backslash, else a verbatim string that starts on a new line, its lines
+    /// indented under the code that holds it. Quotes inside a verbatim string are doubled.
     /// </summary>
     internal static string Clause(string text, string indent)
     {
         var lines = Dedent(text);
-        if (lines.Count == 1 && !lines[0].Contains('"', StringComparison.Ordinal) && !lines[0].Contains('\\', StringComparison.Ordinal))
+        if (lines.Count == 1)
         {
-            return String(lines[0]);
+            return lines[0].Contains('"', StringComparison.Ordinal) || lines[0].Contains('\\', StringComparison.Ordinal)
+                ? Verbatim(lines[0])
+                : String(lines[0]);
         }
 
-        var longest = 0;
-        var run = 0;
-        foreach (var c in text)
-        {
-            run = c == '"' ? run + 1 : 0;
-            longest = Math.Max(longest, run);
-        }
-
-        var quotes = new string('"', Math.Max(3, longest + 1));
         var inner = indent + "    ";
-        var result = new StringBuilder(quotes).Append('\n');
-        foreach (var line in lines)
-        {
-            result.Append(line.Length == 0 ? string.Empty : inner + line).Append('\n');
-        }
-
-        return result.Append(inner).Append(quotes).ToString();
+        var body = string.Join('\n', lines.Select(line => line.Length == 0 ? string.Empty : inner + line));
+        return Verbatim('\n' + body);
     }
+
+    private static string Verbatim(string value) => "@\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
     /// <summary>Text's lines, with blank lines at the ends dropped and the indent they share taken off.</summary>
     internal static List<string> Dedent(string text)

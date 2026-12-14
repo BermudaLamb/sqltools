@@ -99,16 +99,25 @@ internal static class CSharpCode
 
     /// <summary>
     /// A text value: a string literal of any kind (regular, verbatim or raw), or literals joined with +.
-    /// Null when it isn't one.
+    /// A verbatim string that starts on a new line is read with its indent taken off, as a raw string
+    /// is (#192). Null when it isn't one.
     /// </summary>
     internal static string? Text(ExpressionSyntax expression) => expression switch
     {
-        LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression) => literal.Token.ValueText,
+        LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression) => LiteralText(literal.Token),
         BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression)
             => Text(binary.Left) is { } left && Text(binary.Right) is { } right ? left + right : null,
         ParenthesizedExpressionSyntax parenthesized => Text(parenthesized.Expression),
         _ => null,
     };
+
+    private static string LiteralText(SyntaxToken token)
+    {
+        var value = token.ValueText;
+        return token.Text.StartsWith("@\"", StringComparison.Ordinal) && (value.StartsWith('\n') || value.StartsWith("\r\n", StringComparison.Ordinal))
+            ? string.Join('\n', CsText.Dedent(value))
+            : value;
+    }
 
     /// <summary>
     /// A value to keep: a number, text, true, false, null or <c>new DateTime(…)</c> with numbers.
