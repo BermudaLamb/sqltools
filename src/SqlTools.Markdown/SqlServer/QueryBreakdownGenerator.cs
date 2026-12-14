@@ -73,48 +73,14 @@ public static class QueryBreakdownGenerator
             nodeId++;
         }
 
-        // WHERE clause
-        if (queryBreakdown.IsUsingWhereClause && !string.IsNullOrWhiteSpace(queryBreakdown.WhereClause?.Clause))
-        {
-            var whereText = TruncateText(queryBreakdown.WhereClause.Clause, 50);
-            sb.AppendLine($"    Node{nodeId}{{\"WHERE<br/>{EscapeMermaidText(whereText)}\"}}");
-            sb.AppendLine($"    Node{nodeId - 1} --> Node{nodeId}");
-            sb.AppendLine();
-            nodeId++;
-        }
+        // WHERE and HAVING are decisions, drawn as diamonds.
+        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingWhereClause, queryBreakdown.WhereClause?.Clause, "WHERE", decision: true);
+        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingGroupByClause, queryBreakdown.GroupByClause?.Clause, "GROUP BY");
+        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingHavingClause, queryBreakdown.HavingClause?.Clause, "HAVING", decision: true);
 
-        // GROUP BY clause
-        if (queryBreakdown.IsUsingGroupByClause && !string.IsNullOrWhiteSpace(queryBreakdown.GroupByClause?.Clause))
-        {
-            var groupByText = TruncateText(queryBreakdown.GroupByClause.Clause, 50);
-            sb.AppendLine($"    Node{nodeId}[\"GROUP BY<br/>{EscapeMermaidText(groupByText)}\"]");
-            sb.AppendLine($"    Node{nodeId - 1} --> Node{nodeId}");
-            sb.AppendLine();
-            nodeId++;
-        }
-
-        // HAVING clause
-        if (queryBreakdown.IsUsingHavingClause && !string.IsNullOrWhiteSpace(queryBreakdown.HavingClause?.Clause))
-        {
-            var havingText = TruncateText(queryBreakdown.HavingClause.Clause, 50);
-            sb.AppendLine($"    Node{nodeId}{{\"HAVING<br/>{EscapeMermaidText(havingText)}\"}}");
-            sb.AppendLine($"    Node{nodeId - 1} --> Node{nodeId}");
-            sb.AppendLine();
-            nodeId++;
-        }
-
-        // ORDER BY clause
-        if (queryBreakdown.IsUsingOrderByClause && !string.IsNullOrWhiteSpace(queryBreakdown.OrderByClause?.Clause))
-        {
-            var orderByText = TruncateText(queryBreakdown.OrderByClause.Clause, 50);
-            // #87: a LIMIT with no ORDER BY is shown on its own, not as an ordering.
-            sb.AppendLine(queryBreakdown.IsOrderByOnlyRowLimit
-                ? $"    Node{nodeId}[\"{EscapeMermaidText(orderByText)}\"]"
-                : $"    Node{nodeId}[\"ORDER BY<br/>{EscapeMermaidText(orderByText)}\"]");
-            sb.AppendLine($"    Node{nodeId - 1} --> Node{nodeId}");
-            sb.AppendLine();
-            nodeId++;
-        }
+        // #87: a LIMIT with no ORDER BY is shown on its own, not as an ordering.
+        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOrderByClause, queryBreakdown.OrderByClause?.Clause,
+            queryBreakdown.IsOrderByOnlyRowLimit ? null : "ORDER BY");
 
         // End node
         sb.AppendLine($"    Node{nodeId - 1} --> End([Query End])");
@@ -182,6 +148,25 @@ public static class QueryBreakdownGenerator
     /// Escapes text for Mermaid diagram labels to prevent syntax errors.
     /// </summary>
     private static string EscapeMermaidText(string text) => Internal.MermaidText.EscapeLabel(text);
+
+    /// <summary>
+    /// Adds a clause's node, linked from the one before it, when the clause is used and has text:
+    /// a diamond for a decision, otherwise a box, labelled with the keyword when one is given.
+    /// </summary>
+    private static void AppendClauseNode(StringBuilder sb, ref int nodeId, bool used, string? clause, string? keyword, bool decision = false)
+    {
+        if (!used || string.IsNullOrWhiteSpace(clause))
+        {
+            return;
+        }
+
+        var text = EscapeMermaidText(TruncateText(clause, 50));
+        var label = keyword is null ? text : $"{keyword}<br/>{text}";
+        sb.AppendLine(decision ? $"    Node{nodeId}{{\"{label}\"}}" : $"    Node{nodeId}[\"{label}\"]");
+        sb.AppendLine($"    Node{nodeId - 1} --> Node{nodeId}");
+        sb.AppendLine();
+        nodeId++;
+    }
 
 }
 

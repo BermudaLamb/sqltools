@@ -960,28 +960,29 @@ public class StatementParser
 
         for (int i = 0; i < position; i++)
         {
-            if (!inString)
+            // A character after a backslash counts for nothing.
+            if (i > 0 && sql[i - 1] == '\\')
             {
-                if (sql[i] == '(' && (i == 0 || sql[i - 1] != '\\'))
-                {
-                    parenthesisDepth++;
-                }
-                else if (sql[i] == ')' && (i == 0 || sql[i - 1] != '\\'))
-                {
-                    parenthesisDepth--;
-                }
-                else if ((sql[i] == '\'' || sql[i] == '"') && (i == 0 || sql[i - 1] != '\\'))
-                {
-                    inString = true;
-                    stringChar = sql[i];
-                }
+                continue;
             }
-            else
+
+            var c = sql[i];
+            if (inString)
             {
-                if (sql[i] == stringChar && (i == 0 || sql[i - 1] != '\\'))
-                {
-                    inString = false;
-                }
+                inString = c != stringChar;
+            }
+            else if (c == '(')
+            {
+                parenthesisDepth++;
+            }
+            else if (c == ')')
+            {
+                parenthesisDepth--;
+            }
+            else if (c is '\'' or '"')
+            {
+                inString = true;
+                stringChar = c;
             }
         }
 

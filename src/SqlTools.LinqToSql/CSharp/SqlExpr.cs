@@ -364,22 +364,7 @@ internal sealed class SqlExprReader
 
         if (TakeWord("IN"))
         {
-            Expect("(");
-            if (Peek().Is("SELECT"))
-            {
-                SkipToClose();
-                return Span(first, new SqlExpr.Raw("IN reads a subquery"));
-            }
-
-            var items = new List<SqlExpr> { Or() };
-            while (Peek().IsSymbol(","))
-            {
-                _at++;
-                items.Add(Or());
-            }
-
-            Expect(")");
-            return Span(first, new SqlExpr.In(left, items, not));
+            return InList(first, left, not);
         }
 
         if (TakeWord("BETWEEN"))
@@ -391,6 +376,27 @@ internal sealed class SqlExprReader
 
         if (not) throw new FormatException("NOT where it can't be");
         return left;
+    }
+
+    // After IN: a list of values in brackets, or a subquery, which is kept as raw text.
+    private SqlExpr InList(int first, SqlExpr left, bool not)
+    {
+        Expect("(");
+        if (Peek().Is("SELECT"))
+        {
+            SkipToClose();
+            return Span(first, new SqlExpr.Raw("IN reads a subquery"));
+        }
+
+        var items = new List<SqlExpr> { Or() };
+        while (Peek().IsSymbol(","))
+        {
+            _at++;
+            items.Add(Or());
+        }
+
+        Expect(")");
+        return Span(first, new SqlExpr.In(left, items, not));
     }
 
     private SqlExpr Additive()
@@ -477,29 +483,32 @@ internal sealed class SqlExprReader
             case SqlTokenKind.Word when t.Is("CASE"):
                 return Case(first);
             case SqlTokenKind.Word when t.Is("CAST") || t.Is("TRY_CAST"):
-                {
-                    Expect("(");
-                    var operand = Or();
-                    if (!TakeWord("AS")) throw new FormatException("CAST without AS");
-                    var typeStart = _at;
-                    var depth = 0;
-                    while (More && !(depth == 0 && Peek().IsSymbol(")")))
-                    {
-                        if (Peek().IsSymbol("(")) depth++;
-                        if (Peek().IsSymbol(")")) depth--;
-                        _at++;
-                    }
-
-                    var type = SqlText.Between(_sql, _tokens, typeStart, _at - 1);
-                    Expect(")");
-                    return Span(first, new SqlExpr.Cast(operand, type));
-                }
-
+                return CastCall(first);
             case SqlTokenKind.Word or SqlTokenKind.QuotedName:
                 return Name(first, t);
             default:
                 throw new FormatException($"unexpected {t.Value}");
         }
+    }
+
+    // After CAST or TRY_CAST: (operand AS type), with the type kept as written.
+    private SqlExpr CastCall(int first)
+    {
+        Expect("(");
+        var operand = Or();
+        if (!TakeWord("AS")) throw new FormatException("CAST without AS");
+        var typeStart = _at;
+        var depth = 0;
+        while (More && !(depth == 0 && Peek().IsSymbol(")")))
+        {
+            if (Peek().IsSymbol("(")) depth++;
+            if (Peek().IsSymbol(")")) depth--;
+            _at++;
+        }
+
+        var type = SqlText.Between(_sql, _tokens, typeStart, _at - 1);
+        Expect(")");
+        return Span(first, new SqlExpr.Cast(operand, type));
     }
 
     private SqlExpr Name(int first, SqlToken t)
@@ -520,42 +529,47 @@ internal sealed class SqlExprReader
         if (Peek().IsSymbol("(") && parts.Count == 1)
         {
             _at++;
-            var name = parts[0].ToUpperInvariant();
-            var distinct = TakeWord("DISTINCT");
-            var arguments = new List<SqlExpr>();
-            var star = false;
-            if (Peek().IsSymbol("*"))
-            {
-                _at++;
-                star = true;
-            }
-            else if (!Peek().IsSymbol(")"))
-            {
-                // DATEADD(day, …) and friends take a date part first: keep it as a word.
-                arguments.Add(Or());
-                while (Peek().IsSymbol(","))
-                {
-                    _at++;
-                    arguments.Add(Or());
-                }
-            }
-
-            Expect(")");
-            var windowed = false;
-            if (Peek().Is("OVER") || Peek().Is("WITHIN") || Peek().Is("FILTER"))
-            {
-                _at++;
-                if (Peek().Is("GROUP")) _at++;
-                SkipToClose(skipOpen: true);
-                windowed = true;
-            }
-
-            return Span(first, new SqlExpr.Call(name, arguments, distinct, star, windowed));
+            return FunctionCall(first, parts[0].ToUpperInvariant());
         }
 
         // A keyword such as CURRENT_TIMESTAMP reads like a column; the writer tells them apart.
         var qualifier = parts.Count > 1 ? parts[^2] : null;
         return Span(first, new SqlExpr.Column(qualifier, parts[^1]));
+    }
+
+    // After a function's name and its "(": the arguments, then any OVER, WITHIN GROUP or FILTER.
+    private SqlExpr FunctionCall(int first, string name)
+    {
+        var distinct = TakeWord("DISTINCT");
+        var arguments = new List<SqlExpr>();
+        var star = false;
+        if (Peek().IsSymbol("*"))
+        {
+            _at++;
+            star = true;
+        }
+        else if (!Peek().IsSymbol(")"))
+        {
+            // DATEADD(day, …) and friends take a date part first: keep it as a word.
+            arguments.Add(Or());
+            while (Peek().IsSymbol(","))
+            {
+                _at++;
+                arguments.Add(Or());
+            }
+        }
+
+        Expect(")");
+        var windowed = false;
+        if (Peek().Is("OVER") || Peek().Is("WITHIN") || Peek().Is("FILTER"))
+        {
+            _at++;
+            if (Peek().Is("GROUP")) _at++;
+            SkipToClose(skipOpen: true);
+            windowed = true;
+        }
+
+        return Span(first, new SqlExpr.Call(name, arguments, distinct, star, windowed));
     }
 
     private SqlExpr Case(int first)

@@ -452,67 +452,17 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         AppendWithClauseSection(sb, withClauseIndent: "    ", queryBodyIndent: "        ");
 
-        // Snowflake SELECT syntax
-        sb.Append(StatementParser.KeywordSelect);
+        // Snowflake SELECT syntax; a row limit is LIMIT, kept with ORDER BY.
+        AppendSection(sb, StatementParser.KeywordSelect, SelectClause, "    ");
+        if (IsUsingFromClause) AppendSection(sb, StatementParser.KeywordFrom, FromClause, "    ");
+        if (IsUsingWhereClause) AppendSection(sb, StatementParser.KeywordWhere, WhereClause, "    ");
+        if (IsUsingGroupByClause) AppendSection(sb, StatementParser.KeywordGroupBy, GroupByClause, "    ");
+        if (IsUsingHavingClause) AppendSection(sb, StatementParser.KeywordHaving, HavingClause, "    ");
 
-        // Handle TOP equivalent using LIMIT in Snowflake
-        sb.AppendLine();
-        if (!string.IsNullOrEmpty(SelectClause.Comment))
-        {
-            sb.AppendLine(SqlUtils.IndentBlock(SelectClause.Comment, "    "));
-        }
-        sb.AppendLine(SqlUtils.IndentBlock(SelectClause.Clause, "    "));
-
-        if (IsUsingFromClause)
-        {
-            sb.AppendLine(StatementParser.KeywordFrom);
-            if (!string.IsNullOrEmpty(FromClause.Comment))
-            {
-                sb.AppendLine(SqlUtils.IndentBlock(FromClause.Comment, "    "));
-            }
-            sb.AppendLine(SqlUtils.IndentBlock(FromClause.Clause, "    "));
-        }
-
-        if (IsUsingWhereClause)
-        {
-            sb.AppendLine(StatementParser.KeywordWhere);
-            if (!string.IsNullOrEmpty(WhereClause.Comment))
-            {
-                sb.AppendLine(SqlUtils.IndentBlock(WhereClause.Comment, "    "));
-            }
-            sb.AppendLine(SqlUtils.IndentBlock(WhereClause.Clause, "    "));
-        }
-
-        if (IsUsingGroupByClause)
-        {
-            sb.AppendLine(StatementParser.KeywordGroupBy);
-            if (!string.IsNullOrEmpty(GroupByClause.Comment))
-            {
-                sb.AppendLine(SqlUtils.IndentBlock(GroupByClause.Comment, "    "));
-            }
-            sb.AppendLine(SqlUtils.IndentBlock(GroupByClause.Clause, "    "));
-        }
-
-        if (IsUsingHavingClause)
-        {
-            sb.AppendLine(StatementParser.KeywordHaving);
-            if (!string.IsNullOrEmpty(HavingClause.Comment))
-            {
-                sb.AppendLine(SqlUtils.IndentBlock(HavingClause.Comment, "    "));
-            }
-            sb.AppendLine(SqlUtils.IndentBlock(HavingClause.Clause, "    "));
-        }
-
+        // #87: LIMIT with no ORDER BY is kept in ORDER BY's text, and written without the keyword.
         if (IsUsingOrderByClause)
         {
-            // #87: LIMIT with no ORDER BY is kept in ORDER BY's text, and written without the keyword.
-            var indent = IsOrderByOnlyRowLimit ? "" : "    ";
-            if (!IsOrderByOnlyRowLimit) sb.AppendLine(StatementParser.KeywordOrderBy);
-            if (!string.IsNullOrEmpty(OrderByClause.Comment))
-            {
-                sb.AppendLine(SqlUtils.IndentBlock(OrderByClause.Comment, indent));
-            }
-            sb.AppendLine(SqlUtils.IndentBlock(OrderByClause.Clause, indent));
+            AppendSection(sb, IsOrderByOnlyRowLimit ? null : StatementParser.KeywordOrderBy, OrderByClause, IsOrderByOnlyRowLimit ? "" : "    ");
         }
 
         if (includeSetupFinish)
@@ -524,6 +474,22 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         }
 
         return sb.ToString();
+    }
+
+    // A clause's keyword line (none when keyword is null), its comment if it has one, then its text.
+    private static void AppendSection(StringBuilder sb, string? keyword, ISqlClause clause, string indent)
+    {
+        if (keyword is not null)
+        {
+            sb.AppendLine(keyword);
+        }
+
+        if (!string.IsNullOrEmpty(clause.Comment))
+        {
+            sb.AppendLine(SqlUtils.IndentBlock(clause.Comment, indent));
+        }
+
+        sb.AppendLine(SqlUtils.IndentBlock(clause.Clause, indent));
     }
 
     /// <summary>

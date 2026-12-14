@@ -133,27 +133,7 @@ internal sealed class SqlQueryModel
 
         if (at < tokens.Count && tokens[at].Is("TOP"))
         {
-            var start = at;
-            at++;
-            if (at < tokens.Count && tokens[at].IsSymbol("("))
-            {
-                var close = Close(tokens, at);
-                Take = SqlExprReader.Read(sql, tokens, at + 1, close - 1);
-                at = close + 1;
-            }
-            else if (at < tokens.Count)
-            {
-                Take = SqlExprReader.Read(sql, tokens, at, at);
-                at++;
-            }
-
-            if (at < tokens.Count && (tokens[at].Is("PERCENT") || tokens[at].Is("WITH")))
-            {
-                var end = tokens[at].Is("WITH") ? at + 1 : at;
-                Notes.Add($"{SqlText.Between(sql, tokens, start, end)} (LINQ's Take counts rows)");
-                Take = null;
-                at = end + 1;
-            }
+            at = ReadTop(sql, tokens, at);
         }
 
         if (HasSetOperator(tokens))
@@ -166,6 +146,34 @@ internal sealed class SqlQueryModel
             if (first > last) continue;
             Select.Add(SelectItem(sql, tokens, first, last));
         }
+    }
+
+    // TOP n or TOP (n) into Take; TOP … PERCENT and WITH TIES become a note instead. Returns where the select list starts.
+    private int ReadTop(string sql, List<SqlToken> tokens, int at)
+    {
+        var start = at;
+        at++;
+        if (at < tokens.Count && tokens[at].IsSymbol("("))
+        {
+            var close = Close(tokens, at);
+            Take = SqlExprReader.Read(sql, tokens, at + 1, close - 1);
+            at = close + 1;
+        }
+        else if (at < tokens.Count)
+        {
+            Take = SqlExprReader.Read(sql, tokens, at, at);
+            at++;
+        }
+
+        if (at < tokens.Count && (tokens[at].Is("PERCENT") || tokens[at].Is("WITH")))
+        {
+            var end = tokens[at].Is("WITH") ? at + 1 : at;
+            Notes.Add($"{SqlText.Between(sql, tokens, start, end)} (LINQ's Take counts rows)");
+            Take = null;
+            at = end + 1;
+        }
+
+        return at;
     }
 
     private static SqlSelectItem SelectItem(string sql, List<SqlToken> tokens, int first, int last)
@@ -188,17 +196,28 @@ internal sealed class SqlQueryModel
             }
         }
 
-        var end = tokens[last];
-        var before = tokens[last - 1 < first ? first : last - 1];
-        if (last > first && (end.Kind == SqlTokenKind.QuotedName || (end.Kind == SqlTokenKind.Word && !NotAlias.Contains(end.Value)))
-            && (before.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName or SqlTokenKind.Number or SqlTokenKind.String or SqlTokenKind.Parameter
-                || before.IsSymbol(")") || before.IsSymbol("*"))
-            && !(before.Kind == SqlTokenKind.Word && NotAlias.Contains(before.Value) && !before.Is("END")))
+        if (EndsInAlias(tokens, first, last))
         {
-            return new SqlSelectItem(SqlExprReader.Read(sql, tokens, first, last - 1), end.Value);
+            return new SqlSelectItem(SqlExprReader.Read(sql, tokens, first, last - 1), tokens[last].Value);
         }
 
         return new SqlSelectItem(SqlExprReader.Read(sql, tokens, first, last), null);
+    }
+
+    // An item whose last token is a bare alias, as in "o.Total total": a name after something that ends an expression.
+    private static bool EndsInAlias(List<SqlToken> tokens, int first, int last)
+    {
+        if (last <= first)
+        {
+            return false;
+        }
+
+        var end = tokens[last];
+        var before = tokens[last - 1];
+        return (end.Kind == SqlTokenKind.QuotedName || (end.Kind == SqlTokenKind.Word && !NotAlias.Contains(end.Value)))
+            && (before.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName or SqlTokenKind.Number or SqlTokenKind.String or SqlTokenKind.Parameter
+                || before.IsSymbol(")") || before.IsSymbol("*"))
+            && !(before.Kind == SqlTokenKind.Word && NotAlias.Contains(before.Value) && !before.Is("END"));
     }
 
     private void ReadFrom(string sql)
@@ -211,20 +230,7 @@ internal sealed class SqlQueryModel
             var join = new List<string>();
             if (start > 0)
             {
-                if (tokens[at].IsSymbol(","))
-                {
-                    join.Add(",");
-                    at++;
-                }
-                else
-                {
-                    while (at < tokens.Count && tokens[at].Kind == SqlTokenKind.Word && !tokens[at].Is("JOIN") && !tokens[at].Is("APPLY"))
-                    {
-                        join.Add(tokens[at++].Value.ToUpperInvariant());
-                    }
-
-                    if (at < tokens.Count) join.Add(tokens[at++].Value.ToUpperInvariant());
-                }
+                at = ReadJoin(tokens, at, join);
             }
 
             var end = NextJoin(tokens, at);
@@ -241,6 +247,24 @@ internal sealed class SqlQueryModel
             ReadSource(sql, tokens, at, end - 1, kind, join, text);
             at = end;
         }
+    }
+
+    // The words that join the next source on, such as a comma or LEFT OUTER JOIN, into join; returns where the source starts.
+    private static int ReadJoin(List<SqlToken> tokens, int at, List<string> join)
+    {
+        if (tokens[at].IsSymbol(","))
+        {
+            join.Add(",");
+            return at + 1;
+        }
+
+        while (at < tokens.Count && tokens[at].Kind == SqlTokenKind.Word && !tokens[at].Is("JOIN") && !tokens[at].Is("APPLY"))
+        {
+            join.Add(tokens[at++].Value.ToUpperInvariant());
+        }
+
+        if (at < tokens.Count) join.Add(tokens[at++].Value.ToUpperInvariant());
+        return at;
     }
 
     private void ReadSource(string sql, List<SqlToken> tokens, int at, int last, JoinKind? kind, List<string> join, string text)

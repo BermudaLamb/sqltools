@@ -19,17 +19,8 @@ internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, stri
         while (at < tokens.Count && tokens[at].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName)
         {
             var name = tokens[at++].Value;
-            List<string>? columns = null;
-            if (at < tokens.Count && tokens[at].IsSymbol("("))
-            {
-                var close = SqlQueryModel.Close(tokens, at);
-                columns = tokens.Skip(at + 1).Take(close - at - 1).Where(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName)
-                    .Select(t => t.Value).ToList();
-                at = close + 1;
-            }
-
-            if (at < tokens.Count && tokens[at].Is("AS")) at++;
-            while (at < tokens.Count && (tokens[at].Is("NOT") || tokens[at].Is("MATERIALIZED"))) at++;
+            var columns = ReadColumns(tokens, ref at);
+            at = SkipToBody(tokens, at);
             if (at >= tokens.Count || !tokens[at].IsSymbol("(")) break;
 
             var end = SqlQueryModel.Close(tokens, at);
@@ -43,6 +34,29 @@ internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, stri
         return ctes;
     }
 
+    // A CTE's column list, name (a, b), if it has one; at moves past it.
+    private static List<string>? ReadColumns(List<SqlToken> tokens, ref int at)
+    {
+        if (at >= tokens.Count || !tokens[at].IsSymbol("("))
+        {
+            return null;
+        }
+
+        var close = SqlQueryModel.Close(tokens, at);
+        var columns = tokens.Skip(at + 1).Take(close - at - 1).Where(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName)
+            .Select(t => t.Value).ToList();
+        at = close + 1;
+        return columns;
+    }
+
+    // Past AS and Postgres's [NOT] MATERIALIZED, to where the CTE's bracketed query should start.
+    private static int SkipToBody(List<SqlToken> tokens, int at)
+    {
+        if (at < tokens.Count && tokens[at].Is("AS")) at++;
+        while (at < tokens.Count && (tokens[at].Is("NOT") || tokens[at].Is("MATERIALIZED"))) at++;
+        return at;
+    }
+
     // A UNION whose later part reads the CTE itself: the anchor before it, the recursive part after.
     private static (string? Anchor, string? Recursive) Recursion(string name, string body)
     {
@@ -52,16 +66,19 @@ internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, stri
         {
             if (tokens[i].IsSymbol("(")) depth++;
             else if (tokens[i].IsSymbol(")")) depth--;
-            else if (depth == 0 && tokens[i].Is("UNION"))
-            {
-                var after = i + 1 < tokens.Count && tokens[i + 1].Is("ALL") ? i + 2 : i + 1;
-                var readsItself = tokens.Skip(after).Any(t => string.Equals(t.Value, name, StringComparison.OrdinalIgnoreCase)
-                    && t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName);
-                if (!readsItself || after >= tokens.Count) return (null, null);
-                return (body[..tokens[i].Start].Trim(), body[tokens[after].Start..].Trim());
-            }
+            else if (depth == 0 && tokens[i].Is("UNION")) return SplitAtUnion(name, body, tokens, i);
         }
 
         return (null, null);
+    }
+
+    // The parts either side of the UNION at tokens[union], if the part after it reads the CTE itself.
+    private static (string? Anchor, string? Recursive) SplitAtUnion(string name, string body, List<SqlToken> tokens, int union)
+    {
+        var after = union + 1 < tokens.Count && tokens[union + 1].Is("ALL") ? union + 2 : union + 1;
+        var readsItself = tokens.Skip(after).Any(t => string.Equals(t.Value, name, StringComparison.OrdinalIgnoreCase)
+            && t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName);
+        if (!readsItself || after >= tokens.Count) return (null, null);
+        return (body[..tokens[union].Start].Trim(), body[tokens[after].Start..].Trim());
     }
 }

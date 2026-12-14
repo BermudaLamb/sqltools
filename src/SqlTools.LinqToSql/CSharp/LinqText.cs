@@ -212,16 +212,7 @@ internal sealed partial class LinqText
                 }
 
             case "GroupBy":
-                {
-                    if (arguments.Count is not (1 or 2))
-                    {
-                        throw Problem(call, "GroupBy can be read with a key, or a key and an element, such as GroupBy(o => o.CustomerId).");
-                    }
-
-                    var key = Lambda(arguments[0], scope, row);
-                    var element = arguments.Count == 2 ? Lambda(arguments[1], scope, row) : row;
-                    return GroupBy(key, element, arguments[0]);
-                }
+                return ApplyGroupBy(call, arguments, scope, row);
 
             case "Distinct":
                 Expect(call, arguments, 0);
@@ -269,6 +260,18 @@ internal sealed partial class LinqText
                 Expect(call, arguments, 0);
                 return row;
         }
+    }
+
+    private Value ApplyGroupBy(InvocationExpressionSyntax call, List<ExpressionSyntax> arguments, Dictionary<string, Value> scope, Value row)
+    {
+        if (arguments.Count is not (1 or 2))
+        {
+            throw Problem(call, "GroupBy can be read with a key, or a key and an element, such as GroupBy(o => o.CustomerId).");
+        }
+
+        var key = Lambda(arguments[0], scope, row);
+        var element = arguments.Count == 2 ? Lambda(arguments[1], scope, row) : row;
+        return GroupBy(key, element, arguments[0]);
     }
 
     private void FilterIfGiven(InvocationExpressionSyntax call, List<ExpressionSyntax> arguments, Dictionary<string, Value> scope, Value row)
@@ -728,14 +731,7 @@ internal sealed partial class LinqText
         var arguments = call.ArgumentList.Arguments.Select(a => a.Expression).ToList();
 
         // A method on a type or a table, such as File.Exists or db.Orders.Any, is never run.
-        if (member.Expression is IdentifierNameSyntax target
-            && !scope.ContainsKey(target.Identifier.ValueText)
-            && !_variables.ContainsKey(target.Identifier.ValueText))
-        {
-            throw Problem(call, $"{Brief(member)} isn't allowed here. {Allowed}");
-        }
-
-        if (member.Expression is MemberAccessExpressionSyntax inner && Root(inner) is { } root && !scope.ContainsKey(root))
+        if (!IsOnRowValue(member, scope))
         {
             throw Problem(call, $"{Brief(member)} isn't allowed here. {Allowed}");
         }
@@ -754,22 +750,7 @@ internal sealed partial class LinqText
         switch (method)
         {
             case "Contains" or "StartsWith" or "EndsWith" when arguments.Count == 1:
-                {
-                    var pattern = arguments[0] is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression)
-                        ? Quote(method switch
-                        {
-                            "Contains" => $"%{literal.Token.ValueText}%",
-                            "StartsWith" => $"{literal.Token.ValueText}%",
-                            _ => $"%{literal.Token.ValueText}",
-                        })
-                        : method switch
-                        {
-                            "Contains" => $"'%' + {Sql(arguments[0], scope)} + '%'",
-                            "StartsWith" => $"{Sql(arguments[0], scope)} + '%'",
-                            _ => $"'%' + {Sql(arguments[0], scope)}",
-                        };
-                    return new Scalar($"{text.Sql} LIKE {pattern}");
-                }
+                return new Scalar($"{text.Sql} LIKE {LikePattern(method, arguments[0], scope)}");
 
             case "ToUpper" or "ToUpperInvariant" when arguments.Count == 0:
                 return new Scalar($"UPPER({text.Sql})");
@@ -780,6 +761,40 @@ internal sealed partial class LinqText
             default:
                 throw Problem(call, $"{Brief(member)} isn't allowed here. {Allowed}");
         }
+    }
+
+    // Whether a method's receiver is a value from the query's rows or a variable, not a type or a table.
+    private bool IsOnRowValue(MemberAccessExpressionSyntax member, Dictionary<string, Value> scope)
+    {
+        if (member.Expression is IdentifierNameSyntax target
+            && !scope.ContainsKey(target.Identifier.ValueText)
+            && !_variables.ContainsKey(target.Identifier.ValueText))
+        {
+            return false;
+        }
+
+        return !(member.Expression is MemberAccessExpressionSyntax inner && Root(inner) is { } root && !scope.ContainsKey(root));
+    }
+
+    // The LIKE pattern for Contains, StartsWith or EndsWith: quoted when the argument is a literal.
+    private string LikePattern(string method, ExpressionSyntax argument, Dictionary<string, Value> scope)
+    {
+        if (argument is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            return Quote(method switch
+            {
+                "Contains" => $"%{literal.Token.ValueText}%",
+                "StartsWith" => $"{literal.Token.ValueText}%",
+                _ => $"%{literal.Token.ValueText}",
+            });
+        }
+
+        return method switch
+        {
+            "Contains" => $"'%' + {Sql(argument, scope)} + '%'",
+            "StartsWith" => $"{Sql(argument, scope)} + '%'",
+            _ => $"'%' + {Sql(argument, scope)}",
+        };
     }
 
     private Scalar Aggregate(string method, InvocationExpressionSyntax call, List<ExpressionSyntax> arguments, Group group, Dictionary<string, Value> scope)

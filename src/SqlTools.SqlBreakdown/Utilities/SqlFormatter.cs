@@ -208,6 +208,19 @@ public static class SqlFormatter
             return i;
         }
 
+        // The clause the keyword at i starts, given the keyword after it and the clause it's in; null if none.
+        private string? ClauseAt(int i, string upper, string? next, Context context) => upper switch
+        {
+            "SELECT" or "WHERE" or "HAVING" or "QUALIFY" or "LIMIT" or "OFFSET" or "FETCH" or "VALUES" => upper,
+            "FROM" when PrevUpper(i) != "DISTINCT" => upper,
+            "GROUP" or "ORDER" when next == "BY" => upper + " BY",
+            "UNION" or "EXCEPT" or "INTERSECT" or "MINUS" => upper,
+            "WITH" when context.Clause is null => upper,
+            "SET" when context.Clause == "UPDATE" => upper,
+            "INSERT" or "UPDATE" or "DELETE" or "MERGE" when context.Clause is null or "WITH" => upper,
+            _ => null,
+        };
+
         /// <summary>
         /// Starts a clause if the keyword at <paramref name="i"/> is one, and returns how many tokens
         /// after it the clause's keyword used (BY, ALL); -1 if it isn't a clause.
@@ -215,17 +228,7 @@ public static class SqlFormatter
         private int TryClause(int i, string upper, Context context)
         {
             var next = NextUpper(i);
-            string? clause = upper switch
-            {
-                "SELECT" or "WHERE" or "HAVING" or "QUALIFY" or "LIMIT" or "OFFSET" or "FETCH" or "VALUES" => upper,
-                "FROM" when PrevUpper(i) != "DISTINCT" => upper,
-                "GROUP" or "ORDER" when next == "BY" => upper + " BY",
-                "UNION" or "EXCEPT" or "INTERSECT" or "MINUS" => upper,
-                "WITH" when context.Clause is null => upper,
-                "SET" when context.Clause == "UPDATE" => upper,
-                "INSERT" or "UPDATE" or "DELETE" or "MERGE" when context.Clause is null or "WITH" => upper,
-                _ => null,
-            };
+            var clause = ClauseAt(i, upper, next, context);
             if (clause is null)
             {
                 return -1;
@@ -275,33 +278,8 @@ public static class SqlFormatter
                         break;
                     }
                 case ")":
-                    {
-                        if (_contexts.Count == 1)
-                        {
-                            Append(token, ")", keyword: false, hold: false);
-                            break;
-                        }
-
-                        var closing = _contexts.Pop();
-                        if (closing.IsQuery)
-                        {
-                            _pendingBreak = null;
-                            _head = null;
-                            NewLine(closing.OpenLevel);
-                            Append(token, ")", keyword: false, hold: true);
-                        }
-                        else
-                        {
-                            Append(token, ")", keyword: false, Hold(i, ")", keyword: false));
-                        }
-
-                        if (closing.HoldsHead && _head is not null)
-                        {
-                            _head.TopArg = false;
-                        }
-
-                        break;
-                    }
+                    CloseParenthesis(i, token);
+                    break;
                 case ",":
                     Append(token, ",", keyword: false, Hold(i, ",", keyword: false));
                     if (context.IsQuery && context.CaseDepth == 0 && SplitsOnComma(context.Clause))
@@ -311,32 +289,63 @@ public static class SqlFormatter
 
                     break;
                 case ";":
-                    {
-                        Append(token, ";", keyword: false, hold: true);
-                        while (_contexts.Count > 1)
-                        {
-                            _contexts.Pop();
-                        }
-
-                        var root = _contexts.Peek();
-                        root.Clause = null;
-                        root.CaseDepth = 0;
-                        root.BetweenOpen = false;
-                        _pendingBreak = null;
-                        _head = null;
-                        Flush();
-                        if (_lines.Count > 0 && _lines[^1].Length > 0)
-                        {
-                            _lines.Add(string.Empty);
-                        }
-
-                        _level = 0;
-                        break;
-                    }
+                    EndStatement(token);
+                    break;
                 default:
                     Append(token, token.Text, keyword: false, Hold(i, token.Text, keyword: false));
                     break;
             }
+        }
+
+        private void CloseParenthesis(int i, SqlToken token)
+        {
+            if (_contexts.Count == 1)
+            {
+                Append(token, ")", keyword: false, hold: false);
+                return;
+            }
+
+            var closing = _contexts.Pop();
+            if (closing.IsQuery)
+            {
+                _pendingBreak = null;
+                _head = null;
+                NewLine(closing.OpenLevel);
+                Append(token, ")", keyword: false, hold: true);
+            }
+            else
+            {
+                Append(token, ")", keyword: false, Hold(i, ")", keyword: false));
+            }
+
+            if (closing.HoldsHead && _head is not null)
+            {
+                _head.TopArg = false;
+            }
+        }
+
+        // A semicolon ends the statement: back to the outermost context, with a blank line after.
+        private void EndStatement(SqlToken token)
+        {
+            Append(token, ";", keyword: false, hold: true);
+            while (_contexts.Count > 1)
+            {
+                _contexts.Pop();
+            }
+
+            var root = _contexts.Peek();
+            root.Clause = null;
+            root.CaseDepth = 0;
+            root.BetweenOpen = false;
+            _pendingBreak = null;
+            _head = null;
+            Flush();
+            if (_lines.Count > 0 && _lines[^1].Length > 0)
+            {
+                _lines.Add(string.Empty);
+            }
+
+            _level = 0;
         }
 
         private void WriteLineComment(SqlToken token)
@@ -395,11 +404,12 @@ public static class SqlFormatter
                 return false;
             }
 
-            if (AlwaysKeywords.Contains(upper))
-            {
-                return true;
-            }
+            return AlwaysKeywords.Contains(upper) || IsContextualKeyword(i, upper, previous);
+        }
 
+        // Words that are keywords only beside certain others: FETCH NEXT, NULLS LAST, ROWS BETWEEN, WITH TIES.
+        private bool IsContextualKeyword(int i, string upper, SqlToken? previous)
+        {
             var prev = PrevUpper(i);
             var next = NextUpper(i);
             var prevIsCount = previous is { Kind: SqlTokenKind.Number or SqlTokenKind.Parameter };
@@ -499,19 +509,19 @@ public static class SqlFormatter
                 return false;
             }
 
-            if (token.Kind == SqlTokenKind.Punctuation && text == "(")
-            {
-                // IN (, AS (, OVER (: a space. COUNT(, GETDATE(): as written, which is usually none.
-                if (last.IsKeyword)
-                {
-                    return true;
-                }
+            return token.Kind != SqlTokenKind.Punctuation || text != "(" || SpaceBeforeParenthesis(last, token);
+        }
 
-                var afterName = last.Kind is SqlTokenKind.Word or SqlTokenKind.Name || last.Text is ")" or "]";
-                return !afterName || token.SpaceBefore;
+        // IN (, AS (, OVER (: a space. COUNT(, GETDATE(): as written, which is usually none.
+        private static bool SpaceBeforeParenthesis(Written last, SqlToken token)
+        {
+            if (last.IsKeyword)
+            {
+                return true;
             }
 
-            return true;
+            var afterName = last.Kind is SqlTokenKind.Word or SqlTokenKind.Name || last.Text is ")" or "]";
+            return !afterName || token.SpaceBefore;
         }
     }
 }

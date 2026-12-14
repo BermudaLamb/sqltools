@@ -230,46 +230,50 @@ internal sealed class CsExpr(RowScope rows, GroupScope? group, Func<string, stri
     private string Like(SqlExpr.Like like)
     {
         var operand = Wrap(like.Operand, 9);
-        string text;
-        if (like.Pattern is SqlExpr.Str { Value: var pattern })
-        {
-            var inner = pattern.Trim('%');
-            if (inner.IndexOfAny(['%', '_', '[']) >= 0)
-            {
-                throw new NotInLinqException("LIKE with _ or % inside the pattern has no LINQ form");
-            }
-
-            text = (pattern.StartsWith('%'), pattern.EndsWith('%') && pattern.Length > 1) switch
-            {
-                (true, true) => $"{operand}.Contains({CsText.String(inner)})",
-                (false, true) => $"{operand}.StartsWith({CsText.String(inner)})",
-                (true, false) => $"{operand}.EndsWith({CsText.String(inner)})",
-                _ => $"{operand} == {CsText.String(inner)}",
-            };
-        }
-        else
-        {
-            // '%' + @name + '%', and its halves.
-            var parts = Flatten(like.Pattern).ToList();
-            var starts = parts.Count > 1 && parts[0] is SqlExpr.Str { Value: "%" };
-            var ends = parts.Count > 1 && parts[^1] is SqlExpr.Str { Value: "%" };
-            var middle = parts.Skip(starts ? 1 : 0).Take(parts.Count - (starts ? 1 : 0) - (ends ? 1 : 0)).ToList();
-            if (middle.Count != 1 || middle[0] is SqlExpr.Str)
-            {
-                throw new NotInLinqException("LIKE with this pattern has no LINQ form");
-            }
-
-            var value = Write(middle[0]);
-            text = (starts, ends) switch
-            {
-                (true, true) => $"{operand}.Contains({value})",
-                (false, true) => $"{operand}.StartsWith({value})",
-                (true, false) => $"{operand}.EndsWith({value})",
-                _ => throw new NotInLinqException("LIKE with a pattern from a parameter has no LINQ form"),
-            };
-        }
-
+        var text = like.Pattern is SqlExpr.Str { Value: var pattern }
+            ? LiteralLike(operand, pattern)
+            : BuiltLike(operand, like.Pattern);
         return like.Negated ? "!" + text : text;
+    }
+
+    // LIKE 'abc%' and the like: a string method with the pattern's text.
+    private static string LiteralLike(string operand, string pattern)
+    {
+        var inner = pattern.Trim('%');
+        if (inner.IndexOfAny(['%', '_', '[']) >= 0)
+        {
+            throw new NotInLinqException("LIKE with _ or % inside the pattern has no LINQ form");
+        }
+
+        return (pattern.StartsWith('%'), pattern.EndsWith('%') && pattern.Length > 1) switch
+        {
+            (true, true) => $"{operand}.Contains({CsText.String(inner)})",
+            (false, true) => $"{operand}.StartsWith({CsText.String(inner)})",
+            (true, false) => $"{operand}.EndsWith({CsText.String(inner)})",
+            _ => $"{operand} == {CsText.String(inner)}",
+        };
+    }
+
+    // '%' + @name + '%', and its halves.
+    private string BuiltLike(string operand, SqlExpr patternExpr)
+    {
+        var parts = Flatten(patternExpr).ToList();
+        var starts = parts.Count > 1 && parts[0] is SqlExpr.Str { Value: "%" };
+        var ends = parts.Count > 1 && parts[^1] is SqlExpr.Str { Value: "%" };
+        var middle = parts.Skip(starts ? 1 : 0).Take(parts.Count - (starts ? 1 : 0) - (ends ? 1 : 0)).ToList();
+        if (middle.Count != 1 || middle[0] is SqlExpr.Str)
+        {
+            throw new NotInLinqException("LIKE with this pattern has no LINQ form");
+        }
+
+        var value = Write(middle[0]);
+        return (starts, ends) switch
+        {
+            (true, true) => $"{operand}.Contains({value})",
+            (false, true) => $"{operand}.StartsWith({value})",
+            (true, false) => $"{operand}.EndsWith({value})",
+            _ => throw new NotInLinqException("LIKE with a pattern from a parameter has no LINQ form"),
+        };
     }
 
     private static IEnumerable<SqlExpr> Flatten(SqlExpr expr)
@@ -345,8 +349,8 @@ internal sealed class CsExpr(RowScope rows, GroupScope? group, Func<string, stri
         }
 
         var args = call.Arguments;
-        string Arg(int i) => i < args.Count ? Wrap(args[i], 9) : throw new NotInLinqException($"{call.Name} needs more arguments");
-        string Plain(int i) => i < args.Count ? Write(args[i]) : throw new NotInLinqException($"{call.Name} needs more arguments");
+        string Arg(int i) => Wrap(Argument(call, i), 9);
+        string Plain(int i) => Write(Argument(call, i));
 
         return call.Name switch
         {
@@ -375,6 +379,9 @@ internal sealed class CsExpr(RowScope rows, GroupScope? group, Func<string, stri
             _ => throw new NotInLinqException($"{call.Name}(…) has no LINQ form here"),
         };
     }
+
+    private static SqlExpr Argument(SqlExpr.Call call, int i) =>
+        i < call.Arguments.Count ? call.Arguments[i] : throw new NotInLinqException($"{call.Name} needs more arguments");
 
     // SQL counts characters from 1, C# from 0.
     private string Offset(SqlExpr start) =>

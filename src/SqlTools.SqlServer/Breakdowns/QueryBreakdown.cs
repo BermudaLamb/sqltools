@@ -789,19 +789,9 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
         if (query.IsUsingWhereClause)
         {
-            // Ensure join clause is present
-            if (!string.IsNullOrEmpty(WhereClause.Clause) && !string.IsNullOrEmpty(query.WhereClause.Clause))
+            if (NeedsAnd(WhereClause.Clause, query.WhereClause.Clause))
             {
-                string trimmedWhere = query.WhereClause.Clause.Trim().ToUpperInvariant();
-                if (!trimmedWhere.Equals("AND") && !trimmedWhere.Equals("OR") &&
-                    !trimmedWhere.StartsWith("AND ") && !trimmedWhere.StartsWith("OR "))
-                {
-                    string currentWhereTrimmed = WhereClause.Clause.Trim().ToUpperInvariant();
-                    if (!currentWhereTrimmed.EndsWith(" AND") && !currentWhereTrimmed.EndsWith(" OR"))
-                    {
-                        WhereClause.Clause += " AND ";
-                    }
-                }
+                WhereClause.Clause += " AND ";
             }
 
             WhereClause.Clause = $"{WhereClause.Clause} {query.WhereClause.Clause}";
@@ -821,6 +811,26 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         {
             AddParameter(param.Name, param.Value);
         }
+    }
+
+    // Whether two WHERE conditions need an AND between them: not when either is empty, or one
+    // already supplies the AND or OR.
+    private static bool NeedsAnd(string? current, string? added)
+    {
+        if (string.IsNullOrEmpty(current) || string.IsNullOrEmpty(added))
+        {
+            return false;
+        }
+
+        string trimmedWhere = added.Trim().ToUpperInvariant();
+        if (trimmedWhere.Equals("AND") || trimmedWhere.Equals("OR") ||
+            trimmedWhere.StartsWith("AND ") || trimmedWhere.StartsWith("OR "))
+        {
+            return false;
+        }
+
+        string currentWhereTrimmed = current.Trim().ToUpperInvariant();
+        return !currentWhereTrimmed.EndsWith(" AND") && !currentWhereTrimmed.EndsWith(" OR");
     }
 
     /// <summary>
