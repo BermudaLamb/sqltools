@@ -229,7 +229,10 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             var finishClauses = new ArrayList();
             sql = parser.ExtractFinishClauses(sql, finishClauses);
 
-            if (!parser.TryParseSelectStatement(sql, out var clauses, out errorMessage))
+            // #206: the CTEs are kept as text, so they can be written back.
+            parser.TryParseWithClause(sql, out var withClause, out var mainQuery);
+
+            if (!parser.TryParseSelectStatement(mainQuery, out var clauses, out errorMessage))
             {
                 result = new QueryBreakdown();
                 return false;
@@ -237,6 +240,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
             result = new QueryBreakdown
             {
+                WithClause = withClause?.Trim(),
                 SelectClause = clauses?.SelectClause ?? new SqlExpressionClause(splitOnComma: true),
                 FromClause = clauses?.FromClause ?? new SqlClause(),
                 WhereClause = clauses?.WhereClause ?? new SqlExpressionClause(splitOnComma: false),

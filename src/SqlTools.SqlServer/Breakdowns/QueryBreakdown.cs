@@ -619,8 +619,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     }
 
     /// <summary>
-    /// Renders the <c>WITH [RECURSIVE]</c> CTE section into <paramref name="sb"/> if any
-    /// <see cref="WithClauses"/> are present. Shared by dialects (SqlServer uses 5-space
+    /// Renders the <c>WITH [RECURSIVE]</c> CTE section into <paramref name="sb"/> if there is any: the parsed
+    /// text as it was (#206), then the <see cref="WithClauses"/> added in code. Shared by dialects (SqlServer uses 5-space
     /// outer / 10-space inner indents; Snowflake passes 4-/8-space).
     /// </summary>
     /// <param name="sb">The builder accumulating the SQL.</param>
@@ -633,7 +633,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
             return;
         }
 
-        bool hasRecursive = _withClauses.Any(wc => wc.IsRecursive);
+        var parsedCtes = SplitRecursive(WithClause, out var parsedRecursive);
+        bool hasRecursive = parsedRecursive || _withClauses.Any(wc => wc.IsRecursive);
         sb.Append("WITH");
         if (hasRecursive)
         {
@@ -641,45 +642,66 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         }
         sb.AppendLine();
 
+        if (parsedCtes.Length > 0)
+        {
+            sb.Append(SqlUtils.IndentBlock(parsedCtes, withClauseIndent));
+        }
+
         for (int i = 0; i < _withClauses.Count; i++)
         {
-            var withClause = _withClauses[i];
-            var anchorSql = withClause.Query?.GetSql(includeSetupFinish: false).Trim() ?? string.Empty;
-
-            if (i > 0)
+            if (i > 0 || parsedCtes.Length > 0)
             {
                 sb.Append(',');
                 sb.AppendLine();
             }
 
-            if (!string.IsNullOrWhiteSpace(withClause.Comment))
-            {
-                sb.AppendLine(SqlUtils.IndentBlock(withClause.Comment, withClauseIndent));
-            }
-
-            var cteName = withClause.TableName;
-            if (withClause.ColumnList != null && withClause.ColumnList.Count > 0)
-            {
-                var columnList = string.Join(", ", withClause.ColumnList);
-                cteName = $"{withClause.TableName} ({columnList})";
-            }
-            sb.AppendLine($"{withClauseIndent}{cteName} AS (");
-
-            if (withClause.IsRecursive && withClause.RecursiveQuery != null)
-            {
-                var recursiveSql = withClause.RecursiveQuery.GetSql(includeSetupFinish: false).Trim();
-                sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent));
-                sb.AppendLine($"{queryBodyIndent}UNION ALL");
-                sb.AppendLine(SqlUtils.IndentBlock(recursiveSql, queryBodyIndent));
-            }
-            else
-            {
-                sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent));
-            }
-
-            sb.Append($"{withClauseIndent})");
+            AppendCte(sb, _withClauses[i], withClauseIndent, queryBodyIndent);
         }
         sb.AppendLine();
+    }
+
+    // One CTE added in code: its comment, its name and columns, and its query.
+    private static void AppendCte(StringBuilder sb, IWithClause withClause, string withClauseIndent, string queryBodyIndent)
+    {
+        var anchorSql = withClause.Query?.GetSql(includeSetupFinish: false).Trim() ?? string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(withClause.Comment))
+        {
+            sb.AppendLine(SqlUtils.IndentBlock(withClause.Comment, withClauseIndent));
+        }
+
+        var cteName = withClause.TableName;
+        if (withClause.ColumnList != null && withClause.ColumnList.Count > 0)
+        {
+            var columnList = string.Join(", ", withClause.ColumnList);
+            cteName = $"{withClause.TableName} ({columnList})";
+        }
+        sb.AppendLine($"{withClauseIndent}{cteName} AS (");
+
+        if (withClause.IsRecursive && withClause.RecursiveQuery != null)
+        {
+            var recursiveSql = withClause.RecursiveQuery.GetSql(includeSetupFinish: false).Trim();
+            sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent));
+            sb.AppendLine($"{queryBodyIndent}UNION ALL");
+            sb.AppendLine(SqlUtils.IndentBlock(recursiveSql, queryBodyIndent));
+        }
+        else
+        {
+            sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent));
+        }
+
+        sb.Append($"{withClauseIndent})");
+    }
+
+    // The parsed CTEs without a leading RECURSIVE, which goes once after WITH.
+    private static string SplitRecursive(string? parsedText, out bool isRecursive)
+    {
+        const string Recursive = "RECURSIVE";
+        var text = parsedText?.Trim() ?? string.Empty;
+        isRecursive = text.StartsWith(Recursive, StringComparison.OrdinalIgnoreCase)
+            && text.Length > Recursive.Length
+            && char.IsWhiteSpace(text[Recursive.Length]);
+        return isRecursive ? text[Recursive.Length..].TrimStart() : text;
     }
 
     /// <summary>
