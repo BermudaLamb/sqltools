@@ -78,9 +78,11 @@ public static class QueryBreakdownGenerator
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingGroupByClause, queryBreakdown.GroupByClause?.Clause, "GROUP BY");
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingHavingClause, queryBreakdown.HavingClause?.Clause, "HAVING", decision: true);
 
-        // #87: a LIMIT with no ORDER BY is shown on its own, not as an ordering.
-        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOrderByClause, queryBreakdown.OrderByClause?.Clause,
-            queryBreakdown.IsOrderByOnlyRowLimit ? null : "ORDER BY");
+        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOrderByClause, queryBreakdown.OrderByClause?.Clause, "ORDER BY");
+
+        // #190, #191: paging is its own step after the ordering; FETCH is LIMIT in PostgreSQL and Snowflake.
+        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOffsetClause, queryBreakdown.OffsetClause?.Clause, "OFFSET");
+        AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingFetchClause, queryBreakdown.FetchClause?.Clause, "FETCH");
 
         // End node
         sb.AppendLine($"    Node{nodeId - 1} --> End([Query End])");

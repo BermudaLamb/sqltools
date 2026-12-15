@@ -1,3 +1,5 @@
+using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
+
 namespace SqlTools.Breakdowns.LinqToSql;
 
 /// <summary>How a table joins the ones before it.</summary>
@@ -55,6 +57,21 @@ internal sealed class SqlQueryModel
 
     /// <summary>Aliases of tables that are in the SQL but not in the LINQ, such as a RIGHT JOIN's.</summary>
     public HashSet<string> Missing { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Reads a parsed query; its OFFSET and FETCH clauses (#190, #191) are read as ORDER BY's paging.</summary>
+    public static SqlQueryModel Read(SqlServerQueryBreakdown query) =>
+        Read(query.SelectClause.Clause, query.FromClause.Clause, query.WhereClause.Clause,
+            query.GroupByClause.Clause, query.HavingClause.Clause, OrderByWithPaging(query));
+
+    // ORDER BY's text with OFFSET n ROWS and FETCH NEXT m ROWS ONLY after it, as ReadOrderBy reads them.
+    private static string? OrderByWithPaging(SqlServerQueryBreakdown query)
+    {
+        var parts = new List<string>();
+        if (query.IsUsingOrderByClause) parts.Add(query.OrderByClause.Clause!);
+        if (query.IsUsingOffsetClause) parts.Add($"OFFSET {query.OffsetClause.Clause} ROWS");
+        if (query.IsUsingFetchClause) parts.Add($"FETCH NEXT {query.FetchClause.Clause} ROWS ONLY");
+        return parts.Count == 0 ? null : string.Join(' ', parts);
+    }
 
     public static SqlQueryModel Read(string? select, string? from, string? where, string? groupBy, string? having, string? orderBy)
     {

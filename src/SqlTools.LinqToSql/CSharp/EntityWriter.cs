@@ -116,8 +116,7 @@ internal sealed class EntityWriter
 
     private void Read(SqlServerQueryBreakdown query, HashSet<string> cteNames)
     {
-        var model = SqlQueryModel.Read(query.SelectClause.Clause, query.FromClause.Clause, query.WhereClause.Clause,
-            query.GroupByClause.Clause, query.HavingClause.Clause, query.OrderByClause.Clause);
+        var model = SqlQueryModel.Read(query);
 
         // Each alias to its table's entity; a CTE is a query, not a table, so it has none.
         var scope = new Dictionary<string, Entity?>(StringComparer.OrdinalIgnoreCase);

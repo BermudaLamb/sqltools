@@ -36,6 +36,17 @@ public sealed class SqlClauses
     public ISqlExpressionClause? OrderByClause { get; set; }
 
     /// <summary>
+    /// Gets or sets the OFFSET clause: the number of rows to skip, such as <c>10</c> or <c>@skip</c> (#190).
+    /// </summary>
+    public ISqlClause? OffsetClause { get; set; }
+
+    /// <summary>
+    /// Gets or sets the FETCH clause: the number of rows to return, such as <c>20</c>; LIMIT's in PostgreSQL and
+    /// Snowflake (#191).
+    /// </summary>
+    public ISqlClause? FetchClause { get; set; }
+
+    /// <summary>
     /// Creates a copy of this SqlClauses object.
     /// </summary>
     /// <returns>A new SqlClauses object with the same clause references.</returns>
@@ -48,7 +59,9 @@ public sealed class SqlClauses
             WhereClause = WhereClause,
             GroupByClause = GroupByClause,
             HavingClause = HavingClause,
-            OrderByClause = OrderByClause
+            OrderByClause = OrderByClause,
+            OffsetClause = OffsetClause,
+            FetchClause = FetchClause
         };
     }
 }

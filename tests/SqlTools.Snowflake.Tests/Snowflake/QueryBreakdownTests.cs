@@ -560,7 +560,8 @@ public class QueryBreakdownTests
 
         // Assert
         Assert.That(queryBreakdown.OrderByClause.Clause?.Trim(), Does.Contain("NAME"));
-        Assert.That(queryBreakdown.OrderByClause.Clause?.Trim(), Is.EqualTo("NAME LIMIT 10")); // #74: once, not twice.
+        Assert.That(queryBreakdown.OrderByClause.Clause?.Trim(), Is.EqualTo("NAME")); // #191: LIMIT is the FETCH clause.
+        Assert.That(queryBreakdown.FetchClause.Clause, Is.EqualTo("10"));
     }
 
     [Test]
@@ -575,6 +576,23 @@ public class QueryBreakdownTests
             Assert.That(noOrder.GetSql(), Does.Not.Contain("ORDER BY"));
             Assert.That(noOrder.GetSql(), Does.Contain("\nLIMIT 10"));
             Assert.That(ordered.GetSql(), Does.Contain("ORDER BY"));
+        });
+    }
+
+    [Test]
+    public void GetSql_WritesOffsetAndFetchAsLimitAndOffset()
+    {
+        // #190, #191: LIMIT m OFFSET n; an offset alone is LIMIT NULL OFFSET n.
+        var query = QueryBreakdown.Parse("SELECT NAME FROM CUSTOMERS ORDER BY NAME LIMIT 10 OFFSET 20", false);
+        var offsetOnly = QueryBreakdown.Parse("SELECT NAME FROM CUSTOMERS ORDER BY NAME", false);
+        offsetOnly.OffsetClause.Clause = "5";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.OffsetClause.Clause, Is.EqualTo("20"));
+            Assert.That(query.FetchClause.Clause, Is.EqualTo("10"));
+            Assert.That(query.GetSql(), Does.Contain("LIMIT 10 OFFSET 20"));
+            Assert.That(offsetOnly.GetSql(), Does.Contain("LIMIT NULL OFFSET 5"));
         });
     }
 

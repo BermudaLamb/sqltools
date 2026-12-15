@@ -202,6 +202,10 @@ public class QueryBreakdownRepository : IQueryBreakdownRepository
         entity.HavingClauseComment = updatedEntity.HavingClauseComment;
         entity.OrderByClause = updatedEntity.OrderByClause;
         entity.OrderByClauseComment = updatedEntity.OrderByClauseComment;
+        entity.OffsetClause = updatedEntity.OffsetClause;
+        entity.OffsetClauseComment = updatedEntity.OffsetClauseComment;
+        entity.FetchClause = updatedEntity.FetchClause;
+        entity.FetchClauseComment = updatedEntity.FetchClauseComment;
         entity.WithClause = updatedEntity.WithClause;
         entity.RawSql = updatedEntity.RawSql;
         entity.SetupClausesJson = updatedEntity.SetupClausesJson;

@@ -33,6 +33,10 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
             HavingClauseComment = queryBreakdown.HavingClause?.Comment,
             OrderByClause = queryBreakdown.OrderByClause?.Clause,
             OrderByClauseComment = queryBreakdown.OrderByClause?.Comment,
+            OffsetClause = queryBreakdown.OffsetClause?.Clause,
+            OffsetClauseComment = queryBreakdown.OffsetClause?.Comment,
+            FetchClause = queryBreakdown.FetchClause?.Clause,
+            FetchClauseComment = queryBreakdown.FetchClause?.Comment,
             WithClause = queryBreakdown.GetWithClauseValue(),
             RawSql = queryBreakdown.RawSql,
             SetupClausesJson = SerializeList(queryBreakdown.SetupClauses),
@@ -61,6 +65,8 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
         ApplyClause(queryBreakdown.GroupByClause, entity.GroupByClause, entity.GroupByClauseComment);
         ApplyClause(queryBreakdown.HavingClause, entity.HavingClause, entity.HavingClauseComment);
         ApplyClause(queryBreakdown.OrderByClause, entity.OrderByClause, entity.OrderByClauseComment);
+        ApplyClause(queryBreakdown.OffsetClause, entity.OffsetClause, entity.OffsetClauseComment);
+        ApplyClause(queryBreakdown.FetchClause, entity.FetchClause, entity.FetchClauseComment);
 
         if (!string.IsNullOrEmpty(entity.WithClause))
         {

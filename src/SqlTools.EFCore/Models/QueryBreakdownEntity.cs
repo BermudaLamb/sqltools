@@ -73,6 +73,26 @@ public class QueryBreakdownEntity
     public string? OrderByClauseComment { get; set; }
 
     /// <summary>
+    /// Gets or sets the OFFSET clause of the query: the number of rows to skip (#190).
+    /// </summary>
+    public string? OffsetClause { get; set; }
+
+    /// <summary>
+    /// Gets or sets the comment for the OFFSET clause.
+    /// </summary>
+    public string? OffsetClauseComment { get; set; }
+
+    /// <summary>
+    /// Gets or sets the FETCH clause of the query: the number of rows to return (#191).
+    /// </summary>
+    public string? FetchClause { get; set; }
+
+    /// <summary>
+    /// Gets or sets the comment for the FETCH clause.
+    /// </summary>
+    public string? FetchClauseComment { get; set; }
+
+    /// <summary>
     /// Gets or sets the WITH clause (Common Table Expressions) as a JSON string.
     /// </summary>
     public string? WithClause { get; set; }

@@ -54,7 +54,7 @@ Console.WriteLine($"Limit: {queryBreakdown.LimitClause.Clause}");
 var query = new QueryBreakdown("id, name, email", "users");
 query.WhereClause.Clause = "status = $1 AND created_at > $2";
 query.OrderByClause.Clause = "created_at DESC";
-query.LimitClause.Clause = "50";
+query.FetchClause.Clause = "50";   // written as LIMIT 50
 query.OffsetClause.Clause = "0";
 
 // Add parameters by name (automatically converted to positional $1, $2, etc.)
@@ -139,16 +139,16 @@ var query2 = new QueryBreakdown("\"UserId\", \"UserName\"", "\"UserTable\"");
 
 ## LIMIT and OFFSET
 
-Use LIMIT for row count restrictions and OFFSET for pagination:
+LIMIT and OFFSET are their own clauses, not part of ORDER BY. `FetchClause` holds LIMIT's row count and `OffsetClause` OFFSET's, without the keywords. Parsing reads `LIMIT n`, `OFFSET n` and the standard `OFFSET n ROWS FETCH NEXT m ROWS ONLY`, in either order; `LIMIT ALL` sets no FETCH.
 
 ```csharp
 var query = new QueryBreakdown("id, name", "users");
 query.OrderByClause.Clause = "id ASC";
-query.LimitClause.Clause = "25";
+query.FetchClause.Clause = "25";
 query.OffsetClause.Clause = "100";
 
 var sql = query.GetSql();
-// Results in: SELECT "id", "name" FROM "users" ORDER BY "id" ASC LIMIT 25 OFFSET 100
+// Ends with: LIMIT 25 OFFSET 100
 ```
 
 ## RETURNING Clause

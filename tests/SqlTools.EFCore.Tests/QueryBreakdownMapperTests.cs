@@ -151,4 +151,23 @@ public class QueryBreakdownMapperTests
             Assert.That(withClauses, Is.Empty);
         });
     }
+
+    [Test]
+    public void MapToEntity_AndBack_KeepsOffsetAndFetch()
+    {
+        // #190, #191: OFFSET and FETCH have columns of their own.
+        var queryBreakdown = QueryBreakdown.Parse("SELECT Id FROM Users ORDER BY Id OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY");
+
+        var entity = _mapper.MapToEntity(queryBreakdown);
+        var mapped = _mapper.MapToDomainModel(entity);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entity.OrderByClause, Is.EqualTo("Id"));
+            Assert.That(entity.OffsetClause, Is.EqualTo("20"));
+            Assert.That(entity.FetchClause, Is.EqualTo("10"));
+            Assert.That(mapped.OffsetClause.Clause, Is.EqualTo("20"));
+            Assert.That(mapped.FetchClause.Clause, Is.EqualTo("10"));
+        });
+    }
 }

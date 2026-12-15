@@ -681,8 +681,39 @@ public class StatementParser
 
         // Allow derived classes to post-process clauses for dialect-specific pagination (LIMIT, OFFSET, TOP, etc.)
         PostProcessClauses(clauses, sql, clausePositions);
+        SplitPaging(clauses);
 
         return clauses;
+    }
+
+    /// <summary>
+    /// Moves OFFSET, FETCH and LIMIT from the end of ORDER BY into their own clauses, keeping only their row
+    /// counts (#190, #191). ORDER BY's comment goes with them when there's no ordering left.
+    /// </summary>
+    /// <param name="clauses">The extracted clauses.</param>
+    protected void SplitPaging(SqlClauses clauses)
+    {
+        ArgumentNullException.ThrowIfNull(clauses);
+        var orderBy = clauses.OrderByClause;
+        if (orderBy is null || string.IsNullOrEmpty(orderBy.Clause)
+            || !PagingText.TrySplit(orderBy.Clause, GetKeywordsAppendedToOrderBy().Length > 0, out var order, out var offset, out var fetch))
+        {
+            return;
+        }
+
+        var comment = order.Length == 0 ? orderBy.Comment : null;
+        orderBy.Clause = order;
+        if (comment is not null) orderBy.Comment = null;
+        if (offset is not null)
+        {
+            clauses.OffsetClause = new SqlClause { Clause = offset, Comment = comment };
+            comment = null;
+        }
+
+        if (fetch is not null)
+        {
+            clauses.FetchClause = new SqlClause { Clause = fetch, Comment = comment };
+        }
     }
 
     /// <summary>

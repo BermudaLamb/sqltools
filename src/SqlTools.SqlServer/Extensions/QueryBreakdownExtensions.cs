@@ -234,6 +234,45 @@ public static class QueryBreakdownExtensions
     }
 
     /// <summary>
+    /// Sets the OFFSET clause, the number of rows to skip, and returns the query for method chaining (#190).
+    /// </summary>
+    /// <param name="query">The query to configure.</param>
+    /// <param name="offsetClause">The row count, without OFFSET and ROWS (e.g., "20" or "@skip").</param>
+    /// <returns>The same query object for method chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when query is null.</exception>
+    /// <example>
+    /// <code>
+    /// var query = new QueryBreakdown()
+    ///     .Select("*")
+    ///     .From("employees")
+    ///     .OrderBy("last_name")
+    ///     .Offset("20")
+    ///     .Fetch("10");
+    /// </code>
+    /// </example>
+    public static QueryBreakdown Offset(this QueryBreakdown query, string offsetClause)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.OffsetClause.Clause = offsetClause;
+        return query;
+    }
+
+    /// <summary>
+    /// Sets the FETCH clause, the number of rows to return, and returns the query for method chaining (#191).
+    /// PostgreSQL and Snowflake write it as LIMIT.
+    /// </summary>
+    /// <param name="query">The query to configure.</param>
+    /// <param name="fetchClause">The row count, without FETCH NEXT and ROWS ONLY (e.g., "10" or "@take").</param>
+    /// <returns>The same query object for method chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when query is null.</exception>
+    public static QueryBreakdown Fetch(this QueryBreakdown query, string fetchClause)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.FetchClause.Clause = fetchClause;
+        return query;
+    }
+
+    /// <summary>
     /// Adds a Common Table Expression (CTE) to this query with fluent configuration.
     /// </summary>
     /// <param name="query">The query to add the CTE to.</param>

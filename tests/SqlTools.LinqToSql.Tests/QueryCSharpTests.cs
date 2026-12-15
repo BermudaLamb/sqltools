@@ -415,6 +415,26 @@ public class QueryCSharpTests
     }
 
     [Test]
+    public void Writes_QueryBreakdown_offset_and_fetch_that_read_back()
+    {
+        // #190, #191: OFFSET and FETCH are clauses of their own in the C#, too.
+        var query = Query("SELECT o.OrderId FROM Orders o ORDER BY o.OrderDate DESC OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY");
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("query.OrderByClause.Clause = \"o.OrderDate DESC\";"));
+            Assert.That(code, Does.Contain("query.OffsetClause.Clause = \"20\";"));
+            Assert.That(code, Does.Contain("query.FetchClause.Clause = \"10\";"));
+            Assert.That(read.OrderByClause.Clause, Is.EqualTo("o.OrderDate DESC"));
+            Assert.That(read.OffsetClause.Clause, Is.EqualTo("20"));
+            Assert.That(read.FetchClause.Clause, Is.EqualTo("10"));
+        });
+    }
+
+    [Test]
     public void QueryBreakdown_code_uses_the_dialects_namespace()
     {
         // #75: a PostgreSQL or Snowflake query names its own QueryBreakdown.

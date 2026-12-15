@@ -56,6 +56,8 @@ public partial class LinqQueryBreakdown
         breakdown.GroupByClause.Clause = clauses.GroupBy;
         breakdown.HavingClause.Clause = clauses.Having;
         breakdown.OrderByClause.Clause = clauses.OrderBy;
+        breakdown.OffsetClause.Clause = clauses.Offset;
+        breakdown.FetchClause.Clause = clauses.Fetch;
         foreach (var (name, value) in clauses.Parameters)
         {
             if (value is not null)

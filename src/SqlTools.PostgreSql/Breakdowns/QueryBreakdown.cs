@@ -243,6 +243,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 GroupByClause = clauses?.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
                 HavingClause = clauses?.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
                 OrderByClause = clauses?.OrderByClause ?? new SqlExpressionClause(splitOnComma: true),
+                OffsetClause = clauses?.OffsetClause ?? new SqlClause(),
+                FetchClause = clauses?.FetchClause ?? new SqlClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses,
                 RawSql = sql
@@ -274,6 +276,18 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// Derived classes can override this method to reconstruct LINQ queries from the analyzed components.
     /// </remarks>
     public override IQueryable<T> GetQuery<T>() where T : class => Enumerable.Empty<T>().AsQueryable();
+
+    /// <summary>
+    /// Appends PostgreSQL's paging on one line: <c>LIMIT m OFFSET n</c> (#190, #191). Neither needs ORDER BY.
+    /// </summary>
+    /// <param name="sb">The builder accumulating the SQL.</param>
+    protected override void AppendPaging(System.Text.StringBuilder sb)
+    {
+        var parts = new List<string>();
+        if (IsUsingFetchClause) parts.Add($"LIMIT {FetchClause.Clause}");
+        if (IsUsingOffsetClause) parts.Add($"OFFSET {OffsetClause.Clause}");
+        if (parts.Count > 0) AppendPagingLine(sb, string.Join(' ', parts));
+    }
 }
 
 

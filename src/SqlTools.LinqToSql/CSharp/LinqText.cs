@@ -95,7 +95,14 @@ internal sealed partial class LinqText
         string? Having,
         string? OrderBy,
         IReadOnlyDictionary<string, object?> Parameters,
-        bool QuerySyntax);
+        bool QuerySyntax)
+    {
+        /// <summary>Skip's row count, for OFFSET (#190).</summary>
+        public string? Offset { get; init; }
+
+        /// <summary>Take's row count after Skip, for FETCH (#191). Take on its own is TOP.</summary>
+        public string? Fetch { get; init; }
+    }
 
     /// <summary>Reads <paramref name="csharp"/>, whose last statement is the query.</summary>
     internal static Clauses Read(string csharp) => new LinqText().ReadAll(csharp);
@@ -126,7 +133,11 @@ internal sealed partial class LinqText
             throw Problem(query.Node, "There's no table in the query. Start from one, such as db.Customers.");
         }
 
-        return new Clauses(SelectSql(_select ?? row), FromSql(), And(_where), List(_groupBy), And(_having), OrderBySql(), _parameters, _querySyntax);
+        return new Clauses(SelectSql(_select ?? row), FromSql(), And(_where), List(_groupBy), And(_having), OrderBySql(), _parameters, _querySyntax)
+        {
+            Offset = _skip,
+            Fetch = _skip is null ? null : _take,
+        };
     }
 
     // ---- Query methods: db.Customers.Where(…).Select(…) ----
@@ -887,22 +898,7 @@ internal sealed partial class LinqText
             throw Problem(_skipNode!, "Skip needs an OrderBy before it, so the rows it skips are always the same.");
         }
 
-        if (_orderBy.Count == 0)
-        {
-            return null;
-        }
-
-        var orderBy = string.Join(", ", _orderBy);
-        if (_skip is not null)
-        {
-            orderBy += $" OFFSET {_skip} ROWS";
-            if (_take is not null)
-            {
-                orderBy += $" FETCH NEXT {_take} ROWS ONLY";
-            }
-        }
-
-        return orderBy;
+        return _orderBy.Count == 0 ? null : string.Join(", ", _orderBy);
     }
 
     private static string? And(List<string> conditions) => conditions.Count switch

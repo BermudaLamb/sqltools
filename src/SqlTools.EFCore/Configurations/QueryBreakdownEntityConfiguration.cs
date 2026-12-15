@@ -75,6 +75,23 @@ public class QueryBreakdownEntityConfiguration : IEntityTypeConfiguration<QueryB
             .HasColumnType("nvarchar(max)")
             .IsRequired(false);
 
+        // Configure OFFSET and FETCH clauses (#190, #191)
+        builder.Property(e => e.OffsetClause)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
+
+        builder.Property(e => e.OffsetClauseComment)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
+
+        builder.Property(e => e.FetchClause)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
+
+        builder.Property(e => e.FetchClauseComment)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
+
         // Configure WITH clause (CTEs)
         builder.Property(e => e.WithClause)
             .HasColumnType("nvarchar(max)")

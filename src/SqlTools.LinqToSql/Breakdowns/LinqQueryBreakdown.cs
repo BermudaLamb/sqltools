@@ -431,6 +431,10 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         sqlServerBreakdown.HavingClause.Comment = HavingClause?.Comment;
         sqlServerBreakdown.OrderByClause.Clause = OrderByClause?.Clause;
         sqlServerBreakdown.OrderByClause.Comment = OrderByClause?.Comment;
+        sqlServerBreakdown.OffsetClause.Clause = OffsetClause?.Clause;
+        sqlServerBreakdown.OffsetClause.Comment = OffsetClause?.Comment;
+        sqlServerBreakdown.FetchClause.Clause = FetchClause?.Clause;
+        sqlServerBreakdown.FetchClause.Comment = FetchClause?.Comment;
 
         return sqlServerBreakdown;
     }
@@ -456,6 +460,10 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         postgresBreakdown.HavingClause.Comment = HavingClause?.Comment;
         postgresBreakdown.OrderByClause.Clause = OrderByClause?.Clause;
         postgresBreakdown.OrderByClause.Comment = OrderByClause?.Comment;
+        postgresBreakdown.OffsetClause.Clause = OffsetClause?.Clause;
+        postgresBreakdown.OffsetClause.Comment = OffsetClause?.Comment;
+        postgresBreakdown.FetchClause.Clause = FetchClause?.Clause;
+        postgresBreakdown.FetchClause.Comment = FetchClause?.Comment;
 
         return postgresBreakdown;
     }
@@ -481,6 +489,10 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         snowflakeBreakdown.HavingClause.Comment = HavingClause?.Comment;
         snowflakeBreakdown.OrderByClause.Clause = OrderByClause?.Clause;
         snowflakeBreakdown.OrderByClause.Comment = OrderByClause?.Comment;
+        snowflakeBreakdown.OffsetClause.Clause = OffsetClause?.Clause;
+        snowflakeBreakdown.OffsetClause.Comment = OffsetClause?.Comment;
+        snowflakeBreakdown.FetchClause.Clause = FetchClause?.Clause;
+        snowflakeBreakdown.FetchClause.Comment = FetchClause?.Comment;
 
         return snowflakeBreakdown;
     }

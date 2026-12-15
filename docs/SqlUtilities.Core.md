@@ -700,7 +700,8 @@ string selectOnly = query.GetSql(includeSetupFinish: false);
 ```csharp
 var query = new SnowflakeQueryBreakdown("ID, NAME, EMAIL", "USERS");
 query.WhereClause.Clause = "ACTIVE = 1";
-query.OrderByClause.Clause = "NAME ASC LIMIT 100";
+query.OrderByClause.Clause = "NAME ASC";
+query.FetchClause.Clause = "100"; // LIMIT 100
 
 string sql = query.GetSql();
 // Output uses 4-space Snowflake indentation:
@@ -711,7 +712,8 @@ string sql = query.GetSql();
 // WHERE
 //     ACTIVE = 1
 // ORDER BY
-//     NAME ASC LIMIT 100
+//     NAME ASC
+// LIMIT 100
 ```
 
 ### Snowflake Parameters (Colon Syntax)

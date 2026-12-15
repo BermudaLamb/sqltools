@@ -132,8 +132,12 @@ public class CSharpQueryTests
         Assert.Multiple(() =>
         {
             Assert.That(LinqQueryBreakdown.Parse("db.Orders.Take(5)").SelectClause.Clause, Is.EqualTo("TOP (5) *"));
-            Assert.That(LinqQueryBreakdown.Parse("db.Orders.OrderBy(o => o.OrderDate).Skip(20).Take(10)").OrderByClause.Clause,
-                Is.EqualTo("o.OrderDate OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"));
+            // #190, #191: Skip is OFFSET and Take after it is FETCH, each its own clause.
+            var paged = LinqQueryBreakdown.Parse("db.Orders.OrderBy(o => o.OrderDate).Skip(20).Take(10)");
+            Assert.That(paged.OrderByClause.Clause, Is.EqualTo("o.OrderDate"));
+            Assert.That(paged.OffsetClause.Clause, Is.EqualTo("20"));
+            Assert.That(paged.FetchClause.Clause, Is.EqualTo("10"));
+            Assert.That(paged.GetSql(), Does.Contain("OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"));
 
             var count = LinqQueryBreakdown.Parse("db.Orders.Count(o => o.Total > 100)");
             Assert.That(count.SelectClause.Clause, Is.EqualTo("COUNT(*)"));

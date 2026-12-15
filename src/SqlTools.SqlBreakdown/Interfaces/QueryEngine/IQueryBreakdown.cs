@@ -90,6 +90,27 @@ public interface IQueryBreakdown
     bool IsUsingOrderByClause { get; }
 
     /// <summary>
+    /// Gets or sets the OFFSET clause: the number of rows to skip, without the OFFSET and ROWS keywords (#190).
+    /// </summary>
+    ISqlClause OffsetClause { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the query uses an OFFSET clause.
+    /// </summary>
+    bool IsUsingOffsetClause { get; }
+
+    /// <summary>
+    /// Gets or sets the FETCH clause: the number of rows to return, without the FETCH NEXT … ROWS ONLY (or LIMIT)
+    /// keywords (#191).
+    /// </summary>
+    ISqlClause FetchClause { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the query uses a FETCH clause.
+    /// </summary>
+    bool IsUsingFetchClause { get; }
+
+    /// <summary>
     /// Gets or sets the HAVING clause of the query.
     /// </summary>
     ISqlExpressionClause HavingClause { get; set; }

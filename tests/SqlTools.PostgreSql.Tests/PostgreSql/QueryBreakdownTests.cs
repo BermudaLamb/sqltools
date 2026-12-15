@@ -359,9 +359,13 @@ public class QueryBreakdownTests
         var queryBreakdown = QueryBreakdown.Parse(sql);
 
         // Assert
-        // LIMIT is appended to ORDER BY clause in PostgreSQL parsing
-        // #74: once, not twice.
-        Assert.That(queryBreakdown.OrderByClause.Clause, Is.EqualTo("id LIMIT 10"));
+        // #191: LIMIT is the FETCH clause, not part of ORDER BY.
+        Assert.Multiple(() =>
+        {
+            Assert.That(queryBreakdown.OrderByClause.Clause, Is.EqualTo("id"));
+            Assert.That(queryBreakdown.FetchClause.Clause, Is.EqualTo("10"));
+            Assert.That(queryBreakdown.IsUsingOffsetClause, Is.False);
+        });
     }
 
     [Test]
@@ -374,8 +378,13 @@ public class QueryBreakdownTests
         var queryBreakdown = QueryBreakdown.Parse(sql);
 
         // Assert
-        // Both LIMIT and OFFSET are appended to ORDER BY
-        Assert.That(queryBreakdown.OrderByClause.Clause, Is.EqualTo("id LIMIT 10 OFFSET 5"));
+        // #190, #191: OFFSET and LIMIT are their own clauses.
+        Assert.Multiple(() =>
+        {
+            Assert.That(queryBreakdown.OrderByClause.Clause, Is.EqualTo("id"));
+            Assert.That(queryBreakdown.FetchClause.Clause, Is.EqualTo("10"));
+            Assert.That(queryBreakdown.OffsetClause.Clause, Is.EqualTo("5"));
+        });
     }
 
     [Test]
@@ -392,9 +401,11 @@ public class QueryBreakdownTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(queryBreakdown.OrderByClause.Clause, Is.EqualTo("u.created_at DESC LIMIT 50"));
+            Assert.That(queryBreakdown.OrderByClause.Clause, Is.EqualTo("u.created_at DESC"));
+            Assert.That(queryBreakdown.FetchClause.Clause, Is.EqualTo("50"));
             Assert.That(noOrder.WhereClause.Clause, Is.EqualTo("active"));
-            Assert.That(noOrder.OrderByClause.Clause, Is.EqualTo("LIMIT 5"));
+            Assert.That(noOrder.IsUsingOrderByClause, Is.False);
+            Assert.That(noOrder.FetchClause.Clause, Is.EqualTo("5"));
         });
     }
 
@@ -407,12 +418,10 @@ public class QueryBreakdownTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(noOrder.IsOrderByOnlyRowLimit, Is.True);
             Assert.That(noOrder.GetSql(), Does.Not.Contain("ORDER BY"));
             Assert.That(noOrder.GetSql(), Does.Contain("\nLIMIT 5 OFFSET 10"));
-            Assert.That(ordered.IsOrderByOnlyRowLimit, Is.False);
             Assert.That(ordered.GetSql(), Does.Contain("ORDER BY"));
-            Assert.That(ordered.GetSql(), Does.Contain("id LIMIT 5"));
+            Assert.That(ordered.GetSql().ReplaceLineEndings("\n"), Does.Contain("id\nLIMIT 5"));
         });
     }
 
@@ -435,12 +444,33 @@ public class QueryBreakdownTests
     }
 
     [Test]
-    public void IsOrderByOnlyRowLimit_IsFalseForAColumnNamedLikeTheKeyword()
+    public void Parse_AColumnNamedLikeTheKeyword_StaysInOrderBy()
     {
         // #87: limit_date is a column, not LIMIT.
         var query = QueryBreakdown.Parse("SELECT id FROM plans ORDER BY limit_date LIMIT 5");
 
-        Assert.That(query.IsOrderByOnlyRowLimit, Is.False);
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.OrderByClause.Clause, Is.EqualTo("limit_date"));
+            Assert.That(query.FetchClause.Clause, Is.EqualTo("5"));
+        });
+    }
+
+    [TestCase("SELECT id FROM t ORDER BY id OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY", "20", "10")]
+    [TestCase("SELECT id FROM t ORDER BY id OFFSET 20 LIMIT 10", "20", "10")]
+    [TestCase("SELECT id FROM t ORDER BY id LIMIT ALL OFFSET 20", "20", null)]
+    [TestCase("SELECT id FROM t ORDER BY id OFFSET $1 LIMIT $2", "$1", "$2")]
+    public void Parse_ReadsEachPagingForm(string sql, string? offset, string? fetch)
+    {
+        // #190, #191: the standard form, either order, LIMIT ALL and parameters.
+        var query = QueryBreakdown.Parse(sql);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.OrderByClause.Clause, Is.EqualTo("id"));
+            Assert.That(query.IsUsingOffsetClause ? query.OffsetClause.Clause : null, Is.EqualTo(offset));
+            Assert.That(query.IsUsingFetchClause ? query.FetchClause.Clause : null, Is.EqualTo(fetch));
+        });
     }
 
     #endregion

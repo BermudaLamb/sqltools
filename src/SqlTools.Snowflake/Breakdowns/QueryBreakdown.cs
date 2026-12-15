@@ -452,18 +452,15 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         AppendWithClauseSection(sb, withClauseIndent: "    ", queryBodyIndent: "        ");
 
-        // Snowflake SELECT syntax; a row limit is LIMIT, kept with ORDER BY.
+        // Snowflake SELECT syntax; paging is LIMIT m OFFSET n, after ORDER BY (#190, #191).
         AppendSection(sb, StatementParser.KeywordSelect, SelectClause, "    ");
         if (IsUsingFromClause) AppendSection(sb, StatementParser.KeywordFrom, FromClause, "    ");
         if (IsUsingWhereClause) AppendSection(sb, StatementParser.KeywordWhere, WhereClause, "    ");
         if (IsUsingGroupByClause) AppendSection(sb, StatementParser.KeywordGroupBy, GroupByClause, "    ");
         if (IsUsingHavingClause) AppendSection(sb, StatementParser.KeywordHaving, HavingClause, "    ");
 
-        // #87: LIMIT with no ORDER BY is kept in ORDER BY's text, and written without the keyword.
-        if (IsUsingOrderByClause)
-        {
-            AppendSection(sb, IsOrderByOnlyRowLimit ? null : StatementParser.KeywordOrderBy, OrderByClause, IsOrderByOnlyRowLimit ? "" : "    ");
-        }
+        if (IsUsingOrderByClause) AppendSection(sb, StatementParser.KeywordOrderBy, OrderByClause, "    ");
+        AppendPaging(sb);
 
         if (includeSetupFinish)
         {
@@ -476,13 +473,22 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         return sb.ToString();
     }
 
-    // A clause's keyword line (none when keyword is null), its comment if it has one, then its text.
-    private static void AppendSection(StringBuilder sb, string? keyword, ISqlClause clause, string indent)
+    /// <summary>
+    /// Appends Snowflake's paging on one line: <c>LIMIT m OFFSET n</c>, or <c>LIMIT NULL OFFSET n</c> when there's
+    /// only an offset (#190, #191).
+    /// </summary>
+    /// <param name="sb">The builder accumulating the SQL.</param>
+    protected override void AppendPaging(StringBuilder sb)
     {
-        if (keyword is not null)
-        {
-            sb.AppendLine(keyword);
-        }
+        if (!IsUsingOffsetClause && !IsUsingFetchClause) return;
+        var limit = $"LIMIT {(IsUsingFetchClause ? FetchClause.Clause : "NULL")}";
+        AppendPagingLine(sb, IsUsingOffsetClause ? $"{limit} OFFSET {OffsetClause.Clause}" : limit);
+    }
+
+    // A clause's keyword line, its comment if it has one, then its text.
+    private static void AppendSection(StringBuilder sb, string keyword, ISqlClause clause, string indent)
+    {
+        sb.AppendLine(keyword);
 
         if (!string.IsNullOrEmpty(clause.Comment))
         {
@@ -509,6 +515,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             GroupByClause = baseClone.GroupByClause,
             HavingClause = baseClone.HavingClause,
             OrderByClause = baseClone.OrderByClause,
+            OffsetClause = baseClone.OffsetClause,
+            FetchClause = baseClone.FetchClause,
             SetupClauses = new List<string>(baseClone.SetupClauses),
             FinishClauses = new ArrayList(baseClone.FinishClauses)
         };
@@ -628,6 +636,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                     GroupByClause = baseResult.GroupByClause,
                     HavingClause = baseResult.HavingClause,
                     OrderByClause = baseResult.OrderByClause,
+                    OffsetClause = baseResult.OffsetClause,
+                    FetchClause = baseResult.FetchClause,
                     SetupClauses = baseResult.SetupClauses,
                     FinishClauses = baseResult.FinishClauses
                 };
@@ -681,6 +691,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 GroupByClause = clauses.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
                 HavingClause = clauses.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
                 OrderByClause = clauses.OrderByClause ?? new SqlExpressionClause(splitOnComma: true),
+                OffsetClause = clauses.OffsetClause ?? new SqlClause(),
+                FetchClause = clauses.FetchClause ?? new SqlClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses
             };

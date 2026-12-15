@@ -23,6 +23,8 @@ public static class QueryBreakdownCode
         ["GroupByClause"] = q => q.GroupByClause,
         ["HavingClause"] = q => q.HavingClause,
         ["OrderByClause"] = q => q.OrderByClause,
+        ["OffsetClause"] = q => q.OffsetClause,
+        ["FetchClause"] = q => q.FetchClause,
     };
 
     private const string WhatIsRead =

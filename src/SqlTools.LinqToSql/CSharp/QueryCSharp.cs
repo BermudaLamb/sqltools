@@ -138,6 +138,8 @@ public static class QueryCSharp
         Set("GroupByClause", query.GroupByClause.Clause);
         Set("HavingClause", query.HavingClause.Clause);
         Set("OrderByClause", query.OrderByClause.Clause);
+        Set("OffsetClause", query.OffsetClause.Clause);
+        Set("FetchClause", query.FetchClause.Clause);
 
         // CTEs added in code, or a parsed query's, read from its WITH text.
         foreach (var cte in LinqWriter.Ctes(query))

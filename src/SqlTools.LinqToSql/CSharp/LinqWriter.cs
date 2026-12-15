@@ -159,8 +159,7 @@ internal sealed class LinqWriter
     /// <summary>One query as <c>var name = …;</c>, after its "Not in LINQ" comments.</summary>
     private string Statement(string variable, SqlServerQueryBreakdown query, IReadOnlyList<string>? columns, List<string> notes)
     {
-        var model = SqlQueryModel.Read(query.SelectClause.Clause, query.FromClause.Clause, query.WhereClause.Clause,
-            query.GroupByClause.Clause, query.HavingClause.Clause, query.OrderByClause.Clause);
+        var model = SqlQueryModel.Read(query);
         notes.AddRange(model.Notes);
         _notes.AddRange(model.Notes);
 

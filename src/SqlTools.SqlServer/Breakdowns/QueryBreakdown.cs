@@ -34,6 +34,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     private ISqlExpressionClause _groupByClause = new SqlExpressionClause();
     private ISqlExpressionClause _havingClause = new SqlExpressionClause();
     private ISqlExpressionClause _orderByClause = new SqlExpressionClause();
+    private ISqlClause _offsetClause = new SqlClause();
+    private ISqlClause _fetchClause = new SqlClause();
 #pragma warning restore S3604
 
     /// <summary>
@@ -231,21 +233,42 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     public bool IsUsingOrderByClause => !string.IsNullOrEmpty(OrderByClause.Clause);
 
     /// <summary>
-    /// Gets a value indicating whether ORDER BY's text is only a row limit, such as <c>LIMIT 10</c>, with no ordering.
-    /// PostgreSQL and Snowflake keep LIMIT and OFFSET in ORDER BY's text (#74), so a query with LIMIT and no
-    /// ORDER BY has one; it is written without the ORDER BY keyword (#87).
+    /// Gets or sets the OFFSET clause: the number of rows to skip, such as <c>10</c> or <c>@skip</c>, without the
+    /// OFFSET and ROWS keywords (#190).
     /// </summary>
-    public bool IsOrderByOnlyRowLimit => IsUsingOrderByClause && OrderByClause.Clause is { } clause && StartsWithRowLimit(clause);
-
-    private static bool StartsWithRowLimit(string text)
+    public ISqlClause OffsetClause
     {
-        var trimmed = text.TrimStart();
-        return StartsWithWord(trimmed, "LIMIT") || StartsWithWord(trimmed, "OFFSET");
+        get => _offsetClause;
+        set
+        {
+            _offsetClause = value;
+            InvalidateClausesCache();
+        }
     }
 
-    private static bool StartsWithWord(string text, string word)
-        => text.StartsWith(word, StringComparison.OrdinalIgnoreCase)
-           && (text.Length == word.Length || !char.IsLetterOrDigit(text[word.Length]) && text[word.Length] != '_');
+    /// <summary>
+    /// Gets a value indicating whether an OFFSET clause is being used.
+    /// </summary>
+    public bool IsUsingOffsetClause => !string.IsNullOrEmpty(OffsetClause.Clause);
+
+    /// <summary>
+    /// Gets or sets the FETCH clause: the number of rows to return, such as <c>20</c>, without the
+    /// FETCH NEXT … ROWS ONLY keywords (#191). PostgreSQL and Snowflake write it as LIMIT.
+    /// </summary>
+    public ISqlClause FetchClause
+    {
+        get => _fetchClause;
+        set
+        {
+            _fetchClause = value;
+            InvalidateClausesCache();
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a FETCH clause is being used.
+    /// </summary>
+    public bool IsUsingFetchClause => !string.IsNullOrEmpty(FetchClause.Clause);
 
     /// <summary>
     /// Gets or sets the HAVING clause with optional comment.
@@ -457,7 +480,9 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 WhereClause = WhereClause,
                 GroupByClause = GroupByClause,
                 HavingClause = HavingClause,
-                OrderByClause = OrderByClause
+                OrderByClause = OrderByClause,
+                OffsetClause = OffsetClause,
+                FetchClause = FetchClause
             };
             _clausesCacheDirty = false;
         }
@@ -505,6 +530,16 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         if (clauses.OrderByClause != null)
         {
             OrderByClause = clauses.OrderByClause;
+        }
+
+        if (clauses.OffsetClause != null)
+        {
+            OffsetClause = clauses.OffsetClause;
+        }
+
+        if (clauses.FetchClause != null)
+        {
+            FetchClause = clauses.FetchClause;
         }
     }
 
@@ -667,10 +702,45 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
         if (IsUsingHavingClause) AppendClauseSection(sb, "HAVING", HavingClause);
 
-        if (IsOrderByOnlyRowLimit) AppendClauseBody(sb, OrderByClause, "");
-        else if (IsUsingOrderByClause) AppendClauseSection(sb, "ORDER BY", OrderByClause);
+        if (IsUsingOrderByClause) AppendClauseSection(sb, "ORDER BY", OrderByClause);
+
+        AppendPaging(sb);
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Appends OFFSET and FETCH on one line, after ORDER BY (#190, #191): SQL Server's
+    /// <c>OFFSET n ROWS FETCH NEXT m ROWS ONLY</c>. FETCH needs OFFSET, so <c>OFFSET 0 ROWS</c> is written when
+    /// there's none; both need ORDER BY, so <c>ORDER BY (SELECT NULL)</c> is written when there's none.
+    /// </summary>
+    /// <param name="sb">The builder accumulating the SQL.</param>
+    protected virtual void AppendPaging(StringBuilder sb)
+    {
+        ArgumentNullException.ThrowIfNull(sb);
+        if (!IsUsingOffsetClause && !IsUsingFetchClause) return;
+        if (!IsUsingOrderByClause)
+        {
+            sb.AppendLine("ORDER BY ");
+            sb.AppendLine("     (SELECT NULL)");
+        }
+
+        var offset = $"OFFSET {(IsUsingOffsetClause ? OffsetClause.Clause : "0")} ROWS";
+        AppendPagingLine(sb, IsUsingFetchClause ? $"{offset} FETCH NEXT {FetchClause.Clause} ROWS ONLY" : offset);
+    }
+
+    /// <summary>Appends the OFFSET and FETCH comments, then the paging line.</summary>
+    /// <param name="sb">The builder accumulating the SQL.</param>
+    /// <param name="line">The paging, keywords included.</param>
+    protected void AppendPagingLine(StringBuilder sb, string line)
+    {
+        ArgumentNullException.ThrowIfNull(sb);
+        foreach (var comment in new[] { OffsetClause.Comment, FetchClause.Comment })
+        {
+            if (!string.IsNullOrEmpty(comment)) sb.AppendLine(comment);
+        }
+
+        sb.AppendLine(line);
     }
 
     /// <summary>
@@ -732,6 +802,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         clone.GroupByClause = new SqlExpressionClause(splitOnComma: true) { Clause = GroupByClause.Clause, Comment = GroupByClause.Comment };
         clone.HavingClause = new SqlExpressionClause(splitOnComma: false) { Clause = HavingClause.Clause, Comment = HavingClause.Comment };
         clone.OrderByClause = new SqlExpressionClause(splitOnComma: true) { Clause = OrderByClause.Clause, Comment = OrderByClause.Comment };
+        clone.OffsetClause = new SqlClause { Clause = OffsetClause.Clause, Comment = OffsetClause.Comment };
+        clone.FetchClause = new SqlClause { Clause = FetchClause.Clause, Comment = FetchClause.Comment };
         clone.WithClause = WithClause;
 
         // Deep copy parameter list
@@ -1369,6 +1441,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 GroupByClause = clauses.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
                 HavingClause = clauses.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
                 OrderByClause = clauses.OrderByClause ?? new SqlExpressionClause(splitOnComma: true),
+                OffsetClause = clauses.OffsetClause ?? new SqlClause(),
+                FetchClause = clauses.FetchClause ?? new SqlClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses
             };
