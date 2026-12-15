@@ -1,6 +1,6 @@
 # SqlTools.MySql
 
-The MySQL dialect of the QueryBreakdown SQL parsing and generation framework, for MySQL 8.0 and later. It's built on SqlTools.SqlServer, as the other dialects are. MariaDB's own syntax isn't covered.
+The MySQL dialect of the QueryBreakdown SQL parsing and generation framework, for MySQL 8.0 and later. It's built on SqlTools.SqlServer, as the other dialects are. MariaDB's own syntax is in SqlTools.MariaDb.
 
 ## Features
 

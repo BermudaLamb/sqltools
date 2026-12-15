@@ -50,14 +50,17 @@ internal static class MySqlText
     /// <summary>The first word of <paramref name="sql"/>, upper-cased, or null when it has none.</summary>
     internal static string? FirstWord(string sql) => Tokenize(sql).Find(token => token.Kind == MySqlTokenKind.Word).Text;
 
-    /// <summary>Whether <paramref name="sql"/> has anything but white space and comments. A version comment is code.</summary>
-    internal static bool HasCode(string sql)
+    /// <summary>
+    /// Whether <paramref name="sql"/> has anything but white space and comments. A version comment is code, and so is
+    /// <c>/*M! ... */</c> when <paramref name="mariaDb"/> is true.
+    /// </summary>
+    internal static bool HasCode(string sql, bool mariaDb = false)
     {
         ArgumentNullException.ThrowIfNull(sql);
         var i = 0;
         while (i < sql.Length)
         {
-            var end = CommentEnd(sql, i);
+            var end = CommentEnd(sql, i, mariaDb);
             if (end > i)
             {
                 i = end;
@@ -160,8 +163,9 @@ internal static class MySqlText
     /// When a comment starts at <paramref name="i"/>, the index just after it (before the line break for <c>#</c>
     /// and <c>-- </c>); otherwise <paramref name="i"/>. MySQL wants white space after <c>--</c>, and runs the
     /// text of a <c>/*! ... */</c> version comment, so neither <c>a--1</c> nor a version comment is a comment.
+    /// <c>/*M! ... */</c> is a comment to MySQL, and code when <paramref name="mariaDb"/> is true (#179).
     /// </summary>
-    internal static int CommentEnd(string sql, int i)
+    internal static int CommentEnd(string sql, int i, bool mariaDb = false)
     {
         if (sql[i] == '#' || IsDashComment(sql, i))
         {
@@ -169,7 +173,8 @@ internal static class MySqlText
             return lineBreak < 0 ? sql.Length : lineBreak;
         }
 
-        return At(sql, i, "/*") && !At(sql, i, "/*!") ? BlockCommentEnd(sql, i) : i;
+        var isCode = At(sql, i, "/*!") || (mariaDb && At(sql, i, "/*M!"));
+        return At(sql, i, "/*") && !isCode ? BlockCommentEnd(sql, i) : i;
     }
 
     /// <summary>

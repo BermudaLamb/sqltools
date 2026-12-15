@@ -69,10 +69,14 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, CollectionView
     /// <param name="script">The script.</param>
     public void ParseScript(string script)
     {
-        var statements = ScriptSplitter.Split(script);
+        var statements = ReadScript(script);
         Clear();
-        statements.ForEach(statement => Add(StatementBreakdown.Parse(statement)));
+        AddRange(statements);
     }
+
+    /// <summary>The statements of <paramref name="script"/>, each broken down. MariaDB reads its own (#179).</summary>
+    internal virtual List<ISqlBreakdown> ReadScript(string script)
+        => ScriptSplitter.Split(script).ConvertAll(statement => StatementBreakdown.Parse(statement));
 
     /// <summary>
     /// Gets the collection as a script for the mysql client: each statement ends with <c>;</c>, and one with

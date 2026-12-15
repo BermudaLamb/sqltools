@@ -35,17 +35,25 @@ public class BlockBreakdown : SqlBreakdownBase
     {
         var labelled = !string.IsNullOrWhiteSpace(Label);
         var sb = new StringBuilder();
-        sb.AppendLine(labelled ? $"{Label}: BEGIN" : "BEGIN");
+        sb.AppendLine(labelled ? $"{Label}: {Opening}" : Opening);
         foreach (var statement in Statements)
         {
             var text = statement.GetSql(includeSetupFinish: false).Trim();
-            var ended = !MySqlText.HasCode(text) || text.EndsWith(';') ? text : $"{text};";
+            var ended = !HasCode(text) || text.EndsWith(';') ? text : $"{text};";
             sb.AppendLine(SqlUtils.IndentBlock(ended, Indent));
         }
 
         sb.AppendLine(labelled ? $"END {Label}" : "END");
         return sb.ToString();
     }
+
+    // What another dialect reads or writes differently (#179): the words that open the block, whether text is more
+    // than comments, and the breakdown of one statement of the body.
+    internal virtual string Opening => "BEGIN";
+
+    internal virtual bool HasCode(string text) => MySqlText.HasCode(text);
+
+    internal virtual ISqlBreakdown ParseStatement(string statement) => StatementBreakdown.Parse(statement);
 
     /// <summary>
     /// Creates a deep clone of this block, its statements cloned too.
@@ -88,6 +96,11 @@ public class BlockBreakdown : SqlBreakdownBase
     /// <param name="errorMessage">When this method returns false, contains a message describing why parsing failed.</param>
     /// <returns>true if the SQL was successfully parsed; otherwise, false.</returns>
     public static bool TryParse(string sql, out BlockBreakdown result, out string errorMessage)
+        => TryRead(sql, out result, out errorMessage);
+
+    /// <summary>Reads a block into a new <typeparamref name="T"/>, which breaks down the statements of its body.</summary>
+    internal static bool TryRead<T>(string sql, out T result, out string errorMessage)
+        where T : BlockBreakdown, new()
     {
         result = null!;
         errorMessage = null!;
@@ -112,12 +125,12 @@ public class BlockBreakdown : SqlBreakdownBase
             return false;
         }
 
-        result = new BlockBreakdown
+        result = new T
         {
             Label = begin == 1 ? tokens[0].Text : null,
-            Statements = ReadStatements(sql, tokens[begin].End, tokens[end].Start, statementEnds),
             RawSql = sql.Trim()
         };
+        result.Statements = ReadStatements(result, sql[tokens[begin].End..tokens[end].Start], statementEnds.ConvertAll(at => at - tokens[begin].End));
         return true;
     }
 
@@ -152,16 +165,16 @@ public class BlockBreakdown : SqlBreakdownBase
         return (nesting.Depth == 0 ? lastEnd : -1, statementEnds);
     }
 
-    // The body's statements: the text between one statement's semicolon and the next.
-    private static List<ISqlBreakdown> ReadStatements(string sql, int bodyStart, int bodyEnd, List<int> statementEnds)
+    // The statements of a block's body: the text between one statement's semicolon and the next.
+    private static List<ISqlBreakdown> ReadStatements(BlockBreakdown block, string body, List<int> statementEnds)
     {
         var statements = new List<ISqlBreakdown>();
-        var start = bodyStart;
-        foreach (var end in statementEnds.Append(bodyEnd))
+        var start = 0;
+        foreach (var end in statementEnds.Append(body.Length))
         {
-            if (MySqlText.HasCode(sql[start..end]))
+            if (block.HasCode(body[start..end]))
             {
-                statements.Add(StatementBreakdown.Parse(sql[start..end]));
+                statements.Add(block.ParseStatement(body[start..end]));
             }
 
             start = end + 1;

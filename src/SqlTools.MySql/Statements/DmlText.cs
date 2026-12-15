@@ -26,13 +26,16 @@ internal static class DmlText
     private static readonly HashSet<string> UpdateModifiers = new(StringComparer.Ordinal) { "LOW_PRIORITY", "IGNORE" };
     private static readonly string[] OnDuplicateKeyUpdate = ["ON", "DUPLICATE", "KEY", "UPDATE"];
 
-    /// <summary>Splits <c>INSERT [modifiers] [INTO] table [(columns)] VALUES|VALUE (row)[, (row)] [ON DUPLICATE KEY UPDATE assignments]</c>.</summary>
-    internal static bool TrySplitInsert(string sql, out InsertParts? parts, out string errorMessage)
+    /// <summary>
+    /// Splits <c>INSERT [modifiers] [INTO] table [(columns)] VALUES|VALUE (row)[, (row)] [ON DUPLICATE KEY UPDATE assignments]</c>,
+    /// or the same after another <paramref name="verb"/>, such as REPLACE.
+    /// </summary>
+    internal static bool TrySplitInsert(string sql, out InsertParts? parts, out string errorMessage, string verb = "INSERT")
     {
         parts = null;
         errorMessage = InsertFormat;
         var tokens = MySqlText.Tokenize(sql);
-        var k = MySqlText.IndexOfWord(tokens, "INSERT", 0) + 1;
+        var k = MySqlText.IndexOfWord(tokens, verb, 0) + 1;
         if (k == 0) return false;
 
         var modifiers = ReadModifiers(tokens, ref k, InsertModifiers);

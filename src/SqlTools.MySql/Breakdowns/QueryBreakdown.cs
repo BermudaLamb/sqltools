@@ -146,22 +146,15 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     public static bool TryParse(string sql, out QueryBreakdown result, out string errorMessage)
     {
         result = new QueryBreakdown();
-        errorMessage = "SQL statement cannot be null or empty.";
-        if (string.IsNullOrWhiteSpace(sql))
-        {
-            return false;
-        }
-
-        try
-        {
-            return result.TryRead(sql, out errorMessage);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Unexpected error during parsing: {ex.Message}";
-            return false;
-        }
+        return result.TryReadStatement(sql, out errorMessage);
     }
+
+    /// <summary>
+    /// Gets the SQL laid out one clause per line, by MySQL's rules for comments, strings and operators (#214).
+    /// </summary>
+    /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>
+    /// <returns>The formatted SQL.</returns>
+    public override string GetFormattedSql(bool includeSetupFinish = true) => SqlFormatter.FormatMySql(GetSql(includeSetupFinish));
 
     /// <summary>
     /// Creates the MySQL expression parser, which reads backtick names and MySQL's parameters.
@@ -203,28 +196,53 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         AppendPagingLine(sb, IsUsingOffsetClause ? $"{limit} OFFSET {OffsetClause.Clause}" : limit);
     }
 
-    // Reads the statement into this breakdown.
+    // What MariaDB reads differently (#179): its parser, and the clauses it takes out of the main query, the one after
+    // any WITH, before that is read as MySQL's.
+    internal virtual StatementParser Dialect => MySqlParser;
+
+    internal virtual string TakeOwnClauses(string main) => main;
+
+    /// <summary>Reads the statement into this breakdown. A throw is a failed parse.</summary>
+    internal bool TryReadStatement(string sql, out string errorMessage)
+    {
+        errorMessage = "SQL statement cannot be null or empty.";
+        if (string.IsNullOrWhiteSpace(sql))
+        {
+            return false;
+        }
+
+        try
+        {
+            return TryRead(sql, out errorMessage);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unexpected error during parsing: {ex.Message}";
+            return false;
+        }
+    }
+
     private bool TryRead(string sql, out string errorMessage)
     {
-        var text = TopLevelSql.TrimTrailingSemicolons(MySqlParser.NormalizeSqlPreservingComments(sql));
-        text = MySqlParser.ExtractSetupClauses(text, SetupClauses);
-        text = MySqlParser.ExtractFinishClauses(text, FinishClauses);
+        var text = TopLevelSql.TrimTrailingSemicolons(Dialect.NormalizeSqlPreservingComments(sql));
+        text = Dialect.ExtractSetupClauses(text, SetupClauses);
+        text = Dialect.ExtractFinishClauses(text, FinishClauses);
         RawSql = text;
 
         var main = text;
-        if (MySqlParser.TryParseWithClause(text, out var withText, out var query))
+        if (Dialect.TryParseWithClause(text, out var withText, out var query))
         {
             SetWithClauseValue(withText?.Trim());
             main = query;
         }
 
-        if (!MySqlParser.TryParseSelectStatement(main, out var clauses, out errorMessage))
+        if (!Dialect.TryParseSelectStatement(TakeOwnClauses(main), out var clauses, out errorMessage))
         {
             return false;
         }
 
         ApplyClauses(clauses);
-        ListParameters(StatementParser.FindParameters(MySqlParser.RemoveSqlComments(text)));
+        ListParameters(StatementParser.FindParameters(Dialect.RemoveSqlComments(text)));
         return true;
     }
 

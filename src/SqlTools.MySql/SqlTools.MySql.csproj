@@ -46,6 +46,8 @@
   <ItemGroup>
     <!-- #178: the C# writers and the dialect converter read MySQL's strings and comments with MySqlText. -->
     <InternalsVisibleTo Include="SqlTools.LinqToSql" />
+    <!-- #179: MariaDB's breakdowns derive from MySQL's, and read with the same tokens. -->
+    <InternalsVisibleTo Include="SqlTools.MariaDb" />
   </ItemGroup>
 
 </Project>

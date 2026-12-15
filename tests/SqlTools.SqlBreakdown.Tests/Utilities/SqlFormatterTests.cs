@@ -185,12 +185,37 @@ public class SqlFormatterTests
     }
 
     [Test]
+    public void Lays_out_MySQL_by_its_own_comments_strings_and_operators()
+    {
+        // #214: read as the other dialects', # isn't a comment, so the next item would join it.
+        var sql = "select a--1, b <=> ?, @n:=@n && 1, c << 2, c >> 1, 'it\\'s, (ok)', \"say \\\"hi\\\"\", N'x\\'y' # note, and more\n"
+                  + "from t where a = 1 -- done\n# last";
+
+        Assert.That(SqlFormatter.FormatMySql(sql).ReplaceLineEndings("\n"), Is.EqualTo(Lines(
+            "SELECT",
+            "    a - -1,",
+            "    b <=> ?,",
+            "    @n := @n && 1,",
+            "    c << 2,",
+            "    c >> 1,",
+            "    'it\\'s, (ok)',",
+            "    \"say \\\"hi\\\"\",",
+            "    N'x\\'y' # note, and more",
+            "FROM",
+            "    t",
+            "WHERE",
+            "    a = 1 -- done",
+            "    # last")));
+    }
+
+    [Test]
     public void Blank_SQL_is_empty()
     {
         Assert.Multiple(() =>
         {
             Assert.That(SqlFormatter.Format(null), Is.Empty);
             Assert.That(SqlFormatter.Format("  \n "), Is.Empty);
+            Assert.That(SqlFormatter.FormatMySql(null), Is.Empty);
         });
     }
 }

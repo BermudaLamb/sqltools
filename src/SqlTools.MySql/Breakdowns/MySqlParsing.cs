@@ -38,15 +38,16 @@ internal static class MySqlParsing
 
     /// <summary>
     /// Checks that the statement starts with <paramref name="keyword"/>, takes off its setup and finish clauses and
-    /// closing semicolon, and reads the rest with <paramref name="read"/>. A throw is a failed parse.
+    /// closing semicolon, and reads the rest with <paramref name="read"/>. A throw is a failed parse. The clauses are
+    /// taken off by <paramref name="parser"/>, MySQL's when it's null.
     /// </summary>
-    internal static bool TryParse<T>(string sql, string keyword, Reader<T> read, out T result, out string errorMessage)
+    internal static bool TryParse<T>(string sql, string keyword, Reader<T> read, out T result, out string errorMessage, StatementParser? parser = null)
         where T : SqlBreakdownBase
     {
         result = null!;
         try
         {
-            if (!ParsePreparation.TryRunPrelude(sql, Parser, $@"^\s*{keyword}\b", keyword, out var body, out var setup, out var finish, out errorMessage)
+            if (!ParsePreparation.TryRunPrelude(sql, parser ?? Parser, $@"^\s*{keyword}\b", keyword, out var body, out var setup, out var finish, out errorMessage)
                 || !read(body, out var parsed, out errorMessage)
                 || parsed is null)
             {
@@ -66,14 +67,14 @@ internal static class MySqlParsing
     }
 
     /// <summary>
-    /// Puts <paramref name="text"/> in <paramref name="clause"/>, its comments, by MySQL's rules, in the clause's comment.
-    /// Empty text leaves the clause as it is.
+    /// Puts <paramref name="text"/> in <paramref name="clause"/>, its comments, by the rules of <paramref name="parser"/>
+    /// (MySQL's when it's null), in the clause's comment. Empty text leaves the clause as it is.
     /// </summary>
-    internal static void Fill(ISqlClause clause, string text)
+    internal static void Fill(ISqlClause clause, string text, StatementParser? parser = null)
     {
         if (!string.IsNullOrEmpty(text))
         {
-            Parser.PopulateClauseWithComments(text, clause);
+            (parser ?? Parser).PopulateClauseWithComments(text, clause);
         }
     }
 

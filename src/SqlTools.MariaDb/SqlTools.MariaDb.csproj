@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <!-- NuGet Package Metadata -->
+    <PackageId>SqlTools.MariaDb</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Lambda Associates</Authors>
+    <Company>Lambda Associates</Company>
+    <Product>SQL Utilities - MariaDB</Product>
+    <Description>MariaDB (10.6 and later) specific implementations for SqlTools, built on SqlTools.MySql: breakdowns of SELECT, INSERT, REPLACE, UPDATE, DELETE, compound statements, CALL and SET STATEMENT, with RETURNING, OFFSET ... FETCH paging, LIMIT ROWS EXAMINED, INTERSECT and EXCEPT, FOR PORTION OF and BEGIN NOT ATOMIC, and script splitting.</Description>
+    <PackageTags>mariadb;sql;query-builder;sql-parser;database</PackageTags>
+    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
+    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>Initial release with MariaDB statement and compound statement parsing, generation, and breakdown support.</PackageReleaseNotes>
+    <Copyright>Copyright © Lambda Associates 2024-2026</Copyright>
+
+    <!-- Build Configuration -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>symbols.nupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- Code Analysis -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SqlTools.MySql\SqlTools.MySql.csproj" />
+  </ItemGroup>
+
+</Project>

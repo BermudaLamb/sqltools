@@ -127,6 +127,23 @@ script.ParseScript("SELECT name FROM employees WHERE dept_id = :dept; SELECT SYS
 string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
 ```
 
+### MySql Folder - MySQL Support
+
+`SqlTools.Markdown.MySql` has the same generators for MySQL 8.0 and later: `QueryBreakdownGenerator`, `SqlStatementGenerator` and `QueryBreakdownCollectionGenerator`. Parameters are shown as `@name`, or as `?`, which is one row in a report however often it's used.
+
+**Example Usage:**
+```csharp
+using SqlTools.Breakdowns.MySql;
+using SqlTools.Markdown.MySql;
+
+var query = QueryBreakdown.Parse("SELECT name FROM employees WHERE dept_id = ? LIMIT 10");
+string diagram = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Employees");
+
+var script = new QueryBreakdownCollection();
+script.ParseScript("SELECT name FROM employees WHERE dept_id = @dept; SELECT NOW();");
+string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
+```
+
 ### Expressions Folder - Expression Documentation
 
 #### ExpressionGenerator
@@ -234,6 +251,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools.SqlServer - SQL Server specific implementations
 - SqlTools.Snowflake - Snowflake specific implementations
 - SqlTools.Oracle - Oracle specific implementations
+- SqlTools.MySql - MySQL specific implementations
 - .NET 9.0 or later
 
 ## Use Cases

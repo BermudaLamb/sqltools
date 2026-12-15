@@ -82,6 +82,11 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
         => MySqlParsing.TryParse<ProcedureBreakdown>(sql, "CALL", Read, out result, out errorMessage);
 
     private static bool Read(string sql, out ProcedureBreakdown? result, out string errorMessage)
+        => TryReadCall(sql, new StatementParser(), out result, out errorMessage);
+
+    /// <summary>Reads a CALL into a new <typeparamref name="T"/>, leaving out the comments <paramref name="parser"/> reads as comments.</summary>
+    internal static bool TryReadCall<T>(string sql, StatementParser parser, out T? result, out string errorMessage)
+        where T : ProcedureBreakdown, new()
     {
         result = null;
         var call = Call.Match(sql);
@@ -91,9 +96,10 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
             return false;
         }
 
-        result = new ProcedureBreakdown(call.Groups["name"].Value)
+        result = new T
         {
-            PositionalParameters = MySqlText.SplitAtCommas(MySqlParsing.WithoutComments(call.Groups["arguments"].Value))
+            ProcedureName = new ProcedureBreakdown(call.Groups["name"].Value).ProcedureName,
+            PositionalParameters = MySqlText.SplitAtCommas(parser.RemoveSqlComments(call.Groups["arguments"].Value).Trim())
         };
         errorMessage = string.Empty;
         return true;

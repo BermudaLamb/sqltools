@@ -40,6 +40,19 @@ public static class SqlFormatter
         return new Layout(SqlFormatterTokenizer.Tokenize(sql), indent ?? DefaultIndent).Write();
     }
 
+    /// <summary>
+    /// Lays out MySQL as <see cref="Format"/> does, by its own rules (#214): <c>#</c> starts a comment, a backslash
+    /// escapes in <c>'…'</c> and <c>"…"</c>, and <c>&lt;=&gt;</c>, <c>:=</c>, <c>&amp;&amp;</c>, <c>&lt;&lt;</c> and
+    /// <c>&gt;&gt;</c> are operators.
+    /// </summary>
+    /// <param name="sql">The MySQL: one statement or several.</param>
+    /// <param name="indent">The indent for one level.</param>
+    /// <returns>The formatted SQL, its lines joined with <see cref="Environment.NewLine"/>; empty for blank SQL.</returns>
+    public static string FormatMySql(string? sql, string indent = DefaultIndent)
+        => string.IsNullOrWhiteSpace(sql)
+            ? string.Empty
+            : new Layout(SqlFormatterTokenizer.Tokenize(sql, mySql: true), indent ?? DefaultIndent).Write();
+
     private static readonly HashSet<string> AlwaysKeywords = new(StringComparer.Ordinal)
     {
         "SELECT", "DISTINCT", "TOP", "PERCENT", "FROM", "WHERE", "GROUP", "BY", "HAVING", "ORDER", "ASC", "DESC",
@@ -548,7 +561,10 @@ internal static class SqlFormatterTokenizer
 {
     private static readonly string[] Operators = ["->>", "#>>", "<>", "!=", ">=", "<=", "||", "=>", "->", "#>", "@>", "<@", "!<", "!>"];
 
-    public static List<SqlToken> Tokenize(string sql)
+    // Only with mySql (#214).
+    private static readonly string[] MySqlOperators = ["<=>", ":=", "&&", "<<", ">>"];
+
+    public static List<SqlToken> Tokenize(string sql, bool mySql = false)
     {
         var tokens = new List<SqlToken>();
         var space = false;
@@ -566,7 +582,7 @@ internal static class SqlFormatterTokenizer
             }
 
             var start = i;
-            var kind = Read(sql, ref i, tokens, space);
+            var kind = (mySql ? ReadMySql(sql, ref i) : null) ?? Read(sql, ref i, tokens, space);
             var text = sql[start..i];
             if (kind == SqlTokenKind.LineComment)
             {
@@ -579,6 +595,38 @@ internal static class SqlFormatterTokenizer
         }
 
         return tokens;
+    }
+
+    // What MySQL reads its own way: # comments, strings, a -- that isn't a comment, and its operators; null for the rest.
+    private static SqlTokenKind? ReadMySql(string sql, ref int i)
+    {
+        var c = sql[i];
+        if (c == '#')
+        {
+            var end = sql.IndexOf('\n', i);
+            i = end < 0 ? sql.Length : end;
+            return SqlTokenKind.LineComment;
+        }
+
+        // N'…' and X'…' too: the letter is part of the string.
+        var quote = "NnXxBb".Contains(c) && i + 1 < sql.Length && sql[i + 1] == '\'' ? i + 1 : i;
+        if (sql[quote] is '\'' or '"')
+        {
+            i = Quoted(sql, quote, sql[quote], backslashes: true);
+            return SqlTokenKind.Text;
+        }
+
+        // a--1 takes -1 from a: a comment has white space after its --.
+        if (c == '-' && i + 2 < sql.Length && sql[i + 1] == '-' && !char.IsWhiteSpace(sql[i + 2]))
+        {
+            i++;
+            return SqlTokenKind.Operator;
+        }
+
+        var at = i;
+        var match = Array.Find(MySqlOperators, op => string.CompareOrdinal(sql, at, op, 0, op.Length) == 0);
+        i += match?.Length ?? 0;
+        return match is null ? null : SqlTokenKind.Operator;
     }
 
     private static SqlTokenKind Read(string sql, ref int i, List<SqlToken> tokens, bool space)
@@ -753,12 +801,21 @@ internal static class SqlFormatterTokenizer
         return i;
     }
 
-    /// <summary>The index after a quoted run that starts at <paramref name="i"/>; a doubled closing quote is part of it.</summary>
-    private static int Quoted(string sql, int i, char close)
+    /// <summary>
+    /// The index after a quoted run that starts at <paramref name="i"/>; a doubled closing quote is part of it, and
+    /// with <paramref name="backslashes"/> so is one after a backslash.
+    /// </summary>
+    private static int Quoted(string sql, int i, char close, bool backslashes = false)
     {
         var j = i + 1;
         while (j < sql.Length)
         {
+            if (backslashes && sql[j] == '\\')
+            {
+                j += 2;
+                continue;
+            }
+
             if (sql[j] == close)
             {
                 if (j + 1 < sql.Length && sql[j + 1] == close)

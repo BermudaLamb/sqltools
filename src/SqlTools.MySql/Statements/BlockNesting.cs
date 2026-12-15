@@ -9,6 +9,7 @@ namespace SqlTools.Statements.MySql;
 /// What an END closes is known from the word after it, so it's closed when that is read: <c>END IF</c> closes the
 /// innermost IF, and a plain END the innermost BEGIN or CASE, with anything opened inside it. So an <c>IF(a, b, c)</c>
 /// function taken for an IF statement, as in <c>CASE WHEN x THEN IF(a, b, c) END</c>, is closed with its CASE.
+/// MariaDB's <c>FOR ... DO ... END FOR</c> is one too (#179). MySQL has no FOR loop, so no MySQL statement starts with FOR.
 /// </remarks>
 internal sealed class BlockNesting
 {
@@ -64,7 +65,8 @@ internal sealed class BlockNesting
     // Closes what the END before next closes: up to the word next names, or up to a BEGIN or CASE.
     private void Close(MySqlToken next)
     {
-        var named = IsEndedWord(next);
+        // END FOR closes a FOR loop, but CASE ... END FOR UPDATE closes a CASE.
+        var named = IsEndedWord(next) || (next.Is("FOR") && _open.TryPeek(out var top) && top is "FOR");
         while (_open.TryPop(out var word))
         {
             if (named ? string.Equals(word, next.Text, StringComparison.Ordinal) : word is "BEGIN" or "CASE") return;
@@ -76,7 +78,7 @@ internal sealed class BlockNesting
     private static bool Opens(MySqlToken token, MySqlToken previous) => token.Kind == MySqlTokenKind.Word && token.Text switch
     {
         "BEGIN" or "CASE" or "LOOP" or "WHILE" => true,
-        "IF" or "REPEAT" => StartsStatement(previous),
+        "IF" or "REPEAT" or "FOR" => StartsStatement(previous),
         _ => false,
     };
 

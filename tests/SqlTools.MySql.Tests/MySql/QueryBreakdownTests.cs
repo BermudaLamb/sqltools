@@ -28,6 +28,34 @@ public class QueryBreakdownTests
         });
     }
 
+    [TestCase("CREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND")]
+    [TestCase("create definer = `a`@`b` function f() RETURNS INT RETURN (SELECT 1)")]
+    public void TryParse_AStoredProgram_IsNotItsBodysQuery(string sql)
+    {
+        // #214: the CREATE was taken for setup before the SELECT.
+        var parsed = QueryBreakdown.TryParse(sql, out _, out var error);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(parsed, Is.False);
+            Assert.That(error, Is.EqualTo("SQL statement must start with WITH or SELECT."));
+        });
+    }
+
+    [Test]
+    public void Parse_StillTakesOffSetupStatements() =>
+        Assert.That(QueryBreakdown.Parse("SET @a = 1; SELECT @a").SetupClauses, Is.EqualTo(new[] { "SET @a = 1" }));
+
+    [Test]
+    public void GetFormattedSql_ReadsMySqlsCommentsStringsAndOperators()
+    {
+        // #214: the # comment stays on a line of its own.
+        var query = QueryBreakdown.Parse("SELECT a # note\nFROM t WHERE a <=> ? AND b = 'it\\'s'");
+
+        Assert.That(Lines(query.GetFormattedSql()),
+            Is.EqualTo("SELECT\n    # note\n    a\nFROM\n    t\nWHERE\n    a <=> ?\n    AND b = 'it\\'s'"));
+    }
+
     [Test]
     public void Parse_LeavesOutTheClosingSemicolon() =>
         Assert.That(QueryBreakdown.Parse("SELECT id FROM employees;").FromClause.Clause, Is.EqualTo("employees"));

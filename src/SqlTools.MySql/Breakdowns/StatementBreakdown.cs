@@ -12,7 +12,7 @@ namespace SqlTools.Breakdowns.MySql;
 /// </summary>
 public static class StatementBreakdown
 {
-    private delegate bool Attempt<T>(string sql, out T result);
+    internal delegate bool Attempt<T>(string sql, out T result);
 
     /// <summary>
     /// Breaks down <paramref name="statement"/>. Its <see cref="ISqlBreakdown.RawSql"/> is the statement as given, trimmed.
@@ -20,10 +20,7 @@ public static class StatementBreakdown
     /// <param name="statement">One statement, without the delimiter that ends it in a script.</param>
     /// <returns>The breakdown.</returns>
     public static ISqlBreakdown Parse(string statement)
-    {
-        ArgumentNullException.ThrowIfNull(statement);
-        var text = statement.Trim();
-        var parsed = MySqlText.FirstWord(text) switch
+        => ParseWith(statement, (word, text) => word switch
         {
             "SELECT" or "WITH" => Read<QueryBreakdown>(text, QueryBreakdown.TryParse),
             "INSERT" => Read<InsertBreakdown>(text, InsertBreakdown.TryParse),
@@ -32,14 +29,23 @@ public static class StatementBreakdown
             "BEGIN" => Read<BlockBreakdown>(text, BlockBreakdown.TryParse),
             "CALL" => Read<ProcedureBreakdown>(text, ProcedureBreakdown.TryParse),
             _ => null,
-        };
+        });
 
-        var breakdown = parsed ?? new RawSqlBreakdown();
+    /// <summary>
+    /// Breaks down <paramref name="statement"/> with <paramref name="read"/>, which is given its first word and its text,
+    /// trimmed, and gives null for one to keep as text.
+    /// </summary>
+    internal static ISqlBreakdown ParseWith(string statement, Func<string?, string, ISqlBreakdown?> read)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        var text = statement.Trim();
+        var breakdown = read(MySqlText.FirstWord(text), text) ?? new RawSqlBreakdown();
         breakdown.RawSql = text;
         return breakdown;
     }
 
-    private static ISqlBreakdown? Read<T>(string sql, Attempt<T> tryParse)
+    /// <summary>What <paramref name="tryParse"/> reads, or null when it doesn't parse.</summary>
+    internal static ISqlBreakdown? Read<T>(string sql, Attempt<T> tryParse)
         where T : class, ISqlBreakdown
         => tryParse(sql, out var result) ? result : null;
 }

@@ -34,6 +34,20 @@ public class StatementParser : SqlServerStatementParser
     // LIMIT count [OFFSET offset]
     private static readonly Regex LimitWithOffset = new(@"^LIMIT\s+(?<count>.+?)(?:\s+OFFSET\s+(?<offset>.+?))?\s*$", Options, RegexDefaults.MatchTimeout);
 
+    // CREATE [DEFINER = user] PROCEDURE and the other stored programs.
+    private static readonly Regex StoredProgram = new(
+        @"^\s*CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:AGGREGATE\s+)?(?:PROCEDURE|FUNCTION|TRIGGER|EVENT)\b", Options, RegexDefaults.MatchTimeout);
+
+    /// <summary>
+    /// Takes off the statements before the SELECT, such as SET. A stored program isn't one of them: a SELECT in its
+    /// body isn't the query, so <c>CREATE PROCEDURE p() BEGIN SELECT 1; END</c> is left whole (#214).
+    /// </summary>
+    /// <param name="sql">The SQL.</param>
+    /// <param name="setupClauses">Where the setup statements go.</param>
+    /// <returns>The SQL from its SELECT on.</returns>
+    public override string ExtractSetupClauses(string sql, List<string> setupClauses)
+        => StoredProgram.IsMatch(sql) ? sql : base.ExtractSetupClauses(sql, setupClauses);
+
     /// <summary>
     /// Removes MySQL's comments: <c>#</c>, <c>-- </c> and <c>/* */</c>. A <c>/*! ... */</c> version comment is
     /// code to MySQL, so it stays, as does anything in a string or backtick name.
@@ -185,15 +199,18 @@ public class StatementParser : SqlServerStatementParser
         return end;
     }
 
+    /// <summary>Whether a <c>/*M! ... */</c> comment is code, as it is to MariaDB (#179).</summary>
+    internal virtual bool ReadsMariaDbComments => false;
+
     // The text outside comments, adding each comment to comments when it's given.
-    private static string StripComments(string sql, List<string>? comments)
+    private string StripComments(string sql, List<string>? comments)
     {
         ArgumentNullException.ThrowIfNull(sql);
         var text = new StringBuilder();
         var i = 0;
         while (i < sql.Length)
         {
-            var end = MySqlText.CommentEnd(sql, i);
+            var end = MySqlText.CommentEnd(sql, i, ReadsMariaDbComments);
             if (end > i)
             {
                 comments?.Add(sql[i..end]);

@@ -724,11 +724,22 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
         if (IsUsingHavingClause) AppendClauseSection(sb, "HAVING", HavingClause);
 
+        AppendBeforeOrderBy(sb);
+
         if (IsUsingOrderByClause) AppendClauseSection(sb, "ORDER BY", OrderByClause);
 
         AppendPaging(sb);
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Appends what a dialect keeps between HAVING and ORDER BY, such as the other queries of an INTERSECT (#179).
+    /// </summary>
+    /// <param name="sb">The builder accumulating the SQL.</param>
+    protected virtual void AppendBeforeOrderBy(StringBuilder sb)
+    {
+        // Nothing here by default: the text of a set operation stays in the clauses.
     }
 
     /// <summary>
@@ -806,7 +817,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// </summary>
     /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>
     /// <returns>The formatted SQL.</returns>
-    public string GetFormattedSql(bool includeSetupFinish = true) => SqlFormatter.Format(GetSql(includeSetupFinish));
+    public virtual string GetFormattedSql(bool includeSetupFinish = true) => SqlFormatter.Format(GetSql(includeSetupFinish));
 
     /// <summary>
     /// Creates a deep clone of this query breakdown.

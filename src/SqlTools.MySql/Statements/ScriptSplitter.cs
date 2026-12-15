@@ -19,22 +19,26 @@ internal sealed class ScriptSplitter
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexDefaults.MatchTimeout);
 
     private readonly string _script;
+    private readonly bool _mariaDb;
     private readonly List<string> _statements = [];
     private readonly List<MySqlToken> _read = [];
     private readonly BlockNesting _nesting = new();
     private string _delimiter = DefaultDelimiter;
     private int _start;
 
-    private ScriptSplitter(string script)
+    private ScriptSplitter(string script, bool mariaDb)
     {
         _script = script;
+        _mariaDb = mariaDb;
     }
 
     /// <summary>The statements of <paramref name="script"/>, trimmed, without their delimiters and DELIMITER lines.</summary>
-    internal static List<string> Split(string script)
+    /// <param name="script">The script.</param>
+    /// <param name="mariaDb">Whether a <c>/*M! ... */</c> comment is code, so one on its own is a statement (#179).</param>
+    internal static List<string> Split(string script, bool mariaDb = false)
     {
         ArgumentNullException.ThrowIfNull(script);
-        var splitter = new ScriptSplitter(script);
+        var splitter = new ScriptSplitter(script, mariaDb);
         var i = 0;
         while (i < script.Length)
         {
@@ -97,7 +101,7 @@ internal sealed class ScriptSplitter
     private bool TryChangeDelimiter(int i, out int next)
     {
         next = i;
-        if (_script[i] is not ('D' or 'd') || !IsLineStart(i) || MySqlText.HasCode(_script[_start..i]))
+        if (_script[i] is not ('D' or 'd') || !IsLineStart(i) || MySqlText.HasCode(_script[_start..i], _mariaDb))
         {
             return false;
         }
@@ -125,7 +129,7 @@ internal sealed class ScriptSplitter
     private void Cut(int end, int next)
     {
         var statement = _script[_start..end].Trim();
-        if (MySqlText.HasCode(statement))
+        if (MySqlText.HasCode(statement, _mariaDb))
         {
             _statements.Add(statement);
         }
