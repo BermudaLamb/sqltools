@@ -952,6 +952,49 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToMySqlBreakdown_CopiesAllClausesAndPaging()
+    {
+        // #178: every clause, with its comment.
+        var breakdown = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        breakdown.GroupByClause.Clause = "id";
+        breakdown.HavingClause.Clause = "COUNT(*) > 1";
+        breakdown.OrderByClause.Clause = "id";
+        breakdown.OffsetClause.Clause = "10";
+        breakdown.FetchClause.Clause = "5";
+        breakdown.FetchClause.Comment = "-- a page of five";
+
+        var mySql = breakdown.ConvertToMySqlBreakdown();
+
+        Assert.That(mySql, Is.TypeOf<SqlTools.Breakdowns.MySql.QueryBreakdown>());
+        Assert.That(
+            new[]
+            {
+                mySql.SelectClause.Clause, mySql.FromClause.Clause, mySql.WhereClause.Clause, mySql.GroupByClause.Clause,
+                mySql.HavingClause.Clause, mySql.OrderByClause.Clause, mySql.OffsetClause.Clause, mySql.FetchClause.Clause,
+                mySql.FetchClause.Comment,
+            },
+            Is.EqualTo(new[] { "id", "employees", "dept_id = @dept", "id", "COUNT(*) > 1", "id", "10", "5", "-- a page of five" }));
+    }
+
+    [Test]
+    public void ToMySqlSql_WritesMySqlsPaging()
+    {
+        // #178: LIMIT needs no ORDER BY, and an offset alone gets MySQL's row count for every row.
+        var page = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        page.OffsetClause.Clause = "10";
+        page.FetchClause.Clause = "5";
+        var rest = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        rest.OffsetClause.Clause = "10";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(page.ToMySqlSql(), Does.Contain("LIMIT 5 OFFSET 10"));
+            Assert.That(page.ToMySqlSql(), Does.Not.Contain("ORDER BY"));
+            Assert.That(rest.ToMySqlSql(), Does.Contain("LIMIT 18446744073709551615 OFFSET 10"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqlServerBreakdown_InstancesAreIndependent()
     {
         // Arrange

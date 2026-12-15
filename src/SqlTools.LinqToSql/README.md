@@ -88,20 +88,24 @@ Console.WriteLine(sql);
 
 ### Other Dialects
 
-A breakdown can be written in SQL Server, PostgreSQL, Snowflake or Oracle (#170) SQL, and converted between them:
+A breakdown can be written in SQL Server, PostgreSQL, Snowflake, Oracle (#170) or MySQL (#178) SQL, and converted between them:
 
 ```csharp
 using SqlTools.Converters.LinqToSql;
 
-string oracle = breakdown.ToOracleSql();            // also ToSqlServerSql, ToPostgreSqlSql, ToSnowflakeSql
+string oracle = breakdown.ToOracleSql();            // also ToSqlServerSql, ToPostgreSqlSql, ToSnowflakeSql, ToMySqlSql
 var postgres = breakdown.ConvertToPostgreSqlBreakdown();
 
-// Any dialect's QueryBreakdown to another: "sqlserver", "postgresql", "snowflake", "oracle" or "linq"
+// Any dialect's QueryBreakdown to another: "sqlserver", "postgresql", "snowflake", "oracle", "mysql" or "linq"
 var query = SqlTools.Breakdowns.Oracle.QueryBreakdown.Parse("SELECT id FROM employees WHERE dept_id = :dept FETCH FIRST 5 ROWS ONLY");
 var sqlServer = query.ConvertToDialect("sqlserver");
 ```
 
 `SqlDialectConverter.Convert(sql, SqlDialect.SqlServer, SqlDialect.Oracle)` rewrites SQL text from one dialect to another, keeping comments and layout. For Oracle it writes `:name` parameters, double-quoted names, `NVL`, `SYSDATE` and `SYSTIMESTAMP`, `||`, `FETCH FIRST n ROWS ONLY` and `OFFSET n ROWS` paging, and `FROM DUAL` for a SELECT without FROM; going from Oracle it does the reverse, dropping `FROM DUAL` for SQL Server and PostgreSQL.
+
+For MySQL (8.0, in its default SQL mode) it writes backtick names, `@name` and `?` parameters, `IFNULL`, `NOW()`, `CHAR_LENGTH`, `DATE_ADD`, `CONCAT(a, b)` for text joined with `||` or `+`, and `LIMIT n OFFSET m`, and drops `dbo.` and `public.`. Going from MySQL, `"text"` is a string, `||` means OR, `LIMIT m, n` has its offset first, and each `?` is numbered (`$1`, `:1` or `@p1`) except for Snowflake, which has `?` too. What has no exact form, such as `ISNULL(x)`, `DATE_FORMAT` or an expression in LIMIT, is kept as written and listed in `KeptAsWritten` with why.
+
+The C# writers (`ToLinq`, `ToEntityCode`, `ToQueryBreakdownCode`) take any dialect's query. A MySQL `?` has no name, so LINQ calls them `p1`, `p2` and so on, and `skip` and `take` in LIMIT.
 
 ## Architecture
 
@@ -147,7 +151,7 @@ string mermaidDiagram = generator.GenerateMermaidDiagram(breakdown, "User Query"
 
 - [SqlTools](../SqlTools/README.md) - Core SQL utilities
 - [SqlTools.SqlServer](../SqlTools.SqlServer/README.md) - SQL Server support
-- [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md) and [SqlTools.Oracle](../SqlTools.Oracle/README.md) - PostgreSQL and Oracle support
+- [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md), [SqlTools.Oracle](../SqlTools.Oracle/README.md) and [SqlTools.MySql](../SqlTools.MySql/README.md) - PostgreSQL, Oracle and MySQL support
 - [SqlTools.Markdown](../SqlTools.Markdown/README.md) - Markdown generation
 
 ## License

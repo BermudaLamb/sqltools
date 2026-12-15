@@ -5,6 +5,7 @@ using SqlTools.Converters.LinqToSql;
 using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
+using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
@@ -461,6 +462,74 @@ public class ReverseConverterTests
 #pragma warning disable CS8604 // Possible null reference argument.
         Assert.Throws<ArgumentNullException>(() => oracle.ConvertToDialect("sqlserver"));
 #pragma warning restore CS8604 // Possible null reference argument.
+    }
+
+    #endregion
+
+    #region MySQL Conversion Tests (#178)
+
+    private static MySqlBreakdown MySqlPage() =>
+        MySqlBreakdown.Parse("SELECT id FROM employees WHERE dept_id = @dept ORDER BY name LIMIT 10, 5");
+
+    [Test]
+    public void ToLinqQueryBreakdown_FromMySql_PreservesAllClausesAndPaging()
+    {
+        var linq = MySqlPage().ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.SelectClause.Clause, Is.EqualTo("id"));
+            Assert.That(linq.FromClause.Clause, Is.EqualTo("employees"));
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(linq.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(linq.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+        });
+    }
+
+    [Test]
+    public void ConvertToDialect_FromMySql_ReachesEveryDialect()
+    {
+        var mySql = MySqlPage();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mySql.ConvertToDialect("sqlserver"), Is.TypeOf<QueryBreakdown>());
+            Assert.That(mySql.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(mySql.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(mySql.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(mySql.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(mySql.ConvertToDialect("MySql"), Is.SameAs(mySql));
+        });
+        Assert.Throws<ArgumentException>(() => mySql.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_ToMySql_FromEveryDialect()
+    {
+        var sqlServer = new QueryBreakdown("Id", "Users", "IsActive = 1");
+        sqlServer.OffsetClause.Clause = "20";
+        sqlServer.FetchClause.Clause = "10";
+
+        var fromSqlServer = sqlServer.ConvertToDialect("MYSQL");
+
+        Assert.That(fromSqlServer, Is.TypeOf<MySqlBreakdown>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(((MySqlBreakdown)fromSqlServer).GetSql(), Does.Contain("LIMIT 10 OFFSET 20"));
+            Assert.That(PostgreSqlBreakdown.Parse("SELECT id FROM users").ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(SnowflakeBreakdown.Parse("SELECT ID FROM USERS", false).ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+        });
+    }
+
+    [Test]
+    public void MySqlConversions_WithNull_ThrowArgumentNullException()
+    {
+        MySqlBreakdown mySql = null!;
+
+        Assert.Throws<ArgumentNullException>(() => mySql.ToLinqQueryBreakdown());
+        Assert.Throws<ArgumentNullException>(() => mySql.ConvertToDialect("sqlserver"));
     }
 
     #endregion

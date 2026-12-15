@@ -1,0 +1,521 @@
+using System.Globalization;
+using MySqlStatementParser = SqlTools.Statements.MySql.StatementParser;
+
+namespace SqlTools.Breakdowns.LinqToSql;
+
+// MySQL's rules (#178). They're for 8.0 with its default SQL mode, where "text" is a string and || means OR.
+public static partial class SqlDialectConverter
+{
+    private sealed partial class Run
+    {
+        // The words an expression can follow, so one that starts there can be put in CONCAT(…).
+        private static readonly HashSet<string> Leads = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "SELECT", "DISTINCT", "ALL", "WHERE", "AND", "OR", "NOT", "ON", "HAVING", "BY", "CASE", "WHEN", "THEN", "ELSE",
+            "LIKE", "ILIKE", "BETWEEN", "SET", "RETURNING",
+        };
+
+        // The words that go on with the value before them, so it can't be cut off there.
+        private static readonly HashSet<string> Trails = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "COLLATE", "OVER", "WITHIN", "FILTER", "AT",
+        };
+
+        private static readonly HashSet<string> Comparisons = ["=", "<>", "!=", "<", ">", "<=", ">="];
+
+        // The other dialects' functions that MySQL has by another name, with the same arguments. MySQL's
+        // LENGTH counts bytes, so theirs is CHAR_LENGTH.
+        private static readonly Dictionary<string, string> MySqlNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ISNULL"] = "IFNULL",
+            ["NVL"] = "IFNULL",
+            ["GETDATE"] = "NOW",
+            ["SYSDATETIME"] = "NOW",
+            ["CURRENT_TIMESTAMP"] = "NOW",
+            ["GETUTCDATE"] = "UTC_TIMESTAMP",
+            ["LEN"] = "CHAR_LENGTH",
+            ["LENGTH"] = "CHAR_LENGTH",
+            ["IIF"] = "IF",
+            ["IFF"] = "IF",
+            ["CHARINDEX"] = "LOCATE",
+        };
+
+        // The other dialects' functions that MySQL doesn't have, or has with another meaning.
+        private static readonly HashSet<string> NotInMySql = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "ARRAY_AGG", "CONVERT", "DATEDIFF", "DATENAME", "DATEPART", "DATE_TRUNC", "DECODE", "EOMONTH", "FORMAT", "GENERATE_SERIES",
+            "LISTAGG", "NVL2", "SPLIT_PART", "STRING_AGG", "STRPOS", "TO_CHAR", "TO_DATE", "TO_NUMBER", "TRY_CAST", "TRY_CONVERT",
+        };
+
+        // MySQL's functions that the others don't have, or have with another meaning.
+        private static readonly HashSet<string> OnlyInMySql = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "CONVERT", "CURDATE", "CURTIME", "DATEDIFF", "DATE_ADD", "DATE_FORMAT", "DATE_SUB", "FIND_IN_SET", "FORMAT", "FROM_UNIXTIME",
+            "GROUP_CONCAT", "IF", "LAST_INSERT_ID", "STR_TO_DATE", "SUBSTRING_INDEX", "TIMESTAMPADD", "TIMESTAMPDIFF", "UNIX_TIMESTAMP",
+            "UTC_TIMESTAMP",
+        };
+
+        // ---- Text read before the rest, and written after it ----
+
+        // MySQL's strings, comments, || and ? as the other dialects write them, before the rules that all of them share.
+        private string ReadMySql(string sql)
+        {
+            var count = 0;
+            string Placeholder()
+            {
+                count++;
+                while (ToSqlServer && sql.Contains($"@p{count}", StringComparison.OrdinalIgnoreCase)) count++;
+                var written = to switch
+                {
+                    SqlDialect.SqlServer => $"@p{count}",
+                    SqlDialect.Oracle => $":{count}",
+                    _ => $"${count}",
+                };
+
+                // Snowflake has ? too: Placeholders puts it back.
+                if (to != SqlDialect.Snowflake) Change($"? → {written}");
+                return written;
+            }
+
+            var source = new MySqlSource(Placeholder, Change, escapes: to == SqlDialect.Snowflake);
+            var text = source.Read(sql);
+            if (source.HasVersionComment)
+            {
+                Keep($"MySQL runs what is in /*! … */, but it is only a comment in {Name(to)}. It is kept as written.");
+            }
+
+            return text;
+        }
+
+        // What can't wait for the rules token by token: text joined with || or +, and comments MySQL needs a space in.
+        private string BeforeMySql(string sql)
+        {
+            var comments = new List<int>();
+            var tokens = SqlText.Tokens(sql, comments);
+            var edits = new List<Edit>();
+            foreach (var at in comments.Where(at => sql[at] == '-' && at + 2 < sql.Length && !char.IsWhiteSpace(sql[at + 2])))
+            {
+                edits.Add(new Edit(at + 2, at + 2, " "));
+                Change("--comment → -- comment, as MySQL needs the space");
+            }
+
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                if (tokens[i].IsSymbol("||") || (tokens[i].IsSymbol("+") && from == SqlDialect.SqlServer))
+                {
+                    Concat(sql, tokens, i, edits);
+                }
+            }
+
+            return Apply(sql, edits);
+        }
+
+        // $1, $2 … (or Oracle's :1, :2 …) as ?, which takes its values in order: so only when they come in that
+        // order, once each, in the converted SQL. SQL Server's $1 is money, not a parameter.
+        private string Placeholders(string sql)
+        {
+            var found = SqlText.Tokens(sql).Where(t => t.Kind == SqlTokenKind.Parameter && IsPositional(t.Value)).ToList();
+            if (found.Count == 0 || from == SqlDialect.SqlServer)
+            {
+                return sql;
+            }
+
+            var inOrder = found.Select((t, i) => t.Value[1..] == (i + 1).ToString(CultureInfo.InvariantCulture)).All(same => same);
+            if (!inOrder && ToMySql)
+            {
+                var names = string.Join(", ", found.Select(t => t.Value).Distinct());
+                Keep($"MySQL's ? takes its values in order, once each, and these aren't, so they are kept as written: {names}.");
+                return sql;
+            }
+
+            // Snowflake can also bind by number, as :2.
+            var edits = found.Select(t => new Edit(t.Start, t.End, inOrder ? "?" : $":{t.Value[1..]}")).ToList();
+            foreach (var (token, edit) in found.Zip(edits))
+            {
+                if (ToMySql) Change($"{token.Value} → ?");
+                else if (!inOrder) Change($"? → {edit.Text}");
+            }
+
+            return Apply(sql, edits);
+        }
+
+        private static bool IsPositional(string parameter) =>
+            parameter.Length > 1 && parameter[0] is '$' or ':' && parameter[1..].All(char.IsDigit);
+
+        // :name as MySQL's @name; null for one to leave as it is.
+        private static string? UserVariable(string parameter) =>
+            parameter[0] == ':' && !IsPositional(parameter) ? $"@{parameter[1..]}" : null;
+
+        // ---- Names and text ----
+
+        private void MySqlQuote(SqlToken t, bool bracket, List<Edit> edits)
+        {
+            edits.Add(new Edit(t.Start, t.End, $"`{t.Value.Replace("`", "``", StringComparison.Ordinal)}`"));
+            Change(bracket ? "[names] → `names`" : "\"names\" → `names`");
+        }
+
+        // A \ in a string is itself in standard SQL, and \\ in MySQL. Snowflake's is an escape already, and so is one
+        // in PostgreSQL's E'…'.
+        private void Backslashes(string sql, SqlToken t, SqlToken? previous, List<Edit> edits)
+        {
+            var text = sql[t.Start..t.End];
+            var prefixed = previous is { Kind: SqlTokenKind.Word } word && word.End == t.Start;
+            if (from == SqlDialect.Snowflake || prefixed || !text.Contains('\\', StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            edits.Add(new Edit(t.Start, t.End, text.Replace("\\", "\\\\", StringComparison.Ordinal)));
+            Change("\\ in text → \\\\, as MySQL reads \\ as an escape");
+        }
+
+        // ---- Joined text: a || b, and SQL Server's a + 'b', as CONCAT(a, b) ----
+
+        // Puts the whole chain of values joined at tokens[op] in CONCAT(…), when it's clear where the first starts
+        // and the last ends. Otherwise it does nothing, and KeepJoin says so.
+        private void Concat(string sql, List<SqlToken> tokens, int op, List<Edit> edits)
+        {
+            var symbol = tokens[op].Value;
+            var start = OperandStart(tokens, op - 1);
+            if (start < 0 || !CanStart(tokens, start - 1))
+            {
+                return;
+            }
+
+            var joins = new List<int>();
+            var isText = symbol == "||" || IsText(tokens, start, op - 1);
+            var last = op - 1;
+            while (last + 1 < tokens.Count && tokens[last + 1].IsSymbol(symbol))
+            {
+                joins.Add(last + 1);
+                var first = last + 2;
+                last = OperandEnd(tokens, first);
+                if (last < 0) return;
+                isText |= IsText(tokens, first, last);
+            }
+
+            if (!isText || !CanEnd(tokens, last + 1))
+            {
+                return;
+            }
+
+            edits.Add(new Edit(tokens[start].Start, tokens[start].Start, "CONCAT("));
+            edits.AddRange(joins.Select(join => Comma(sql, tokens, join)));
+            edits.Add(new Edit(tokens[last].End, tokens[last].End, ")"));
+            Change($"{symbol} → CONCAT() to join text");
+        }
+
+        // A comma in place of the || or +, and of the space before it, unless a comment is there.
+        private static Edit Comma(string sql, List<SqlToken> tokens, int join)
+        {
+            var (before, t) = (tokens[join - 1].End, tokens[join]);
+            var start = string.IsNullOrWhiteSpace(sql[before..t.Start]) ? before : t.Start;
+            var spaced = t.End < sql.Length && char.IsWhiteSpace(sql[t.End]);
+            return new Edit(start, t.End, spaced ? "," : ", ");
+        }
+
+        // Where the value that ends at tokens[last] starts: a literal, a parameter, a dotted name, a call or
+        // brackets. -1 for anything else, such as a CASE.
+        private static int OperandStart(List<SqlToken> tokens, int last)
+        {
+            if (last < 0) return -1;
+            if (IsLiteral(tokens[last])) return last;
+
+            var start = last;
+            if (tokens[last].IsSymbol(")"))
+            {
+                start = Open(tokens, last);
+                if (start < 1 || !IsName(tokens[start - 1]) || Leads.Contains(tokens[start - 1].Value)) return start;
+                start--;
+            }
+            else if (!IsName(tokens[last]) || tokens[last].Is("END"))
+            {
+                return -1;
+            }
+
+            while (start >= 2 && tokens[start - 1].IsSymbol(".") && IsName(tokens[start - 2])) start -= 2;
+            return start;
+        }
+
+        // Where the value that starts at tokens[first] ends, as OperandStart reads them; -1 for anything else.
+        private static int OperandEnd(List<SqlToken> tokens, int first)
+        {
+            if (first >= tokens.Count) return -1;
+            if (IsLiteral(tokens[first])) return first;
+            if (tokens[first].IsSymbol("(")) return Closing(tokens, first);
+            if (!IsName(tokens[first]) || tokens[first].Is("CASE")) return -1;
+
+            var end = first;
+            while (end + 2 < tokens.Count && tokens[end + 1].IsSymbol(".") && IsName(tokens[end + 2])) end += 2;
+            return end + 1 < tokens.Count && tokens[end + 1].IsSymbol("(") ? Closing(tokens, end + 1) : end;
+        }
+
+        // Whether a value that starts after tokens[before] is a whole expression, so not b in a * b + 'c'.
+        private static bool CanStart(List<SqlToken> tokens, int before)
+        {
+            if (before < 0) return true;
+
+            var t = tokens[before];
+            return t.Kind switch
+            {
+                SqlTokenKind.Word => Leads.Contains(t.Value),
+                SqlTokenKind.Number => before > 0 && tokens[before - 1].Is("TOP"),
+                SqlTokenKind.Symbol when t.Value == ")" => Open(tokens, before) is > 0 and var open && tokens[open - 1].Is("TOP"),
+                SqlTokenKind.Symbol => t.Value is "(" or "," || Comparisons.Contains(t.Value),
+                _ => false,
+            };
+        }
+
+        // Whether a value that ends before tokens[after] is a whole expression, so not b in 'a' + b * c.
+        private static bool CanEnd(List<SqlToken> tokens, int after)
+        {
+            if (after >= tokens.Count) return true;
+
+            var t = tokens[after];
+            return t.Kind switch
+            {
+                SqlTokenKind.Word => !Trails.Contains(t.Value),
+                SqlTokenKind.QuotedName => t.Start > tokens[after - 1].End, // an alias, not the [1] of an array
+                SqlTokenKind.Symbol => t.Value is ")" or "," or ";" || Comparisons.Contains(t.Value),
+                _ => false,
+            };
+        }
+
+        // A value that makes SQL Server's + join text: a string, or brackets with one joined in them.
+        private bool IsText(List<SqlToken> tokens, int first, int last)
+        {
+            if (first == last) return tokens[first].Kind == SqlTokenKind.String;
+            if (!tokens[first].IsSymbol("(")) return false;
+
+            var depth = 0;
+            for (var i = first; i < last; i++)
+            {
+                depth += Depth(tokens[i]);
+                if (depth == 1 && i > first && IsTextPlus(tokens[i], tokens[i - 1], tokens[i + 1])) return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsLiteral(SqlToken t) => t.Kind is SqlTokenKind.String or SqlTokenKind.Number or SqlTokenKind.Parameter;
+
+        private static bool IsName(SqlToken t) => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName;
+
+        // The bracket that opens the one at tokens[close], or -1.
+        private static int Open(List<SqlToken> tokens, int close)
+        {
+            var depth = 0;
+            for (var i = close; i >= 0; i--)
+            {
+                depth += Depth(tokens[i]);
+                if (depth == 0) return i;
+            }
+
+            return -1;
+        }
+
+        // The bracket that closes the one at tokens[open], or -1.
+        private static int Closing(List<SqlToken> tokens, int open)
+        {
+            var close = SqlQueryModel.Close(tokens, open);
+            return tokens[close].IsSymbol(")") ? close : -1;
+        }
+
+        private static int Depth(SqlToken t)
+        {
+            if (t.IsSymbol("(")) return 1;
+            return t.IsSymbol(")") ? -1 : 0;
+        }
+
+        // A || or + that Concat left, because it isn't clear what it joins.
+        private void KeepJoin(SqlToken t)
+        {
+            var means = t.Value == "+" ? "adds numbers in MySQL" : "means OR in MySQL by default";
+            Keep($"{t.Value} {means}, and it isn't clear here what it joins, so it is kept as written. MySQL would use CONCAT(a, b).");
+        }
+
+        // ---- Words and functions ----
+
+        // A word that MySQL has no form for, or that only MySQL has, kept as written with why. False for any other.
+        private bool KeepMySqlWord(SqlToken t)
+        {
+            if (ToMySql && t.Value[0] == '#')
+            {
+                Keep($"{t.Value} is kept as written, but # starts a comment in MySQL. MySQL would use CREATE TEMPORARY TABLE, with a name without #.");
+                return true;
+            }
+
+            var word = t.Value.ToUpperInvariant();
+            var keeps = word switch
+            {
+                // Oracle's INTERVAL '1' DAY is MySQL's too.
+                "INTERVAL" => from != SqlDialect.Oracle,
+                "ILIKE" or "QUALIFY" => ToMySql,
+                "DIV" or "XOR" or "STRAIGHT_JOIN" => FromMySql,
+                "REGEXP" or "RLIKE" => FromMySql && to != SqlDialect.Snowflake,
+                _ => false,
+            };
+            if (keeps) Keep($"{word} has no direct {Name(to)} form, so it is kept as written.");
+            return keeps;
+        }
+
+        // To MySQL: a function it has by another name, DATEADD, or one it doesn't have. Returns where to go on, or
+        // -1 for a function the others handle.
+        private int ToMySqlFunction(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var name = tokens[i].Value;
+            if (name.Equals("DATEADD", StringComparison.OrdinalIgnoreCase))
+            {
+                var close = SqlQueryModel.Close(tokens, i + 1);
+                return DateAdd(sql, tokens, i, close, SqlText.Between(sql, tokens, i, close), edits);
+            }
+
+            if (MySqlNames.TryGetValue(name, out var mySql))
+            {
+                return RenameCall(tokens, i, mySql, edits);
+            }
+
+            return NotInMySql.Contains(name) ? KeepCall(sql, tokens, i) : -1;
+        }
+
+        // From MySQL: a function the others have by another name, or don't have. Returns where to go on, or -1 for
+        // a function the others handle.
+        private int FromMySqlFunction(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var close = SqlQueryModel.Close(tokens, i + 1);
+            var arguments = close <= i + 2 ? 0 : SqlText.Split(tokens, i + 2, close - 1, t => t.IsSymbol(",")).Count;
+            var name = tokens[i].Value.ToUpperInvariant();
+            switch (name)
+            {
+                case "NOW" or "SYSDATE" or "CURRENT_TIMESTAMP":
+                    return CurrentTime(sql, tokens, i, close, arguments, edits);
+                case "CURDATE" when !ToSqlServer:
+                    return NoBrackets(tokens, i, close, "CURRENT_DATE", edits);
+                case "ISNULL" when arguments == 1:
+                    Keep($"{SqlText.Between(sql, tokens, i, close)} asks whether it IS NULL in MySQL, so it is kept as written. {Name(to)} would use value IS NULL.");
+                    return i + 1;
+                case "IF" when ToSqlServer:
+                    return RenameCall(tokens, i, "IIF", edits);
+                case "IF" when to == SqlDialect.Snowflake:
+                    return RenameCall(tokens, i, "IFF", edits);
+                case "CHAR_LENGTH" or "CHARACTER_LENGTH" when to != SqlDialect.PostgreSql:
+                    return RenameCall(tokens, i, ToSqlServer ? "LEN" : "LENGTH", edits);
+                case "LENGTH":
+                    return ByteLength(tokens, i, edits);
+                case "CONCAT" when ToOracle && arguments > 2:
+                    Keep($"{SqlText.Between(sql, tokens, i, close)} is kept as written, but Oracle's CONCAT takes two arguments. Oracle would use a || b || c.");
+                    return i + 1;
+                default:
+                    return OnlyInMySql.Contains(name) ? KeepCall(sql, tokens, i) : -1;
+            }
+        }
+
+        // MySQL's current time, which can be given how many digits of a second it has: NOW(3).
+        private int CurrentTime(string sql, List<SqlToken> tokens, int i, int close, int arguments, List<Edit> edits)
+        {
+            if (arguments > 0 && ToSqlServer) return KeepCall(sql, tokens, i);
+            if (arguments == 0 && ToOracle) return NoBrackets(tokens, i, close, "SYSTIMESTAMP", edits);
+
+            var now = to switch
+            {
+                SqlDialect.SqlServer => "GETDATE",
+                SqlDialect.PostgreSql when arguments == 0 => "NOW",
+                _ => "CURRENT_TIMESTAMP",
+            };
+            return RenameCall(tokens, i, now, edits);
+        }
+
+        // MySQL's LENGTH counts bytes, where the others' counts characters.
+        private int ByteLength(List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var length = to switch
+            {
+                SqlDialect.SqlServer => "DATALENGTH",
+                SqlDialect.Oracle => "LENGTHB",
+                _ => "OCTET_LENGTH",
+            };
+            return RenameCall(tokens, i, length, edits);
+        }
+
+        // The call at tokens[i] by another name, unless it has it already; goes on with its arguments.
+        private int RenameCall(List<SqlToken> tokens, int i, string name, List<Edit> edits)
+        {
+            var written = tokens[i].Value.ToUpperInvariant();
+            if (written != name)
+            {
+                edits.Add(new Edit(tokens[i].Start, tokens[i].End, name));
+                Change($"{written}() → {name}()");
+            }
+
+            return i + 1;
+        }
+
+        private int KeepCall(string sql, List<SqlToken> tokens, int i)
+        {
+            Keep($"{SqlText.Between(sql, tokens, i, SqlQueryModel.Close(tokens, i + 1))} has no direct {Name(to)} form, so it is kept as written.");
+            return i + 1;
+        }
+
+        // ---- Paging ----
+
+        // To MySQL: LIMIT m OFFSET n. An offset with no limit needs one, so it gets the row count MySQL documents
+        // for that. Returns where to go on.
+        private int PagingToMySql(string sql, List<SqlToken> tokens, int i, PagingTail tail, List<Edit> edits)
+        {
+            if (IsExpression(tokens, tail))
+            {
+                var end = PagingEnd(tokens, i);
+                Keep($"{SqlText.Between(sql, tokens, i, end)} is kept as written: MySQL's LIMIT takes a number or a ?, not an expression.");
+                return end + 1;
+            }
+
+            var offset = Bound(tail.Offset);
+            var limit = Bound(tail.Limit) ?? (offset is null ? null : MySqlStatementParser.AllRows);
+            var original = SqlText.Between(sql, tokens, i, tail.Last);
+            var text = LimitText(limit, offset);
+            if (!text.Equals(original, StringComparison.OrdinalIgnoreCase))
+            {
+                ReplacePaging(tokens, i, tail.Last, original, text, edits);
+            }
+
+            CheckLimit(limit);
+            CheckLimit(offset);
+            return tail.Last + 1;
+        }
+
+        private static string? Bound(string? value) => value is null ? null : UserVariable(value) ?? value;
+
+        // Whether a count or offset is more than the one token ReadPaging reads, as in OFFSET (@page - 1) * 10 ROWS.
+        private static bool IsExpression(List<SqlToken> tokens, PagingTail tail)
+        {
+            var next = tail.Last + 1;
+            return tail.Offset == "(" || tail.Limit == "("
+                || (next < tokens.Count && tokens[next].Kind == SqlTokenKind.Symbol && tokens[next].Value is not (")" or ";"));
+        }
+
+        // The last token of the paging at tokens[i]: before a ; or the bracket that closes its query.
+        private static int PagingEnd(List<SqlToken> tokens, int i)
+        {
+            var depth = 0;
+            var at = i;
+            while (at + 1 < tokens.Count && !(depth == 0 && (tokens[at + 1].IsSymbol(")") || tokens[at + 1].IsSymbol(";"))))
+            {
+                at++;
+                depth += Depth(tokens[at]);
+            }
+
+            return at;
+        }
+
+        // MySQL's LIMIT can't read a user variable: SELECT … LIMIT @take is an error.
+        private void CheckLimit(string? count)
+        {
+            if (count is null || count == "?" || count.All(char.IsDigit) || IsPositional(count))
+            {
+                return;
+            }
+
+            Keep($"LIMIT is given {count}, but MySQL's takes only a number or a ?, so write the number in or bind it.");
+        }
+    }
+}

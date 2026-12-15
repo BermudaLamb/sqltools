@@ -7,12 +7,12 @@ namespace SqlTools.Breakdowns.LinqToSql;
 /// </summary>
 internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, string Body, string? Anchor, string? Recursive)
 {
-    internal static List<CteText> Split(string? text)
+    internal static List<CteText> Split(string? text, bool mySql = false)
     {
         var ctes = new List<CteText>();
         if (string.IsNullOrWhiteSpace(text)) return ctes;
 
-        var tokens = SqlText.Tokens(text);
+        var tokens = Tokens(text, mySql);
         var at = 0;
         if (at < tokens.Count && tokens[at].Is("WITH")) at++;
         if (at < tokens.Count && tokens[at].Is("RECURSIVE")) at++;
@@ -25,7 +25,7 @@ internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, stri
 
             var end = SqlQueryModel.Close(tokens, at);
             var body = text[tokens[at].End..tokens[end].Start].Trim();
-            var (anchor, recursive) = Recursion(name, body);
+            var (anchor, recursive) = Recursion(name, body, mySql);
             ctes.Add(new CteText(name, columns, body, anchor, recursive));
             at = end + 1;
             if (at < tokens.Count && tokens[at].IsSymbol(",")) at++;
@@ -33,6 +33,9 @@ internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, stri
 
         return ctes;
     }
+
+    // #178: MySQL's own strings and comments are blanked first, so a bracket or quote in one counts for nothing.
+    private static List<SqlToken> Tokens(string text, bool mySql) => SqlText.Tokens(mySql ? MySqlSource.Mask(text) : text);
 
     // A CTE's column list, name (a, b), if it has one; at moves past it.
     private static List<string>? ReadColumns(List<SqlToken> tokens, ref int at)
@@ -58,9 +61,9 @@ internal sealed record CteText(string Name, IReadOnlyList<string>? Columns, stri
     }
 
     // A UNION whose later part reads the CTE itself: the anchor before it, the recursive part after.
-    private static (string? Anchor, string? Recursive) Recursion(string name, string body)
+    private static (string? Anchor, string? Recursive) Recursion(string name, string body, bool mySql)
     {
-        var tokens = SqlText.Tokens(body);
+        var tokens = Tokens(body, mySql);
         var depth = 0;
         for (var i = 0; i < tokens.Count; i++)
         {

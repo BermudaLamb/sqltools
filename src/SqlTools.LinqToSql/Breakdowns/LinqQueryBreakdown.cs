@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
+using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -448,6 +449,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         return CopyClausesTo(new OracleBreakdown());
     }
 
+    /// <summary>
+    /// Converts this LINQ breakdown to a MySQL QueryBreakdown (#178).
+    /// </summary>
+    /// <returns>A MySQL QueryBreakdown with the same clauses as this breakdown.</returns>
+    public MySqlBreakdown ConvertToMySqlBreakdown()
+    {
+        return CopyClausesTo(new MySqlBreakdown());
+    }
+
     // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
     private T CopyClausesTo<T>(T target) where T : QueryBreakdown
     {
@@ -504,6 +514,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToOracleSql()
     {
         return ConvertToOracleBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates MySQL SQL from this breakdown (#178).
+    /// </summary>
+    /// <returns>MySQL formatted SQL statement.</returns>
+    public string ToMySqlSql()
+    {
+        return ConvertToMySqlBreakdown().GetSql();
     }
 
     #endregion

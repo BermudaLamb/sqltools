@@ -43,4 +43,9 @@
     <ProjectReference Include="..\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- #178: the C# writers and the dialect converter read MySQL's strings and comments with MySqlText. -->
+    <InternalsVisibleTo Include="SqlTools.LinqToSql" />
+  </ItemGroup>
+
 </Project>

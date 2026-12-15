@@ -75,7 +75,7 @@ public static class QueryCSharp
     public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return LinqWriter.Write(query, syntax, joins);
+        return LinqWriter.Write(MySqlQuery.AsStandard(query), syntax, joins);
     }
 
     /// <summary>
@@ -89,7 +89,7 @@ public static class QueryCSharp
     public static string ToEntityCode(this SqlServerQueryBreakdown query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return EntityWriter.Write(query).Entities;
+        return EntityWriter.Write(MySqlQuery.AsStandard(query)).Entities;
     }
 
     /// <summary>
@@ -103,7 +103,7 @@ public static class QueryCSharp
     public static string ToDbContextCode(this SqlServerQueryBreakdown query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return EntityWriter.Write(query).DbContext;
+        return EntityWriter.Write(MySqlQuery.AsStandard(query)).DbContext;
     }
 
     /// <summary>
@@ -116,7 +116,7 @@ public static class QueryCSharp
     {
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
-        // #75, #170: the dialect's own namespace; PostgreSQL's, Snowflake's and Oracle's QueryBreakdown derive from SQL Server's.
+        // #75, #170, #178: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
         var text = new StringBuilder($"using {query.GetType().Namespace};\n\n// The query as a QueryBreakdown, clause by clause.\n");
         var arguments = new List<string>();
         void Argument(string name, string? clause)
@@ -149,9 +149,7 @@ public static class QueryCSharp
 
         foreach (var (name, value) in query.Parameters)
         {
-            lines.Add(CsText.Value(value) is { } literal
-                ? $"query.AddParameter({CsText.String(name)}, {literal});"
-                : $"// {name} has a value C# can't write here.");
+            lines.Add(ParameterLine(name, value));
         }
 
         if (lines.Count > 0)
@@ -160,6 +158,19 @@ public static class QueryCSharp
         }
 
         return text.ToString().TrimEnd('\n');
+    }
+
+    // A parameter's value, or a comment for one with none. MySQL's ? has no name to give a value to (#178).
+    private static string ParameterLine(string name, object? value)
+    {
+        if (value is null && name.TrimStart('@') == MySqlQuery.Placeholder)
+        {
+            return "// Each ? takes its value, in order, when the SQL runs.";
+        }
+
+        return CsText.Value(value) is { } literal
+            ? $"query.AddParameter({CsText.String(name)}, {literal});"
+            : $"// {name} has a value C# can't write here.";
     }
 
     /// <summary>True when the C# can be read back by <see cref="LinqQueryBreakdown.TryParse(string, out LinqQueryBreakdown?, out string?)"/>.</summary>

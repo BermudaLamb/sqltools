@@ -72,7 +72,6 @@ var script = collection.GetMySqlScript();   // writes the procedure between DELI
 - `FOR UPDATE` and other text after LIMIT stays with the row count or offset.
 - A parsed WITH is kept as text in `GetWithClauseValue()`, starting with `RECURSIVE` when it's there, rather than as separate CTEs.
 - DECLARE, SET, IF, CASE and loops in a block are kept as text.
-- LINQ, C# and dialect conversion aren't available for MySQL yet.
 
 ## Testing
 

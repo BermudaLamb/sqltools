@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using MySqlStatementParser = SqlTools.Statements.MySql.StatementParser;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
@@ -17,6 +18,9 @@ public enum SqlDialect
 
     /// <summary>Oracle (12c and later) (#170).</summary>
     Oracle,
+
+    /// <summary>MySQL (8.0 and later) (#178).</summary>
+    MySql,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -28,11 +32,11 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 /// <summary>
 /// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
 /// OFFSET), quoted names, parameters, the default schema and common functions, with Oracle's DUAL and
-/// SYSDATE (#170). It rewrites only the tokens that differ, so comments and layout are kept. Anything
-/// with no direct form in the target dialect is kept as written and listed in
-/// <see cref="SqlConversion.KeptAsWritten"/>.
+/// SYSDATE (#170) and MySQL's strings, CONCAT and ? (#178). It rewrites only the tokens that differ, so
+/// comments and layout are kept. Anything with no direct form in the target dialect is kept as written
+/// and listed in <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
-public static class SqlDialectConverter
+public static partial class SqlDialectConverter
 {
     /// <summary>Converts <paramref name="sql"/> from one dialect to another.</summary>
     /// <param name="sql">The SQL.</param>
@@ -48,7 +52,7 @@ public static class SqlDialectConverter
         }
 
         var run = new Run(from, to);
-        var text = run.Rewrite(sql);
+        var text = run.Convert(sql);
         return new SqlConversion(text, run.Converted, run.Kept);
     }
 
@@ -57,11 +61,12 @@ public static class SqlDialectConverter
         SqlDialect.SqlServer => "SQL Server",
         SqlDialect.PostgreSql => "PostgreSQL",
         SqlDialect.Oracle => "Oracle",
+        SqlDialect.MySql => "MySQL",
         _ => "Snowflake",
     };
 
     /// <summary>One conversion: its dialects and the notes it gathers, shared by nested rewrites.</summary>
-    private sealed class Run(SqlDialect from, SqlDialect to)
+    private sealed partial class Run(SqlDialect from, SqlDialect to)
     {
         private static readonly HashSet<string> DateParts = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -81,6 +86,10 @@ public static class SqlDialectConverter
         private bool ToSqlServer => to == SqlDialect.SqlServer;
 
         private bool ToOracle => to == SqlDialect.Oracle;
+
+        private bool ToMySql => to == SqlDialect.MySql;
+
+        private bool FromMySql => from == SqlDialect.MySql;
 
         private void Change(string note)
         {
@@ -106,7 +115,15 @@ public static class SqlDialectConverter
 
         private readonly record struct Edit(int Start, int End, string Text);
 
-        public string Rewrite(string sql)
+        /// <summary>The whole conversion: MySQL's own text is read first and written last (#178).</summary>
+        public string Convert(string sql)
+        {
+            var text = FromMySql ? ReadMySql(sql) : sql;
+            text = Rewrite(ToMySql ? BeforeMySql(text) : text);
+            return ToMySql || (FromMySql && to == SqlDialect.Snowflake) ? Placeholders(text) : text;
+        }
+
+        private string Rewrite(string sql)
         {
             var tokens = SqlText.Tokens(sql);
             var edits = new List<Edit>();
@@ -160,6 +177,9 @@ public static class SqlDialectConverter
             {
                 case SqlTokenKind.QuotedName:
                     Quote(sql, t, edits);
+                    break;
+                case SqlTokenKind.String:
+                    if (ToMySql) Backslashes(sql, t, previous, edits);
                     break;
                 case SqlTokenKind.Parameter:
                     // @@ROWCOUNT is a system function, not a parameter.
@@ -292,8 +312,21 @@ public static class SqlDialectConverter
         private void Quote(string sql, SqlToken t, List<Edit> edits)
         {
             var bracket = sql[t.Start] == '[';
-            if (ToSqlServer == bracket) return;
-            if (ToSqlServer)
+            if (ToMySql)
+            {
+                MySqlQuote(t, bracket, edits);
+                return;
+            }
+
+            // #178: MySQL's backticks are no other dialect's.
+            var backtick = FromMySql && sql[t.Start] == '`';
+            if (ToSqlServer == bracket && !backtick) return;
+            if (backtick)
+            {
+                edits.Add(new Edit(t.Start, t.End, ToSqlServer ? $"[{t.Value}]" : $"\"{t.Value}\""));
+                Change(ToSqlServer ? "`names` → [names]" : "`names` → \"names\"");
+            }
+            else if (ToSqlServer)
             {
                 edits.Add(new Edit(t.Start, t.End, $"[{t.Value}]"));
                 Change("\"names\" → [names]");
@@ -310,7 +343,11 @@ public static class SqlDialectConverter
             var sigil = t.Value[0];
             var name = t.Value[1..];
             string? written = null;
-            if (ToSqlServer && sigil != '@')
+            if (ToMySql)
+            {
+                written = UserVariable(t.Value);
+            }
+            else if (ToSqlServer && sigil != '@')
             {
                 written = sigil == '$' ? $"@p{name}" : $"@{name}";
             }
@@ -318,7 +355,7 @@ public static class SqlDialectConverter
             {
                 written = $":{name}";
             }
-            else if (to == SqlDialect.Snowflake && sigil == '$')
+            else if (to == SqlDialect.Snowflake && sigil == '$' && !FromMySql)
             {
                 written = $":p{name}";
             }
@@ -335,22 +372,30 @@ public static class SqlDialectConverter
 
         private void Symbol(SqlToken t, SqlToken? previous, SqlToken? next, List<Edit> edits)
         {
-            if (t.Value == "||" && ToSqlServer)
+            if (ToMySql && (t.Value == "||" || IsTextPlus(t, previous, next)))
+            {
+                KeepJoin(t);
+            }
+            else if (t.Value == "||" && ToSqlServer)
             {
                 edits.Add(new Edit(t.Start, t.End, "+"));
                 Change("|| → + to join text");
             }
-            else if (t.Value == "+" && !ToSqlServer && from == SqlDialect.SqlServer
-                && (previous is { Kind: SqlTokenKind.String } || next is { Kind: SqlTokenKind.String }))
+            else if (!ToSqlServer && IsTextPlus(t, previous, next))
             {
                 edits.Add(new Edit(t.Start, t.End, "||"));
                 Change("+ → || to join text");
             }
-            else if (t.Value == "::" && (ToSqlServer || ToOracle))
+            else if (t.Value == "::" && (ToSqlServer || ToOracle || ToMySql))
             {
                 Keep($"A :: cast has no {Name(to)} form, so it is kept as written. {Name(to)} would use CAST(value AS type).");
             }
         }
+
+        // SQL Server's + beside a string joins text.
+        private bool IsTextPlus(SqlToken t, SqlToken? previous, SqlToken? next) =>
+            t.IsSymbol("+") && from == SqlDialect.SqlServer
+            && (previous is { Kind: SqlTokenKind.String } || next is { Kind: SqlTokenKind.String });
 
         private void Word(List<SqlToken> tokens, int i, List<Edit> edits)
         {
@@ -377,17 +422,20 @@ public static class SqlDialectConverter
             && !(i + 3 < tokens.Count && tokens[i + 3].IsSymbol("."));
 
         // The default schema: dbo for SQL Server, public for the others, and none for Oracle, whose
-        // default is the user's own (#170). True when it was rewritten.
+        // default is the user's own (#170), or MySQL, whose schemas are its databases (#178). True when
+        // it was rewritten.
         private bool Schema(List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var t = tokens[i];
             var dbo = t.Value.Equals("dbo", StringComparison.OrdinalIgnoreCase);
             var isPublic = t.Value.Equals("public", StringComparison.OrdinalIgnoreCase);
             var first = i == 0 || !tokens[i - 1].IsSymbol(".");
-            if (ToOracle && first && (dbo || isPublic))
+            if ((ToOracle || ToMySql) && first && (dbo || isPublic))
             {
                 edits.Add(new Edit(t.Start, tokens[i + 1].End, string.Empty));
-                Change($"{t.Value}. dropped: Oracle's default schema is the user's own");
+                Change(ToMySql
+                    ? $"{t.Value}. dropped: a MySQL table is in the database you're connected to"
+                    : $"{t.Value}. dropped: Oracle's default schema is the user's own");
                 return true;
             }
 
@@ -398,7 +446,7 @@ public static class SqlDialectConverter
                 return true;
             }
 
-            if (!ToSqlServer && !ToOracle && from == SqlDialect.SqlServer && dbo)
+            if (!ToSqlServer && !ToOracle && !ToMySql && from == SqlDialect.SqlServer && dbo)
             {
                 var schema = to == SqlDialect.Snowflake ? "PUBLIC" : "public";
                 edits.Add(new Edit(t.Start, t.End, schema));
@@ -415,7 +463,7 @@ public static class SqlDialectConverter
             var now = to switch
             {
                 SqlDialect.SqlServer => "GETDATE()",
-                SqlDialect.PostgreSql => "NOW()",
+                SqlDialect.PostgreSql or SqlDialect.MySql => "NOW()",
                 _ => "CURRENT_TIMESTAMP()",
             };
             edits.Add(new Edit(t.Start, t.End, now));
@@ -425,6 +473,8 @@ public static class SqlDialectConverter
         // A word with no form in the target dialect, kept as written with why.
         private void KeepWord(SqlToken t)
         {
+            if ((ToMySql || FromMySql) && KeepMySqlWord(t)) return;
+
             if (ToSqlServer && (t.Is("ILIKE") || t.Is("INTERVAL") || t.Is("QUALIFY")))
             {
                 Keep($"{t.Value.ToUpperInvariant()} has no SQL Server form, so it is kept as written.");
@@ -447,8 +497,10 @@ public static class SqlDialectConverter
 
         private int Function(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
         {
-            var oracle = ToOracle ? OracleFunction(sql, tokens, i, edits) : -1;
-            return oracle >= 0 ? oracle : CommonFunction(sql, tokens, i, edits);
+            var done = FromMySql ? FromMySqlFunction(sql, tokens, i, edits) : -1;
+            if (done < 0 && ToOracle) done = OracleFunction(sql, tokens, i, edits);
+            if (done < 0 && ToMySql) done = ToMySqlFunction(sql, tokens, i, edits);
+            return done >= 0 ? done : CommonFunction(sql, tokens, i, edits);
         }
 
         // To Oracle (#170): NVL for ISNULL and IFNULL, SYSDATE and SYSTIMESTAMP for the current time, and what
@@ -508,7 +560,7 @@ public static class SqlDialectConverter
                 case "GETDATE" or "GETUTCDATE" or "SYSDATETIME" when !ToSqlServer:
                     Rename(to == SqlDialect.PostgreSql ? "NOW" : "CURRENT_TIMESTAMP");
                     return i + 1;
-                case "NOW" when to != SqlDialect.PostgreSql:
+                case "NOW" when to is not (SqlDialect.PostgreSql or SqlDialect.MySql):
                     Rename(ToSqlServer ? "GETDATE" : "CURRENT_TIMESTAMP");
                     return i + 1;
                 case "ISNULL" when !ToSqlServer:
@@ -550,7 +602,10 @@ public static class SqlDialectConverter
             return i + 1;
         }
 
-        /// <summary>DATEADD(day, -30, x) → (x + INTERVAL '-30 day') for PostgreSQL, when the amount is a number.</summary>
+        /// <summary>
+        /// DATEADD(day, -30, x) → (x + INTERVAL '-30 day') for PostgreSQL, or DATE_ADD(x, INTERVAL -30 DAY) for
+        /// MySQL (#178), when the amount is a number.
+        /// </summary>
         private int DateAdd(string sql, List<SqlToken> tokens, int i, int close, string call, List<Edit> edits)
         {
             var args = SqlText.Split(tokens, i + 2, close - 1, t => t.IsSymbol(","));
@@ -558,16 +613,17 @@ public static class SqlDialectConverter
             if (args.Count != 3 || args[0].First != args[0].Last || !DateParts.Contains(tokens[args[0].First].Value)
                 || !decimal.TryParse(amount, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
             {
-                Keep($"{call} has no direct PostgreSQL form, so it is kept as written. PostgreSQL would add an INTERVAL.");
+                Keep($"{call} has no direct {Name(to)} form, so it is kept as written. {Name(to)} would add an INTERVAL.");
                 return i + 1;
             }
 
             var part = tokens[args[0].First].Value.ToLowerInvariant();
             var value = sql[tokens[args[2].First].Start..tokens[args[2].Last].End];
             var converted = Rewrite(value);
-            var text = $"({converted} + INTERVAL '{amount} {part}')";
+            var unit = part.ToUpperInvariant();
+            var text = ToMySql ? $"DATE_ADD({converted}, INTERVAL {amount} {unit})" : $"({converted} + INTERVAL '{amount} {part}')";
             edits.Add(new Edit(tokens[i].Start, tokens[close].End, text));
-            Change($"DATEADD({part}, n, x) → x + INTERVAL 'n {part}'");
+            Change($"DATEADD({part}, n, x) → " + (ToMySql ? $"DATE_ADD(x, INTERVAL n {unit})" : $"x + INTERVAL 'n {part}'"));
             return close + 1;
         }
 
@@ -606,6 +662,7 @@ public static class SqlDialectConverter
             // #170: Oracle 12c pages with FETCH FIRST, after ORDER BY as LIMIT is.
             scope.Limit = ToOracle ? $"FETCH FIRST {count} ROWS ONLY" : $"LIMIT {count}";
             Change($"{original} → {scope.Limit}");
+            if (ToMySql) CheckLimit(count);
             return last + 1;
         }
 
@@ -614,6 +671,11 @@ public static class SqlDialectConverter
         {
             var tail = ReadPaging(tokens, i);
             var original = SqlText.Between(sql, tokens, i, tail.Last);
+            if (ToMySql)
+            {
+                return PagingToMySql(sql, tokens, i, tail, edits);
+            }
+
             if (ToSqlServer)
             {
                 PagingToSqlServer(tokens, i, tail, original, scope, edits);
@@ -630,12 +692,16 @@ public static class SqlDialectConverter
             return tail.Last + 1;
         }
 
-        /// <summary>A paging tail: OFFSET n [ROW|ROWS], FETCH FIRST|NEXT m ROW|ROWS ONLY, LIMIT m|ALL.</summary>
+        /// <summary>A paging tail: OFFSET n [ROW|ROWS], FETCH FIRST|NEXT m ROW|ROWS ONLY, LIMIT m|ALL, or MySQL's LIMIT n, m.</summary>
         private sealed class PagingTail
         {
             public string? Offset { get; set; }
             public string? Limit { get; set; }
             public bool LimitAll { get; set; }
+
+            // A LIMIT only MySQL reads: LIMIT n, m, or its row count for no limit (#178).
+            public bool MySqlOnly { get; set; }
+
             public int Last { get; set; }
         }
 
@@ -676,12 +742,27 @@ public static class SqlDialectConverter
 
             if (tokens[at].Is("LIMIT") && at + 1 < tokens.Count)
             {
-                tail.LimitAll = tokens[at + 1].Is("ALL");
-                tail.Limit = tail.LimitAll ? null : tokens[at + 1].Value;
-                return at + 2;
+                return ReadLimit(tokens, at + 1, tail);
             }
 
             return -1;
+        }
+
+        // LIMIT's count at tokens[at], or MySQL's offset, count (#178); returns where the next clause starts.
+        private static int ReadLimit(List<SqlToken> tokens, int at, PagingTail tail)
+        {
+            if (at + 2 < tokens.Count && tokens[at + 1].IsSymbol(","))
+            {
+                tail.Offset = tokens[at].Value;
+                tail.MySqlOnly = true;
+                at += 2;
+            }
+
+            var allRows = tokens[at].Value == MySqlStatementParser.AllRows;
+            tail.MySqlOnly |= allRows;
+            tail.LimitAll = allRows || tokens[at].Is("ALL");
+            tail.Limit = tail.LimitAll ? null : tokens[at].Value;
+            return at + 1;
         }
 
         private static bool IsAny(List<SqlToken> tokens, int at, params string[] words) =>
@@ -691,14 +772,16 @@ public static class SqlDialectConverter
         private void PagingToLimit(List<SqlToken> tokens, int i, PagingTail tail, string original, List<Edit> edits)
         {
             var last = tail.Last;
-            if (tokens[i].Is("LIMIT") && !tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH")))
+            if (tokens[i].Is("LIMIT") && !tail.MySqlOnly && !tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH")))
             {
                 return;
             }
 
-            var text = string.Join(' ', new[] { tail.Limit is null ? null : $"LIMIT {tail.Limit}", tail.Offset is null ? null : $"OFFSET {tail.Offset}" }.OfType<string>());
-            ReplacePaging(tokens, i, last, original, text, edits);
+            ReplacePaging(tokens, i, last, original, LimitText(tail.Limit, tail.Offset), edits);
         }
+
+        private static string LimitText(string? limit, string? offset) =>
+            string.Join(' ', new[] { limit is null ? null : $"LIMIT {limit}", offset is null ? null : $"OFFSET {offset}" }.OfType<string>());
 
         // To Oracle (#170): OFFSET n ROWS FETCH NEXT m ROWS ONLY, or FETCH FIRST m ROWS ONLY alone, as
         // 12c writes them; SQL Server's own OFFSET … FETCH is already one. LIMIT ALL is no limit at all.

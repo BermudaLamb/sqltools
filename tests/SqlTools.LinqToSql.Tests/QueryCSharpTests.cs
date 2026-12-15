@@ -474,6 +474,97 @@ public class QueryCSharpTests
     }
 
     [Test]
+    public void A_MySQL_query_names_its_positional_parameters_in_LINQ()
+    {
+        // #178: a ? has no name, and they share one key in Parameters, so LINQ names each in order.
+        var mySql = SqlTools.Breakdowns.MySql.QueryBreakdown.Parse(
+            "SELECT e.id FROM `employees` e WHERE e.dept_id = ? AND e.name = @name AND e.note = \"it\\'s\" AND e.code <> ? ORDER BY e.name LIMIT ?, ?");
+        mySql.AddParameter("name", "Ann");
+
+        var linq = mySql.ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.Code, Does.Contain("string p1 = default; // @p1: give it its value.\n"));
+            Assert.That(linq.Code, Does.Contain("var name = \"Ann\";\n"));
+            Assert.That(linq.Code, Does.Contain("int skip = default;"));
+            Assert.That(linq.Code, Does.Contain("int take = default;"));
+            Assert.That(linq.Code, Does.Contain("e.dept_id == p1 && e.name == name && e.note == \"it's\" && e.code != p2"));
+            Assert.That(linq.Code, Does.EndWith("\n    .Skip(skip)\n    .Take(take);"), linq.Code);
+            Assert.That(linq.Code, Does.Not.Contain("?"), linq.Code);
+            Assert.That(linq.NotInLinq, Is.Empty, linq.Code);
+        });
+    }
+
+    [Test]
+    public void A_MySQL_query_writes_QueryBreakdown_code_that_reads_back()
+    {
+        var mySql = SqlTools.Breakdowns.MySql.QueryBreakdown.Parse(
+            "SELECT e.id FROM employees e WHERE e.dept_id = ? AND e.name = @name AND e.note = \"it\\'s\" LIMIT ?, ?");
+        mySql.AddParameter("name", "Ann");
+
+        var code = mySql.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.MySql;\n"));
+            Assert.That(code, Does.Contain("query.OffsetClause.Clause = \"?\";"));
+            Assert.That(code, Does.Contain("query.FetchClause.Clause = \"?\";"));
+            Assert.That(code, Does.Contain("query.AddParameter(\"@name\", \"Ann\");"));
+            Assert.That(code, Does.Contain("// Each ? takes its value, in order, when the SQL runs."));
+            Assert.That(code, Does.Not.Contain("AddParameter(\"?\""));
+            Assert.That(read.WhereClause.Clause, Is.EqualTo(mySql.WhereClause.Clause));
+        });
+    }
+
+    [Test]
+    public void A_MySQL_CTE_is_written_with_its_own_strings_and_parameters()
+    {
+        var mySql = SqlTools.Breakdowns.MySql.QueryBreakdown.Parse(
+            "WITH r AS (SELECT id FROM t WHERE x = 'it\\'s' AND y = ?) SELECT r.id FROM r WHERE r.id > ?");
+
+        var linq = mySql.ToLinq(LinqSyntax.Method).Code;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mySql.ToQueryBreakdownCode(), Does.Contain("query.AddWithClause(\"r\", @\"SELECT id FROM t WHERE x = 'it\\'s' AND y = ?\");"));
+            Assert.That(linq, Does.Contain("t.x == \"it's\" && t.y == p1"), linq);
+            Assert.That(linq, Does.Contain("r.id > p2"), linq);
+        });
+    }
+
+    [Test]
+    public void A_CTE_added_to_a_MySQL_query_and_names_already_used_are_left_free()
+    {
+        var mySql = new SqlTools.Breakdowns.MySql.QueryBreakdown("r.id", "r", "r.p1 = ? AND r.skip = 1");
+        mySql.OffsetClause.Clause = "?";
+        mySql.AddWithClause("r", "SELECT id FROM t WHERE y = ?");
+
+        var linq = mySql.ToLinq(LinqSyntax.Method).Code;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq, Does.Contain("t.y == p2"), linq);
+            Assert.That(linq, Does.Contain("r.p1 == p3"), linq);
+            Assert.That(linq, Does.Contain(".Skip(skipValue)"), linq);
+        });
+    }
+
+    [Test]
+    public void A_MySQL_query_writes_its_entities()
+    {
+        var mySql = SqlTools.Breakdowns.MySql.QueryBreakdown.Parse("SELECT e.id FROM `employees` e WHERE e.name = \"Ann\" AND e.boss = ?");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mySql.ToEntityCode(), Does.Contain("public partial class Employee\n"));
+            Assert.That(mySql.ToEntityCode(), Does.Contain("compared to 'Ann'"));
+            Assert.That(mySql.ToDbContextCode(), Does.Contain("employees"));
+        });
+    }
+
+    [Test]
     public void QueryBreakdown_code_adds_a_CTE_that_reads_back()
     {
         var query = Query("""

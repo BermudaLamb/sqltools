@@ -1,4 +1,5 @@
 using System.Text;
+using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -57,7 +58,7 @@ internal sealed class LinqWriter
             return query.WithClauses.Select(FromClause).ToList();
         }
 
-        return CteText.Split(query.GetWithClauseValue()).Select(c => new Cte(
+        return CteText.Split(query.GetWithClauseValue(), query is MySqlBreakdown).Select(c => new Cte(
             c.Name,
             c.Columns,
             SqlServerQueryBreakdown.TryParse(c.Anchor ?? c.Body, out var parsed, out _) ? parsed : null,

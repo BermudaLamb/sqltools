@@ -72,18 +72,23 @@ internal enum SqlTokenKind
 
 internal static class SqlText
 {
-    /// <summary>Splits SQL into tokens. Comments are dropped.</summary>
-    internal static List<SqlToken> Tokens(string sql)
+    /// <summary>Splits SQL into tokens. Comments are dropped, and where each starts goes to <paramref name="comments"/> when it's given.</summary>
+    internal static List<SqlToken> Tokens(string sql, List<int>? comments = null)
     {
         var tokens = new List<SqlToken>();
         var i = 0;
         while (i < sql.Length)
         {
+            var start = i;
             if (char.IsWhiteSpace(sql[i]))
             {
                 i++;
             }
-            else if (!SkipComment(sql, ref i))
+            else if (SkipComment(sql, ref i))
+            {
+                comments?.Add(start);
+            }
+            else
             {
                 tokens.Add(ReadToken(sql, ref i));
             }
