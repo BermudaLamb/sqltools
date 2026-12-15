@@ -2,7 +2,6 @@ using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.MySql;
 using MySqlStatementParser = SqlTools.Statements.MySql.StatementParser;
-using SqlClauses = SqlTools.SqlBreakdown.Classes.SqlClauses;
 
 namespace SqlTools.Statements.MariaDb;
 
@@ -17,11 +16,6 @@ public class StatementParser : MySqlStatementParser
     private static readonly Regex StoredProgram = new(
         @"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:DEFINER\s*=\s*\S+\s+)?(?:AGGREGATE\s+)?(?:PROCEDURE|FUNCTION|TRIGGER|EVENT)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexDefaults.MatchTimeout);
-
-    /// <summary>
-    /// MariaDB strings have backslash escapes, as in <c>'it\'s'</c>.
-    /// </summary>
-    protected override bool HasBackslashEscapes => true;
 
     internal override bool ReadsMariaDbComments => true;
 
@@ -42,26 +36,5 @@ public class StatementParser : MySqlStatementParser
         }
 
         return StoredProgram.IsMatch(sql) ? sql : base.ExtractSetupClauses(sql, setupClauses);
-    }
-
-    /// <summary>
-    /// Reads a SELECT's clauses. A query that starts with a bracket, such as <c>(SELECT ...) UNION SELECT ...</c>,
-    /// isn't read, rather than read without its first part.
-    /// </summary>
-    /// <param name="sql">The SELECT statement, or its main query after WITH.</param>
-    /// <param name="clauses">The clauses, when it's read.</param>
-    /// <param name="errorMessage">Why it isn't read.</param>
-    /// <returns>True when the statement is read.</returns>
-    public override bool TryParseSelectStatement(string sql, out SqlClauses? clauses, out string errorMessage)
-    {
-        var tokens = MySqlText.Tokenize(sql);
-        if (tokens.Count == 0 || tokens[0].Kind != MySqlTokenKind.Open)
-        {
-            return base.TryParseSelectStatement(sql, out clauses, out errorMessage);
-        }
-
-        clauses = null;
-        errorMessage = "A query that starts with a bracket isn't read.";
-        return false;
     }
 }

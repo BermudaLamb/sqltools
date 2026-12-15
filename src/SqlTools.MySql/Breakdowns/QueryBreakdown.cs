@@ -193,8 +193,21 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         if (!IsUsingFetchClause && !IsUsingOffsetClause) return;
 
         var limit = $"LIMIT {(IsUsingFetchClause ? FetchClause.Clause : StatementParser.AllRows)}";
-        AppendPagingLine(sb, IsUsingOffsetClause ? $"{limit} OFFSET {OffsetClause.Clause}" : limit);
+        if (IsUsingOffsetClause)
+        {
+            limit = IsOffsetFirst && IsUsingFetchClause
+                ? $"LIMIT {OffsetClause.Clause}, {FetchClause.Clause}"
+                : $"{limit} OFFSET {OffsetClause.Clause}";
+        }
+
+        AppendPagingLine(sb, limit);
     }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the paging is written as <c>LIMIT offset, count</c>. It's true when it
+    /// was read as <c>LIMIT ?, ?</c>, whose values are given in that order (#220).
+    /// </summary>
+    public bool IsOffsetFirst { get; set; }
 
     // What MariaDB reads differently (#179): its parser, and the clauses it takes out of the main query, the one after
     // any WITH, before that is read as MySQL's.
@@ -242,6 +255,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         }
 
         ApplyClauses(clauses);
+        IsOffsetFirst = Dialect.HasOffsetParameterFirst(main);
         ListParameters(StatementParser.FindParameters(Dialect.RemoveSqlComments(text)));
         return true;
     }

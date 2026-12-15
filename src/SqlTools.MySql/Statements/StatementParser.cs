@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Utilities;
+using SqlClause = SqlTools.SqlBreakdown.Classes.SqlClause;
 using SqlClauses = SqlTools.SqlBreakdown.Classes.SqlClauses;
 using SqlServerStatementParser = SqlTools.Statements.SqlServer.StatementParser;
 using TokenType = SqlTools.SqlBreakdown.Enums.SQL.TokenType;
@@ -29,7 +30,7 @@ public class StatementParser : SqlServerStatementParser
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant;
 
     // LIMIT offset, count: the offset comes first.
-    private static readonly Regex LimitWithComma = new(@"^LIMIT\s+(?<offset>[^,]+?)\s*,\s*(?<count>.+?)\s*$", Options, RegexDefaults.MatchTimeout);
+    private static readonly Regex LimitWithComma = new(@"^LIMIT\s+(?<offset>[^,\s]+)\s*,\s*(?<count>.+?)\s*$", Options, RegexDefaults.MatchTimeout);
 
     // LIMIT count [OFFSET offset]
     private static readonly Regex LimitWithOffset = new(@"^LIMIT\s+(?<count>.+?)(?:\s+OFFSET\s+(?<offset>.+?))?\s*$", Options, RegexDefaults.MatchTimeout);
@@ -47,6 +48,21 @@ public class StatementParser : SqlServerStatementParser
     /// <returns>The SQL from its SELECT on.</returns>
     public override string ExtractSetupClauses(string sql, List<string> setupClauses)
         => StoredProgram.IsMatch(sql) ? sql : base.ExtractSetupClauses(sql, setupClauses);
+
+    /// <summary>
+    /// Removes MySQL's comments and extra white space. Strings and backtick names are left as they are (#220).
+    /// </summary>
+    /// <param name="sql">The SQL statement to normalize.</param>
+    /// <returns>The normalized SQL statement.</returns>
+    public override string NormalizeSql(string sql) => CollapseSpaces(RemoveSqlComments(sql), keepLineBreaks: false);
+
+    /// <summary>
+    /// Removes extra white space, and keeps comments and line breaks, which end a line comment. Strings, with their
+    /// backslash escapes, and backtick names are left as they are (#220).
+    /// </summary>
+    /// <param name="sql">The SQL statement to normalize.</param>
+    /// <returns>The normalized SQL statement with comments preserved.</returns>
+    public override string NormalizeSqlPreservingComments(string sql) => CollapseSpaces(sql, keepLineBreaks: true);
 
     /// <summary>
     /// Removes MySQL's comments: <c>#</c>, <c>-- </c> and <c>/* */</c>. A <c>/*! ... */</c> version comment is
@@ -69,7 +85,9 @@ public class StatementParser : SqlServerStatementParser
     }
 
     /// <summary>
-    /// Reads a SELECT's clauses. The statement may start with comments of any MySQL kind before WITH or SELECT.
+    /// Reads a SELECT's clauses. The statement may start with comments of any MySQL kind before WITH or SELECT. One that
+    /// starts with a bracket, as <c>(SELECT ...) UNION SELECT ...</c> does, isn't read, rather than read without its
+    /// first part (#220).
     /// </summary>
     /// <param name="sql">The SELECT statement, or its main query after WITH.</param>
     /// <param name="clauses">The clauses, when it's read.</param>
@@ -80,6 +98,12 @@ public class StatementParser : SqlServerStatementParser
         ArgumentNullException.ThrowIfNull(sql);
         clauses = null;
         errorMessage = null!;
+        if (MySqlText.Tokenize(sql) is [{ Kind: MySqlTokenKind.Open }, ..])
+        {
+            errorMessage = "A query that starts with a bracket isn't read.";
+            return false;
+        }
+
         if (MySqlText.FirstWord(sql) is not ("SELECT" or "WITH"))
         {
             errorMessage = "SQL statement must start with WITH or SELECT.";
@@ -129,14 +153,18 @@ public class StatementParser : SqlServerStatementParser
 
     /// <summary>
     /// Reads MySQL's tokens for the clause keywords: words outside strings, backtick names and comments, and brackets.
+    /// The ORDER BY or GROUP BY of an index hint, as in <c>USE INDEX FOR ORDER BY (i)</c>, isn't a clause (#220).
     /// </summary>
     /// <param name="sql">The SQL statement to tokenize.</param>
     /// <returns>The words and brackets, with where they start.</returns>
     protected override List<(TokenType type, string value, int position)> TokenizeSql(string sql)
-        => MySqlText.Tokenize(sql)
-            .Where(token => token.Kind is MySqlTokenKind.Word or MySqlTokenKind.Open or MySqlTokenKind.Close)
+    {
+        var tokens = MySqlText.Tokenize(sql);
+        return tokens
+            .Where((token, k) => token.Kind is MySqlTokenKind.Word or MySqlTokenKind.Open or MySqlTokenKind.Close && !MySqlText.IsInIndexHint(tokens, k))
             .Select(token => (type: TypeOf(token.Kind), value: token.Text, position: token.Start))
             .ToList();
+    }
 
     /// <summary>
     /// Finds LIMIT too. It's a reserved word in MySQL, so one outside brackets is always the paging.
@@ -151,34 +179,56 @@ public class StatementParser : SqlServerStatementParser
     protected override string[] GetKeywordsAppendedToOrderBy() => [KeywordLimit];
 
     /// <summary>
-    /// Appends the LIMIT to ORDER BY as <c>LIMIT count OFFSET offset</c>, for
-    /// <see cref="SqlTools.Statements.SqlServer.StatementParser.SplitPaging"/> to split into the FETCH and OFFSET
-    /// clauses. <c>LIMIT offset, count</c> is turned round, and a count of <see cref="AllRows"/> means no limit.
+    /// Reads the LIMIT into the FETCH and OFFSET clauses: <c>LIMIT count</c>, <c>LIMIT count OFFSET offset</c> or
+    /// <c>LIMIT offset, count</c>. A count of <see cref="AllRows"/> means no limit. Text that's none of these is
+    /// appended to ORDER BY as it is.
     /// </summary>
     /// <param name="clauses">The extracted clauses to post-process.</param>
     /// <param name="sql">The original SQL statement.</param>
     /// <param name="clausePositions">Dictionary of keyword positions.</param>
     protected override void PostProcessClauses(SqlClauses clauses, string sql, Dictionary<string, int> clausePositions)
     {
+        ArgumentNullException.ThrowIfNull(clauses);
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(clausePositions);
-        if (clausePositions.TryGetValue(KeywordLimit, out var limit))
+        if (!clausePositions.TryGetValue(KeywordLimit, out var limit)) return;
+
+        var text = ExtractSqlComments(sql[limit..], out var comments).Trim();
+        var paging = LimitWithComma.Match(text);
+        if (!paging.Success) paging = LimitWithOffset.Match(text);
+        if (!paging.Success)
         {
-            AppendToOrderBy(clauses, StandardLimit(sql[limit..]));
+            AppendToOrderBy(clauses, sql[limit..]);
+            return;
+        }
+
+        var comment = comments.Count > 0 ? string.Join(" ", comments) : null;
+        if (paging.Groups["offset"] is { Success: true } offset)
+        {
+            clauses.OffsetClause = new SqlClause { Clause = offset.Value, Comment = comment };
+            comment = null;
+        }
+
+        var count = paging.Groups["count"].Value;
+        if (!string.Equals(count, AllRows, StringComparison.Ordinal))
+        {
+            clauses.FetchClause = new SqlClause { Clause = count, Comment = comment };
         }
     }
 
-    // LIMIT count [OFFSET offset], or the text as it is when it isn't a LIMIT MySQL reads.
-    private static string StandardLimit(string text)
+    /// <summary>
+    /// Whether the query's paging is <c>LIMIT ?, ?</c>. The values of its parameters come offset first, so it has to
+    /// be written in that order too (#220).
+    /// </summary>
+    internal bool HasOffsetParameterFirst(string query)
     {
-        var paging = LimitWithComma.Match(text);
-        if (!paging.Success) paging = LimitWithOffset.Match(text);
-        if (!paging.Success) return text;
+        var tokens = MySqlText.Tokenize(query);
+        var k = MySqlText.IndexOfWord(tokens, KeywordLimit, 0);
+        if (k < 0) return false;
 
-        var count = paging.Groups["count"].Value;
-        var offset = paging.Groups["offset"];
-        var limit = string.Equals(count, AllRows, StringComparison.Ordinal) ? "LIMIT ALL" : $"LIMIT {count}";
-        return offset.Success ? $"{limit} OFFSET {offset.Value}" : limit;
+        var limit = LimitWithComma.Match(RemoveSqlComments(query[tokens[k].Start..]));
+        return string.Equals(limit.Groups["offset"].Value, Placeholder, StringComparison.Ordinal)
+            && limit.Groups["count"].Value.StartsWith(Placeholder, StringComparison.Ordinal);
     }
 
     // A ? or @name at i, added to names; where reading goes on.
@@ -201,6 +251,37 @@ public class StatementParser : SqlServerStatementParser
 
     /// <summary>Whether a <c>/*M! ... */</c> comment is code, as it is to MariaDB (#179).</summary>
     internal virtual bool ReadsMariaDbComments => false;
+
+    // One space, or the line breaks in it, for each run of white space outside strings, names and comments.
+    private static string CollapseSpaces(string sql, bool keepLineBreaks)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        var text = new StringBuilder();
+        var i = 0;
+        while (i < sql.Length)
+        {
+            var end = MySqlText.Skip(sql, i);
+            if (end > i)
+            {
+                text.Append(sql, i, end - i);
+            }
+            else if (char.IsWhiteSpace(sql[i]))
+            {
+                while (end < sql.Length && char.IsWhiteSpace(sql[end])) end++;
+                var lineBreaks = keepLineBreaks ? sql[i..end].Count(c => c is '\r' or '\n') : 0;
+                text.Append(lineBreaks > 0 ? '\n' : ' ', Math.Max(lineBreaks, 1));
+            }
+            else
+            {
+                end = i + 1;
+                text.Append(sql[i]);
+            }
+
+            i = end;
+        }
+
+        return text.ToString().Trim();
+    }
 
     // The text outside comments, adding each comment to comments when it's given.
     private string StripComments(string sql, List<string>? comments)

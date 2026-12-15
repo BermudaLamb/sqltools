@@ -149,7 +149,8 @@ internal static class MariaDbText
     private static bool IsSetOperator(List<MySqlToken> tokens, int k)
         => IsAt(tokens, k, "UNION") || IsAt(tokens, k, "INTERSECT") || IsAt(tokens, k, "EXCEPT");
 
-    private static bool IsOrderBy(List<MySqlToken> tokens, int k) => IsAt(tokens, k, "ORDER") && IsAt(tokens, k + 1, "BY");
+    private static bool IsOrderBy(List<MySqlToken> tokens, int k)
+        => IsAt(tokens, k, "ORDER") && IsAt(tokens, k + 1, "BY") && !MySqlText.IsInIndexHint(tokens, k);
 
     // FOR UPDATE, but not FOR SYSTEM_TIME or NEXT VALUE FOR; or LOCK IN SHARE MODE.
     private static bool IsLock(List<MySqlToken> tokens, int k)

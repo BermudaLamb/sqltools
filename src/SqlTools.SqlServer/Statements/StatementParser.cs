@@ -742,6 +742,10 @@ public class StatementParser
     protected void SplitPaging(SqlClauses clauses)
     {
         ArgumentNullException.ThrowIfNull(clauses);
+
+        // #220: the dialect has read its paging itself, so a word such as offset in ORDER BY is a column.
+        if (clauses.OffsetClause is not null || clauses.FetchClause is not null) return;
+
         var orderBy = clauses.OrderByClause;
         if (orderBy is null || string.IsNullOrEmpty(orderBy.Clause)
             || !PagingText.TrySplit(orderBy.Clause, GetKeywordsAppendedToOrderBy().Length > 0, out var order, out var offset, out var fetch))

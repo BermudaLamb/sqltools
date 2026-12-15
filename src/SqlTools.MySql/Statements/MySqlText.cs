@@ -122,6 +122,13 @@ internal static class MySqlText
         return -1;
     }
 
+    /// <summary>
+    /// Whether the token at <paramref name="k"/> is the ORDER or GROUP of an index hint, as in
+    /// <c>USE INDEX FOR ORDER BY (i)</c>, and not of a clause (#220).
+    /// </summary>
+    internal static bool IsInIndexHint(List<MySqlToken> tokens, int k)
+        => k > 0 && tokens[k - 1].Is("FOR") && (tokens[k].Is("ORDER") || tokens[k].Is("GROUP"));
+
     /// <summary>The parts of <paramref name="sql"/> between its commas outside brackets, trimmed; blank text has none.</summary>
     internal static List<string> SplitAtCommas(string sql)
     {
