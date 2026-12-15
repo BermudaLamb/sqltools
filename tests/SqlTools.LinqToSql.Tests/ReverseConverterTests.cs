@@ -6,6 +6,7 @@ using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
@@ -530,6 +531,62 @@ public class ReverseConverterTests
 
         Assert.Throws<ArgumentNullException>(() => mySql.ToLinqQueryBreakdown());
         Assert.Throws<ArgumentNullException>(() => mySql.ConvertToDialect("sqlserver"));
+    }
+
+    #endregion
+
+    #region SQLite Conversion Tests (#180)
+
+    [Test]
+    public void ConvertToDialect_FromSqlite_ReachesEveryDialect()
+    {
+        var sqlite = SqliteBreakdown.Parse("SELECT id FROM employees WHERE dept_id = @dept ORDER BY name LIMIT 10, 5");
+        var linq = sqlite.ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(linq.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(linq.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(sqlite.ConvertToDialect("sqlserver"), Is.TypeOf<QueryBreakdown>());
+            Assert.That(sqlite.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(sqlite.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(sqlite.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(sqlite.ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(sqlite.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(sqlite.ConvertToDialect("SQLITE"), Is.SameAs(sqlite));
+        });
+        Assert.Throws<ArgumentException>(() => sqlite.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_ToSqlite_FromEveryDialect()
+    {
+        var sqlServer = new QueryBreakdown("Id", "Users", "IsActive = 1");
+        sqlServer.OffsetClause.Clause = "20";
+        sqlServer.FetchClause.Clause = "10";
+
+        var fromSqlServer = sqlServer.ConvertToDialect("SQLite");
+
+        Assert.That(fromSqlServer, Is.TypeOf<SqliteBreakdown>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(((SqliteBreakdown)fromSqlServer).GetSql(), Does.Contain("LIMIT 10 OFFSET 20"));
+            Assert.That(PostgreSqlBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(SnowflakeBreakdown.Parse("SELECT ID FROM USERS", false).ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(MySqlPage().ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+        });
+    }
+
+    [Test]
+    public void SqliteConversions_WithNull_ThrowArgumentNullException()
+    {
+        SqliteBreakdown sqlite = null!;
+
+        Assert.Throws<ArgumentNullException>(() => sqlite.ToLinqQueryBreakdown());
+        Assert.Throws<ArgumentNullException>(() => sqlite.ConvertToDialect("sqlserver"));
     }
 
     #endregion

@@ -43,4 +43,9 @@
     <ProjectReference Include="..\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- #180: the C# writers and the dialect converter read SQLite's strings, names and comments with SqliteText. -->
+    <InternalsVisibleTo Include="SqlTools.LinqToSql" />
+  </ItemGroup>
+
 </Project>

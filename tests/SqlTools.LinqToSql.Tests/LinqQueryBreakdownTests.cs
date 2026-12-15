@@ -995,6 +995,31 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToSqliteBreakdown_CopiesClausesAndWritesSqlitesPaging()
+    {
+        // #180: LIMIT needs no ORDER BY, and an offset alone gets LIMIT -1, which is no limit.
+        var page = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        page.OffsetClause.Clause = "10";
+        page.FetchClause.Clause = "5";
+        page.FetchClause.Comment = "-- a page of five";
+        var rest = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        rest.OffsetClause.Clause = "10";
+
+        var sqlite = page.ConvertToSqliteBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sqlite.SelectClause.Clause, Is.EqualTo("id"));
+            Assert.That(sqlite.FromClause.Clause, Is.EqualTo("employees"));
+            Assert.That(sqlite.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(sqlite.FetchClause.Comment, Is.EqualTo("-- a page of five"));
+            Assert.That(page.ToSqliteSql(), Does.Contain("LIMIT 5 OFFSET 10"));
+            Assert.That(page.ToSqliteSql(), Does.Not.Contain("ORDER BY"));
+            Assert.That(rest.ToSqliteSql(), Does.Contain("LIMIT -1 OFFSET 10"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqlServerBreakdown_InstancesAreIndependent()
     {
         // Arrange

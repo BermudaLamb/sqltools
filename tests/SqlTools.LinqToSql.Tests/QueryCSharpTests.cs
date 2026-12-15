@@ -565,6 +565,46 @@ public class QueryCSharpTests
     }
 
     [Test]
+    public void A_SQLite_query_names_its_positional_parameters_in_LINQ()
+    {
+        // #180: a ? has no name, ?1 can be used twice, and CURRENT_TIMESTAMP is UTC.
+        var sqlite = SqlTools.Breakdowns.Sqlite.QueryBreakdown.Parse(
+            "SELECT e.id FROM [employees] e WHERE e.dept_id == ?1 AND e.name = $name AND e.boss <> ?1 AND e.code = ? AND e.hired < CURRENT_TIMESTAMP ORDER BY e.name LIMIT ?, ?");
+        sqlite.AddParameter("?1", 7);
+
+        var linq = sqlite.ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.Code, Does.Contain("var p1 = 7;\n"), linq.Code);
+            Assert.That(linq.Code, Does.Contain("e.dept_id == p1 && e.name == name && e.boss != p1 && e.code == p3"), linq.Code);
+            Assert.That(linq.Code, Does.Contain("e.hired < DateTime.UtcNow"), linq.Code);
+            Assert.That(linq.Code, Does.EndWith("\n    .Skip(skip)\n    .Take(take);"), linq.Code);
+            Assert.That(linq.NotInLinq, Is.Empty, linq.Code);
+        });
+    }
+
+    [Test]
+    public void A_SQLite_query_writes_code_that_reads_back_and_its_entities()
+    {
+        var sqlite = SqlTools.Breakdowns.Sqlite.QueryBreakdown.Parse(
+            "WITH r AS (SELECT t.id FROM t WHERE t.y = ?) SELECT e.id FROM `employees` e WHERE e.id > ? AND e.name = 'Ann' LIMIT ?");
+
+        var code = sqlite.ToQueryBreakdownCode();
+        var linq = sqlite.ToLinq(LinqSyntax.Method).Code;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.Sqlite;\n"));
+            Assert.That(QueryBreakdownCode.Parse(code).WhereClause.Clause, Is.EqualTo(sqlite.WhereClause.Clause));
+            Assert.That(linq, Does.Contain("t.y == p1"), linq);
+            Assert.That(linq, Does.Contain("e.id > p2"), linq);
+            Assert.That(sqlite.ToEntityCode(), Does.Contain("public partial class Employee\n"));
+            Assert.That(sqlite.ToDbContextCode(), Does.Contain("employees"));
+        });
+    }
+
+    [Test]
     public void QueryBreakdown_code_adds_a_CTE_that_reads_back()
     {
         var query = Query("""

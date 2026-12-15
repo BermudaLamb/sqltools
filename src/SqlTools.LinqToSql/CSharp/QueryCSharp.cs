@@ -75,7 +75,7 @@ public static class QueryCSharp
     public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return LinqWriter.Write(MySqlQuery.AsStandard(query), syntax, joins);
+        return LinqWriter.Write(StandardQuery.Of(query), syntax, joins);
     }
 
     /// <summary>
@@ -89,7 +89,7 @@ public static class QueryCSharp
     public static string ToEntityCode(this SqlServerQueryBreakdown query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return EntityWriter.Write(MySqlQuery.AsStandard(query)).Entities;
+        return EntityWriter.Write(StandardQuery.Of(query)).Entities;
     }
 
     /// <summary>
@@ -103,7 +103,7 @@ public static class QueryCSharp
     public static string ToDbContextCode(this SqlServerQueryBreakdown query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return EntityWriter.Write(MySqlQuery.AsStandard(query)).DbContext;
+        return EntityWriter.Write(StandardQuery.Of(query)).DbContext;
     }
 
     /// <summary>
@@ -116,7 +116,7 @@ public static class QueryCSharp
     {
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
-        // #75, #170, #178: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
+        // #75, #170, #178, #180: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
         var text = new StringBuilder($"using {query.GetType().Namespace};\n\n// The query as a QueryBreakdown, clause by clause.\n");
         var arguments = new List<string>();
         void Argument(string name, string? clause)

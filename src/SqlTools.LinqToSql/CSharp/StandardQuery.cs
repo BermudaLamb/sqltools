@@ -1,0 +1,57 @@
+using SqlTools.SqlBreakdown.Classes;
+using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
+using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
+
+namespace SqlTools.Breakdowns.LinqToSql;
+
+/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #180).</summary>
+internal static class StandardQuery
+{
+    /// <summary>A copy of a MySQL or SQLite query in plain SQL. Any other dialect's query is given back as it is.</summary>
+    internal static SqlServerQueryBreakdown Of(SqlServerQueryBreakdown query) => query switch
+    {
+        MySqlBreakdown => MySqlQuery.AsStandard(query),
+        SqliteBreakdown => SqliteQuery.AsStandard(query),
+        _ => query,
+    };
+
+    /// <summary>The query's clauses, each read in the order they come in the SQL. Its parameters are left to the caller.</summary>
+    internal static SqlServerQueryBreakdown Copy(
+        SqlServerQueryBreakdown query, Func<string, string> read, Func<string, string> skip, Func<string, string> take)
+    {
+        static string? Read(string? sql, Func<string, string> reader) => string.IsNullOrWhiteSpace(sql) ? sql : reader(sql);
+
+        var standard = new SqlServerQueryBreakdown();
+        standard.SetWithClauseValue(Read(With(query), read));
+        foreach (var (from, to) in Clauses(query).Zip(Clauses(standard)))
+        {
+            to.Clause = Read(from.Clause, read);
+        }
+
+        standard.FetchClause.Clause = Read(query.FetchClause.Clause, take);
+        standard.OffsetClause.Clause = Read(query.OffsetClause.Clause, skip);
+        return standard;
+    }
+
+    /// <summary>A name that's nowhere in the query's text: <paramref name="name"/>, with Value after it when it's taken.</summary>
+    internal static string Free(string name, string text) =>
+        text.Contains(name, StringComparison.OrdinalIgnoreCase) ? Free(name + "Value", text) : name;
+
+    /// <summary>The query's text but for its paging, to look for names in.</summary>
+    internal static string Text(SqlServerQueryBreakdown query) =>
+        string.Join('\n', Clauses(query).Select(c => c.Clause).Prepend(With(query)));
+
+    private static ISqlClause[] Clauses(SqlServerQueryBreakdown query) =>
+    [
+        query.SelectClause, query.FromClause, query.WhereClause, query.GroupByClause, query.HavingClause, query.OrderByClause,
+    ];
+
+    // The WITH text as it was parsed, or one with the CTEs that were added in code. MySQL and SQLite both read backticks.
+    private static string? With(SqlServerQueryBreakdown query) => query.WithClauses.Count == 0
+        ? query.GetWithClauseValue()
+        : string.Join(", ", LinqWriter.Ctes(query).Select(c => $"`{c.Name}`{Columns(c.Columns)} AS ({c.Text})"));
+
+    private static string Columns(IReadOnlyList<string>? columns) =>
+        columns is { Count: > 0 } ? $" ({string.Join(", ", columns)})" : string.Empty;
+}

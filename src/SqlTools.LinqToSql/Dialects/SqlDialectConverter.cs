@@ -21,6 +21,9 @@ public enum SqlDialect
 
     /// <summary>MySQL (8.0 and later) (#178).</summary>
     MySql,
+
+    /// <summary>SQLite (3.3.5 and later) (#180).</summary>
+    Sqlite,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -32,9 +35,9 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 /// <summary>
 /// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
 /// OFFSET), quoted names, parameters, the default schema and common functions, with Oracle's DUAL and
-/// SYSDATE (#170) and MySQL's strings, CONCAT and ? (#178). It rewrites only the tokens that differ, so
-/// comments and layout are kept. Anything with no direct form in the target dialect is kept as written
-/// and listed in <see cref="SqlConversion.KeptAsWritten"/>.
+/// SYSDATE (#170), MySQL's strings, CONCAT and ? (#178), and SQLite's parameters, UTC times and CASE (#180).
+/// It rewrites only the tokens that differ, so comments and layout are kept. Anything with no direct form in the
+/// target dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
 public static partial class SqlDialectConverter
 {
@@ -62,6 +65,7 @@ public static partial class SqlDialectConverter
         SqlDialect.PostgreSql => "PostgreSQL",
         SqlDialect.Oracle => "Oracle",
         SqlDialect.MySql => "MySQL",
+        SqlDialect.Sqlite => "SQLite",
         _ => "Snowflake",
     };
 
@@ -91,6 +95,10 @@ public static partial class SqlDialectConverter
 
         private bool FromMySql => from == SqlDialect.MySql;
 
+        private bool ToSqlite => to == SqlDialect.Sqlite;
+
+        private bool FromSqlite => from == SqlDialect.Sqlite;
+
         private void Change(string note)
         {
             if (!Converted.Contains(note, StringComparer.Ordinal)) Converted.Add(note);
@@ -111,16 +119,24 @@ public static partial class SqlDialectConverter
 
             // An Oracle SELECT that has had no FROM yet: it gets FROM DUAL where its column list ends (#170).
             public bool NeedsFrom { get; set; }
+
+            // A LIMIT that SQLite reads as it is, so the OFFSET after it is one too (#180).
+            public bool HasLimit { get; set; }
         }
 
         private readonly record struct Edit(int Start, int End, string Text);
 
-        /// <summary>The whole conversion: MySQL's own text is read first and written last (#178).</summary>
+        /// <summary>The whole conversion: MySQL's and SQLite's own text is read first and written last (#178, #180).</summary>
         public string Convert(string sql)
         {
-            var text = FromMySql ? ReadMySql(sql) : sql;
-            text = Rewrite(ToMySql ? BeforeMySql(text) : text);
-            return ToMySql || (FromMySql && to == SqlDialect.Snowflake) ? Placeholders(text) : text;
+            var text = from switch
+            {
+                SqlDialect.MySql => ReadMySql(sql),
+                SqlDialect.Sqlite => ReadSqlite(sql),
+                _ => sql,
+            };
+            text = Rewrite(ToMySql || ToSqlite ? JoinText(text) : text);
+            return ToMySql || ((FromMySql || FromSqlite) && to == SqlDialect.Snowflake) ? Placeholders(text) : text;
         }
 
         private string Rewrite(string sql)
@@ -179,7 +195,8 @@ public static partial class SqlDialectConverter
                     Quote(sql, t, edits);
                     break;
                 case SqlTokenKind.String:
-                    if (ToMySql) Backslashes(sql, t, previous, edits);
+                    if (ToMySql || (FromSqlite && to == SqlDialect.Snowflake)) Backslashes(sql, t, previous, edits);
+                    else if (ToSqlite) TextToSqlite(sql, t, previous, next, edits);
                     break;
                 case SqlTokenKind.Parameter:
                     // @@ROWCOUNT is a system function, not a parameter.
@@ -188,6 +205,8 @@ public static partial class SqlDialectConverter
                 case SqlTokenKind.Symbol:
                     // A ; ends the statement, and so an Oracle SELECT's column list.
                     DualBefore(t.IsSymbol(";"), scope, previous, edits);
+                    if (ToSqlite && t.IsSymbol("<=")) NullSafeSymbol(sql, t, next, edits);
+                    if (t.IsSymbol("||") && (ToSqlite || FromSqlite) && !ToMySql) CheckJoinOrder(tokens, i);
                     Symbol(t, previous, next, edits);
                     break;
             }
@@ -220,6 +239,11 @@ public static partial class SqlDialectConverter
             if (t.Is("OFFSET") || t.Is("LIMIT") || t.Is("FETCH"))
             {
                 return Paging(sql, tokens, i, scope, edits) - 1;
+            }
+
+            if (t.Is("IS") && (ToSqlite || FromSqlite))
+            {
+                return NullSafe(tokens, i, edits);
             }
 
             if (next is { } open && open.IsSymbol("(") && !(previous is { } dot && dot.IsSymbol(".")))
@@ -275,11 +299,12 @@ public static partial class SqlDialectConverter
         // ---- Oracle's DUAL (#170) ----
 
         // FROM: the SELECT has its table. FROM DUAL is Oracle's (and Snowflake's) for no table, so it is
-        // dropped for SQL Server and PostgreSQL, whose SELECT needs no FROM. Returns the index of the last token it read.
+        // dropped for SQL Server, PostgreSQL and SQLite, whose SELECT needs no FROM. Returns
+        // the index of the last token it read.
         private int From(List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
             scope.NeedsFrom = false;
-            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql;
+            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.Sqlite;
             if (!dropsDual || i + 1 >= tokens.Count || !tokens[i + 1].Is("DUAL"))
             {
                 return i;
@@ -314,65 +339,71 @@ public static partial class SqlDialectConverter
             var bracket = sql[t.Start] == '[';
             if (ToMySql)
             {
+                if (FromSqlite && sql[t.Start] == '`') return;
                 MySqlQuote(t, bracket, edits);
                 return;
             }
 
-            // #178: MySQL's backticks are no other dialect's.
-            var backtick = FromMySql && sql[t.Start] == '`';
+            // #178: MySQL's backticks are no other dialect's, but SQLite's (#180), which reads every quote.
+            var backtick = (FromMySql || FromSqlite) && sql[t.Start] == '`';
             if (ToSqlServer == bracket && !backtick) return;
+
+            edits.Add(new Edit(t.Start, t.End, ToSqlServer
+                ? $"[{t.Value.Replace("]", "]]", StringComparison.Ordinal)}]"
+                : $"\"{t.Value.Replace("\"", "\"\"", StringComparison.Ordinal)}\""));
             if (backtick)
             {
-                edits.Add(new Edit(t.Start, t.End, ToSqlServer ? $"[{t.Value}]" : $"\"{t.Value}\""));
                 Change(ToSqlServer ? "`names` → [names]" : "`names` → \"names\"");
             }
             else if (ToSqlServer)
             {
-                edits.Add(new Edit(t.Start, t.End, $"[{t.Value}]"));
                 Change("\"names\" → [names]");
             }
             else
             {
-                edits.Add(new Edit(t.Start, t.End, $"\"{t.Value}\""));
                 Change("[names] → \"names\"");
             }
         }
 
         private void Parameter(SqlToken t, List<Edit> edits)
         {
-            var sigil = t.Value[0];
-            var name = t.Value[1..];
-            string? written = null;
-            if (ToMySql)
-            {
-                written = UserVariable(t.Value);
-            }
-            else if (ToSqlServer && sigil != '@')
-            {
-                written = sigil == '$' ? $"@p{name}" : $"@{name}";
-            }
-            else if (!ToSqlServer && sigil == '@')
-            {
-                written = $":{name}";
-            }
-            else if (to == SqlDialect.Snowflake && sigil == '$' && !FromMySql)
-            {
-                written = $":p{name}";
-            }
-            else if (ToOracle && sigil == '$')
-            {
-                // Oracle binds by position as :1, :2 (#170).
-                written = $":{name}";
-            }
-
-            if (written is null) return;
+            if (Renamed(t.Value) is not { } written) return;
             edits.Add(new Edit(t.Start, t.End, written));
             Change($"{t.Value} → {written}");
         }
 
+        // A parameter as the target writes it, or null for one to leave as it is.
+        private string? Renamed(string parameter)
+        {
+            var sigil = parameter[0];
+            var name = parameter[1..];
+            if (ToSqlite) return ToSqliteParameter(parameter);
+            if (FromSqlite && sigil == '$' && !IsPositional(parameter)) return ToSqlServer || ToMySql ? $"@{name}" : $":{name}";
+            if (ToMySql) return UserVariable(parameter);
+            if (ToSqlServer)
+            {
+                return sigil switch
+                {
+                    '@' => null,
+                    '$' => $"@p{name}",
+                    _ => $"@{name}",
+                };
+            }
+
+            if (sigil == '@') return $":{name}";
+            return to switch
+            {
+                SqlDialect.Snowflake when sigil == '$' && !FromMySql && !FromSqlite => $":p{name}",
+
+                // Oracle binds by position as :1, :2 (#170).
+                SqlDialect.Oracle when sigil == '$' => $":{name}",
+                _ => null,
+            };
+        }
+
         private void Symbol(SqlToken t, SqlToken? previous, SqlToken? next, List<Edit> edits)
         {
-            if (ToMySql && (t.Value == "||" || IsTextPlus(t, previous, next)))
+            if ((ToMySql && t.Value == "||") || ((ToMySql || ToSqlite) && IsTextPlus(t, previous, next)))
             {
                 KeepJoin(t);
             }
@@ -386,7 +417,7 @@ public static partial class SqlDialectConverter
                 edits.Add(new Edit(t.Start, t.End, "||"));
                 Change("+ → || to join text");
             }
-            else if (t.Value == "::" && (ToSqlServer || ToOracle || ToMySql))
+            else if (t.Value == "::" && (ToSqlServer || ToOracle || ToMySql || ToSqlite))
             {
                 Keep($"A :: cast has no {Name(to)} form, so it is kept as written. {Name(to)} would use CAST(value AS type).");
             }
@@ -401,6 +432,11 @@ public static partial class SqlDialectConverter
         {
             var t = tokens[i];
             if (IsSchema(tokens, i) && Schema(tokens, i, edits))
+            {
+                return;
+            }
+
+            if ((ToSqlite && ToSqliteWord(tokens, i, edits)) || (FromSqlite && FromSqliteWord(tokens, i, edits)))
             {
                 return;
             }
@@ -422,20 +458,24 @@ public static partial class SqlDialectConverter
             && !(i + 3 < tokens.Count && tokens[i + 3].IsSymbol("."));
 
         // The default schema: dbo for SQL Server, public for the others, and none for Oracle, whose
-        // default is the user's own (#170), or MySQL, whose schemas are its databases (#178). True when
-        // it was rewritten.
+        // default is the user's own (#170), MySQL, whose schemas are its databases (#178), or SQLite, which has
+        // none (#180). True when it was rewritten.
         private bool Schema(List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var t = tokens[i];
             var dbo = t.Value.Equals("dbo", StringComparison.OrdinalIgnoreCase);
             var isPublic = t.Value.Equals("public", StringComparison.OrdinalIgnoreCase);
             var first = i == 0 || !tokens[i - 1].IsSymbol(".");
-            if ((ToOracle || ToMySql) && first && (dbo || isPublic))
+            var none = ToOracle || ToMySql || ToSqlite;
+            if (none && first && (dbo || isPublic))
             {
                 edits.Add(new Edit(t.Start, tokens[i + 1].End, string.Empty));
-                Change(ToMySql
-                    ? $"{t.Value}. dropped: a MySQL table is in the database you're connected to"
-                    : $"{t.Value}. dropped: Oracle's default schema is the user's own");
+                Change(to switch
+                {
+                    SqlDialect.MySql => $"{t.Value}. dropped: a MySQL table is in the database you're connected to",
+                    SqlDialect.Sqlite => $"{t.Value}. dropped: a SQLite database has no schemas",
+                    _ => $"{t.Value}. dropped: Oracle's default schema is the user's own",
+                });
                 return true;
             }
 
@@ -446,7 +486,7 @@ public static partial class SqlDialectConverter
                 return true;
             }
 
-            if (!ToSqlServer && !ToOracle && !ToMySql && from == SqlDialect.SqlServer && dbo)
+            if (!ToSqlServer && !none && from == SqlDialect.SqlServer && dbo)
             {
                 var schema = to == SqlDialect.Snowflake ? "PUBLIC" : "public";
                 edits.Add(new Edit(t.Start, t.End, schema));
@@ -497,7 +537,9 @@ public static partial class SqlDialectConverter
 
         private int Function(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
         {
-            var done = FromMySql ? FromMySqlFunction(sql, tokens, i, edits) : -1;
+            var done = ToSqlite ? ToSqliteFunction(sql, tokens, i, edits) : -1;
+            if (done < 0 && FromMySql) done = FromMySqlFunction(sql, tokens, i, edits);
+            if (done < 0 && FromSqlite) done = FromSqliteFunction(sql, tokens, i, edits);
             if (done < 0 && ToOracle) done = OracleFunction(sql, tokens, i, edits);
             if (done < 0 && ToMySql) done = ToMySqlFunction(sql, tokens, i, edits);
             return done >= 0 ? done : CommonFunction(sql, tokens, i, edits);
@@ -603,8 +645,8 @@ public static partial class SqlDialectConverter
         }
 
         /// <summary>
-        /// DATEADD(day, -30, x) → (x + INTERVAL '-30 day') for PostgreSQL, or DATE_ADD(x, INTERVAL -30 DAY) for
-        /// MySQL (#178), when the amount is a number.
+        /// DATEADD(day, -30, x) → (x + INTERVAL '-30 day') for PostgreSQL, DATE_ADD(x, INTERVAL -30 DAY) for
+        /// MySQL (#178) or DATETIME(x, '-30 day') for SQLite (#180), when the amount is a number.
         /// </summary>
         private int DateAdd(string sql, List<SqlToken> tokens, int i, int close, string call, List<Edit> edits)
         {
@@ -613,13 +655,18 @@ public static partial class SqlDialectConverter
             if (args.Count != 3 || args[0].First != args[0].Last || !DateParts.Contains(tokens[args[0].First].Value)
                 || !decimal.TryParse(amount, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
             {
-                Keep($"{call} has no direct {Name(to)} form, so it is kept as written. {Name(to)} would add an INTERVAL.");
+                Keep($"{call} has no direct {Name(to)} form, so it is kept as written. {Name(to)} would {(ToSqlite ? "use DATETIME(value, '1 day')" : "add an INTERVAL")}.");
                 return i + 1;
             }
 
             var part = tokens[args[0].First].Value.ToLowerInvariant();
             var value = sql[tokens[args[2].First].Start..tokens[args[2].Last].End];
             var converted = Rewrite(value);
+            if (ToSqlite)
+            {
+                return DateAddToSqlite(new Edit(tokens[i].Start, tokens[close].End, converted), part, amount, edits) ? close + 1 : KeepCall(sql, tokens, i);
+            }
+
             var unit = part.ToUpperInvariant();
             var text = ToMySql ? $"DATE_ADD({converted}, INTERVAL {amount} {unit})" : $"({converted} + INTERVAL '{amount} {part}')";
             edits.Add(new Edit(tokens[i].Start, tokens[close].End, text));
@@ -670,6 +717,22 @@ public static partial class SqlDialectConverter
         private int Paging(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
             var tail = ReadPaging(tokens, i);
+
+            // A word with nothing after it isn't paging yet.
+            if (tail is { Limit: null, Offset: null, LimitAll: false }) return i + 1;
+
+            if (ToSqlite)
+            {
+                return PagingToSqlite(sql, tokens, i, tail, scope, edits);
+            }
+
+            if (FromSqlite)
+            {
+                tail.Offset = PagingParameter(tail.Offset);
+                tail.Limit = PagingParameter(tail.Limit);
+                if (!ToMySql && IsExpression(tokens, tail)) return KeepPaging(sql, tokens, i, "a count or offset that's worked out isn't converted.");
+            }
+
             var original = SqlText.Between(sql, tokens, i, tail.Last);
             if (ToMySql)
             {
@@ -692,15 +755,18 @@ public static partial class SqlDialectConverter
             return tail.Last + 1;
         }
 
-        /// <summary>A paging tail: OFFSET n [ROW|ROWS], FETCH FIRST|NEXT m ROW|ROWS ONLY, LIMIT m|ALL, or MySQL's LIMIT n, m.</summary>
+        /// <summary>A paging tail: OFFSET n [ROW|ROWS], FETCH FIRST|NEXT m ROW|ROWS ONLY, LIMIT m|ALL, or MySQL's and SQLite's LIMIT n, m.</summary>
         private sealed class PagingTail
         {
             public string? Offset { get; set; }
             public string? Limit { get; set; }
             public bool LimitAll { get; set; }
 
-            // A LIMIT only MySQL reads: LIMIT n, m, or its row count for no limit (#178).
-            public bool MySqlOnly { get; set; }
+            // LIMIT n, m, with the offset first, which only MySQL (#178) and SQLite (#180) read.
+            public bool OffsetFirst { get; set; }
+
+            // A row count that means no limit: MySQL's highest, or SQLite's negative one.
+            public bool NoLimitCount { get; set; }
 
             public int Last { get; set; }
         }
@@ -748,19 +814,21 @@ public static partial class SqlDialectConverter
             return -1;
         }
 
-        // LIMIT's count at tokens[at], or MySQL's offset, count (#178); returns where the next clause starts.
+        // LIMIT's count at tokens[at], or MySQL's and SQLite's offset, count (#178, #180); returns where the
+        // next clause starts.
         private static int ReadLimit(List<SqlToken> tokens, int at, PagingTail tail)
         {
             if (at + 2 < tokens.Count && tokens[at + 1].IsSymbol(","))
             {
                 tail.Offset = tokens[at].Value;
-                tail.MySqlOnly = true;
+                tail.OffsetFirst = true;
                 at += 2;
             }
 
-            var allRows = tokens[at].Value == MySqlStatementParser.AllRows;
-            tail.MySqlOnly |= allRows;
-            tail.LimitAll = allRows || tokens[at].Is("ALL");
+            var negative = at + 1 < tokens.Count && tokens[at].IsSymbol("-") && tokens[at + 1].Kind == SqlTokenKind.Number;
+            if (negative) at++;
+            tail.NoLimitCount = negative || tokens[at].Value == MySqlStatementParser.AllRows;
+            tail.LimitAll = tail.NoLimitCount || tokens[at].Is("ALL");
             tail.Limit = tail.LimitAll ? null : tokens[at].Value;
             return at + 1;
         }
@@ -772,12 +840,11 @@ public static partial class SqlDialectConverter
         private void PagingToLimit(List<SqlToken> tokens, int i, PagingTail tail, string original, List<Edit> edits)
         {
             var last = tail.Last;
-            if (tokens[i].Is("LIMIT") && !tail.MySqlOnly && !tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH")))
-            {
-                return;
-            }
-
-            ReplacePaging(tokens, i, last, original, LimitText(tail.Limit, tail.Offset), edits);
+            var text = LimitText(tail.Limit, tail.Offset);
+            var same = FromSqlite
+                ? text.Equals(original, StringComparison.OrdinalIgnoreCase)
+                : tokens[i].Is("LIMIT") && !tail.OffsetFirst && !tail.NoLimitCount && !tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH"));
+            if (!same) ReplacePaging(tokens, i, last, original, text, edits);
         }
 
         private static string LimitText(string? limit, string? offset) =>

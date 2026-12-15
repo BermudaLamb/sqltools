@@ -4,6 +4,7 @@ using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -458,6 +459,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         return CopyClausesTo(new MySqlBreakdown());
     }
 
+    /// <summary>
+    /// Converts this LINQ breakdown to a SQLite QueryBreakdown (#180).
+    /// </summary>
+    /// <returns>A SQLite QueryBreakdown with the same clauses as this breakdown.</returns>
+    public SqliteBreakdown ConvertToSqliteBreakdown()
+    {
+        return CopyClausesTo(new SqliteBreakdown());
+    }
+
     // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
     private T CopyClausesTo<T>(T target) where T : QueryBreakdown
     {
@@ -523,6 +533,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToMySqlSql()
     {
         return ConvertToMySqlBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates SQLite SQL from this breakdown (#180).
+    /// </summary>
+    /// <returns>SQLite formatted SQL statement.</returns>
+    public string ToSqliteSql()
+    {
+        return ConvertToSqliteBreakdown().GetSql();
     }
 
     #endregion

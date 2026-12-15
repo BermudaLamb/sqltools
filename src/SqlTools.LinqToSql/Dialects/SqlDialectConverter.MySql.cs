@@ -55,6 +55,10 @@ public static partial class SqlDialectConverter
             "UTC_TIMESTAMP",
         };
 
+        // How each $1 was written in MySQL or SQLite, and the numbers that SQLite's named parameters have.
+        private readonly Dictionary<string, string> _asWritten = new(StringComparer.Ordinal);
+        private readonly HashSet<int> _named = [];
+
         // ---- Text read before the rest, and written after it ----
 
         // MySQL's strings, comments, || and ? as the other dialects write them, before the rules that all of them share.
@@ -63,6 +67,9 @@ public static partial class SqlDialectConverter
             var count = 0;
             string Placeholder()
             {
+                // SQLite's ? is MySQL's, and the paging keeps their order.
+                if (ToSqlite) return MySqlQuery.Placeholder;
+
                 count++;
                 while (ToSqlServer && sql.Contains($"@p{count}", StringComparison.OrdinalIgnoreCase)) count++;
                 var written = to switch
@@ -73,6 +80,7 @@ public static partial class SqlDialectConverter
                 };
 
                 // Snowflake has ? too: Placeholders puts it back.
+                _asWritten[written] = MySqlQuery.Placeholder;
                 if (to != SqlDialect.Snowflake) Change($"? → {written}");
                 return written;
             }
@@ -87,13 +95,14 @@ public static partial class SqlDialectConverter
             return text;
         }
 
-        // What can't wait for the rules token by token: text joined with || or +, and comments MySQL needs a space in.
-        private string BeforeMySql(string sql)
+        // What can't wait for the rules token by token, for MySQL and SQLite: text joined with || or +, and comments
+        // MySQL needs a space in.
+        private string JoinText(string sql)
         {
             var comments = new List<int>();
             var tokens = SqlText.Tokens(sql, comments);
             var edits = new List<Edit>();
-            foreach (var at in comments.Where(at => sql[at] == '-' && at + 2 < sql.Length && !char.IsWhiteSpace(sql[at + 2])))
+            foreach (var at in comments.Where(at => ToMySql && sql[at] == '-' && at + 2 < sql.Length && !char.IsWhiteSpace(sql[at + 2])))
             {
                 edits.Add(new Edit(at + 2, at + 2, " "));
                 Change("--comment → -- comment, as MySQL needs the space");
@@ -101,9 +110,14 @@ public static partial class SqlDialectConverter
 
             for (var i = 0; i < tokens.Count; i++)
             {
-                if (tokens[i].IsSymbol("||") || (tokens[i].IsSymbol("+") && from == SqlDialect.SqlServer))
+                if ((ToMySql && tokens[i].IsSymbol("||")) || (tokens[i].IsSymbol("+") && from == SqlDialect.SqlServer))
                 {
                     Concat(sql, tokens, i, edits);
+                }
+                else if (FromSqlite && ToMySql && tokens[i].Is("CONCAT") && i + 1 < tokens.Count && tokens[i + 1].IsSymbol("("))
+                {
+                    // The query's own, so this is before any || becomes one.
+                    KeepNullConcat(sql, tokens, i);
                 }
             }
 
@@ -111,7 +125,8 @@ public static partial class SqlDialectConverter
         }
 
         // $1, $2 … (or Oracle's :1, :2 …) as ?, which takes its values in order: so only when they come in that
-        // order, once each, in the converted SQL. SQL Server's $1 is money, not a parameter.
+        // order, once each, in the converted SQL. SQL Server's $1 is money, not a parameter. A SQLite number that a
+        // named parameter has taken is passed over.
         private string Placeholders(string sql)
         {
             var found = SqlText.Tokens(sql).Where(t => t.Kind == SqlTokenKind.Parameter && IsPositional(t.Value)).ToList();
@@ -120,24 +135,29 @@ public static partial class SqlDialectConverter
                 return sql;
             }
 
-            var inOrder = found.Select((t, i) => t.Value[1..] == (i + 1).ToString(CultureInfo.InvariantCulture)).All(same => same);
+            var numbers = Enumerable.Range(1, found.Count + _named.Count).Where(n => !_named.Contains(n))
+                .Select(n => n.ToString(CultureInfo.InvariantCulture));
+            var inOrder = found.Select(t => t.Value[1..]).SequenceEqual(numbers.Take(found.Count));
             if (!inOrder && ToMySql)
             {
-                var names = string.Join(", ", found.Select(t => t.Value).Distinct());
+                var names = string.Join(", ", found.Select(t => AsWritten(t.Value)).Distinct());
                 Keep($"MySQL's ? takes its values in order, once each, and these aren't, so they are kept as written: {names}.");
-                return sql;
+                return Apply(sql, found.Select(t => new Edit(t.Start, t.End, AsWritten(t.Value))).ToList());
             }
 
             // Snowflake can also bind by number, as :2.
             var edits = found.Select(t => new Edit(t.Start, t.End, inOrder ? "?" : $":{t.Value[1..]}")).ToList();
             foreach (var (token, edit) in found.Zip(edits))
             {
-                if (ToMySql) Change($"{token.Value} → ?");
-                else if (!inOrder) Change($"? → {edit.Text}");
+                var written = AsWritten(token.Value);
+                if (written != edit.Text) Change($"{written} → {edit.Text}");
             }
 
             return Apply(sql, edits);
         }
+
+        // A parameter as the SQL had it, before it was numbered as $1.
+        private string AsWritten(string parameter) => _asWritten.GetValueOrDefault(parameter, parameter);
 
         private static bool IsPositional(string parameter) =>
             parameter.Length > 1 && parameter[0] is '$' or ':' && parameter[1..].All(char.IsDigit);
@@ -166,13 +186,13 @@ public static partial class SqlDialectConverter
             }
 
             edits.Add(new Edit(t.Start, t.End, text.Replace("\\", "\\\\", StringComparison.Ordinal)));
-            Change("\\ in text → \\\\, as MySQL reads \\ as an escape");
+            Change($"\\ in text → \\\\, as {Name(to)} reads \\ as an escape");
         }
 
         // ---- Joined text: a || b, and SQL Server's a + 'b', as CONCAT(a, b) ----
 
-        // Puts the whole chain of values joined at tokens[op] in CONCAT(…), when it's clear where the first starts
-        // and the last ends. Otherwise it does nothing, and KeepJoin says so.
+        // Puts the whole chain of values joined at tokens[op] in CONCAT(…), or joins it with || for SQLite, when it's
+        // clear where the first starts and the last ends. Otherwise it does nothing, and KeepJoin says so.
         private void Concat(string sql, List<SqlToken> tokens, int op, List<Edit> edits)
         {
             var symbol = tokens[op].Value;
@@ -196,6 +216,13 @@ public static partial class SqlDialectConverter
 
             if (!isText || !CanEnd(tokens, last + 1))
             {
+                return;
+            }
+
+            if (ToSqlite)
+            {
+                edits.AddRange(joins.Select(join => new Edit(tokens[join].Start, tokens[join].End, "||")));
+                Change("+ → || to join text");
                 return;
             }
 
@@ -330,8 +357,9 @@ public static partial class SqlDialectConverter
         // A || or + that Concat left, because it isn't clear what it joins.
         private void KeepJoin(SqlToken t)
         {
-            var means = t.Value == "+" ? "adds numbers in MySQL" : "means OR in MySQL by default";
-            Keep($"{t.Value} {means}, and it isn't clear here what it joins, so it is kept as written. MySQL would use CONCAT(a, b).");
+            var means = t.Value == "+" ? $"adds numbers in {Name(to)}" : "means OR in MySQL by default";
+            var use = ToSqlite ? "a || b" : "CONCAT(a, b)";
+            Keep($"{t.Value} {means}, and it isn't clear here what it joins, so it is kept as written. {Name(to)} would use {use}.");
         }
 
         // ---- Words and functions ----
@@ -341,7 +369,7 @@ public static partial class SqlDialectConverter
         {
             if (ToMySql && t.Value[0] == '#')
             {
-                Keep($"{t.Value} is kept as written, but # starts a comment in MySQL. MySQL would use CREATE TEMPORARY TABLE, with a name without #.");
+                KeepTemporaryTable(t, "# starts a comment in MySQL");
                 return true;
             }
 
@@ -358,6 +386,9 @@ public static partial class SqlDialectConverter
             if (keeps) Keep($"{word} has no direct {Name(to)} form, so it is kept as written.");
             return keeps;
         }
+
+        private void KeepTemporaryTable(SqlToken t, string why) =>
+            Keep($"{t.Value} is kept as written, but {why}. {Name(to)} would use CREATE TEMPORARY TABLE, with a name without #.");
 
         // To MySQL: a function it has by another name, DATEADD, or one it doesn't have. Returns where to go on, or
         // -1 for a function the others handle.
@@ -383,7 +414,7 @@ public static partial class SqlDialectConverter
         private int FromMySqlFunction(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var close = SqlQueryModel.Close(tokens, i + 1);
-            var arguments = close <= i + 2 ? 0 : SqlText.Split(tokens, i + 2, close - 1, t => t.IsSymbol(",")).Count;
+            var arguments = Arguments(tokens, i, close).Count;
             var name = tokens[i].Value.ToUpperInvariant();
             switch (name)
             {
@@ -403,12 +434,15 @@ public static partial class SqlDialectConverter
                 case "LENGTH":
                     return ByteLength(tokens, i, edits);
                 case "CONCAT" when ToOracle && arguments > 2:
-                    Keep($"{SqlText.Between(sql, tokens, i, close)} is kept as written, but Oracle's CONCAT takes two arguments. Oracle would use a || b || c.");
-                    return i + 1;
+                    return KeepOracleConcat(sql, tokens, i, close);
                 default:
                     return OnlyInMySql.Contains(name) ? KeepCall(sql, tokens, i) : -1;
             }
         }
+
+        // The call's arguments: the first and last token of each.
+        private static List<(int First, int Last)> Arguments(List<SqlToken> tokens, int i, int close) =>
+            close <= i + 2 ? [] : SqlText.Split(tokens, i + 2, close - 1, t => t.IsSymbol(","));
 
         // MySQL's current time, which can be given how many digits of a second it has: NOW(3).
         private int CurrentTime(string sql, List<SqlToken> tokens, int i, int close, int arguments, List<Edit> edits)
@@ -425,7 +459,7 @@ public static partial class SqlDialectConverter
             return RenameCall(tokens, i, now, edits);
         }
 
-        // MySQL's LENGTH counts bytes, where the others' counts characters.
+        // MySQL's LENGTH, and SQLite's OCTET_LENGTH, counts bytes, where the others' counts characters.
         private int ByteLength(List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var length = to switch
@@ -450,6 +484,12 @@ public static partial class SqlDialectConverter
             return i + 1;
         }
 
+        private int KeepOracleConcat(string sql, List<SqlToken> tokens, int i, int close)
+        {
+            Keep($"{SqlText.Between(sql, tokens, i, close)} is kept as written, but Oracle's CONCAT takes two arguments. Oracle would use a || b || c.");
+            return i + 1;
+        }
+
         private int KeepCall(string sql, List<SqlToken> tokens, int i)
         {
             Keep($"{SqlText.Between(sql, tokens, i, SqlQueryModel.Close(tokens, i + 1))} has no direct {Name(to)} form, so it is kept as written.");
@@ -464,15 +504,15 @@ public static partial class SqlDialectConverter
         {
             if (IsExpression(tokens, tail))
             {
-                var end = PagingEnd(tokens, i);
-                Keep($"{SqlText.Between(sql, tokens, i, end)} is kept as written: MySQL's LIMIT takes a number or a ?, not an expression.");
-                return end + 1;
+                return KeepPaging(sql, tokens, i, "MySQL's LIMIT takes a number or a ?, not an expression.");
             }
 
             var offset = Bound(tail.Offset);
             var limit = Bound(tail.Limit) ?? (offset is null ? null : MySqlStatementParser.AllRows);
             var original = SqlText.Between(sql, tokens, i, tail.Last);
-            var text = LimitText(limit, offset);
+
+            // MySQL reads SQLite's LIMIT n, m as it is, with each ? in its place (#180).
+            var text = FromSqlite && tail is { OffsetFirst: true, NoLimitCount: false } ? $"LIMIT {offset}, {limit}" : LimitText(limit, offset);
             if (!text.Equals(original, StringComparison.OrdinalIgnoreCase))
             {
                 ReplacePaging(tokens, i, tail.Last, original, text, edits);
@@ -483,13 +523,20 @@ public static partial class SqlDialectConverter
             return tail.Last + 1;
         }
 
+        private int KeepPaging(string sql, List<SqlToken> tokens, int i, string why)
+        {
+            var end = PagingEnd(tokens, i);
+            Keep($"{SqlText.Between(sql, tokens, i, end)} is kept as written: {why}");
+            return end + 1;
+        }
+
         private static string? Bound(string? value) => value is null ? null : UserVariable(value) ?? value;
 
         // Whether a count or offset is more than the one token ReadPaging reads, as in OFFSET (@page - 1) * 10 ROWS.
         private static bool IsExpression(List<SqlToken> tokens, PagingTail tail)
         {
             var next = tail.Last + 1;
-            return tail.Offset == "(" || tail.Limit == "("
+            return tail.Offset is "(" or "-" || tail.Limit == "("
                 || (next < tokens.Count && tokens[next].Kind == SqlTokenKind.Symbol && tokens[next].Value is not (")" or ";"));
         }
 

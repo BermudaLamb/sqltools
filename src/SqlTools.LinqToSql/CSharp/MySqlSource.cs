@@ -12,34 +12,10 @@ namespace SqlTools.Breakdowns.LinqToSql;
 /// <param name="placeholder">Writes the next <c>?</c>.</param>
 /// <param name="changed">Told what is rewritten, if anybody asks.</param>
 /// <param name="escapes">True when the SQL is for a dialect that reads backslash escapes too.</param>
-internal sealed class MySqlSource(Func<string> placeholder, Action<string>? changed = null, bool escapes = false)
+internal sealed class MySqlSource(Func<string> placeholder, Action<string>? changed = null, bool escapes = false) : DialectSource(changed)
 {
-    private readonly StringBuilder _text = new();
-
     /// <summary>True when the text has a <c>/*! … */</c> comment, which MySQL runs and the others skip.</summary>
     internal bool HasVersionComment { get; private set; }
-
-    /// <summary>The MySQL text as plain SQL.</summary>
-    internal string Read(string sql)
-    {
-        _text.Clear();
-        var i = 0;
-        while (i < sql.Length)
-        {
-            var end = MySqlText.Skip(sql, i);
-            if (end > i)
-            {
-                Piece(sql[i..end]);
-                i = end;
-            }
-            else
-            {
-                i = Character(sql, i);
-            }
-        }
-
-        return _text.ToString();
-    }
 
     /// <summary>
     /// The MySQL text with its strings and comments blanked, at the same length, so a place in it is the same
@@ -68,8 +44,10 @@ internal sealed class MySqlSource(Func<string> placeholder, Action<string>? chan
         return text.ToString();
     }
 
+    protected override int Skip(string sql, int i) => MySqlText.Skip(sql, i);
+
     // A whole string, backtick name or comment.
-    private void Piece(string piece)
+    protected override void Piece(string piece)
     {
         switch (piece[0])
         {
@@ -78,15 +56,15 @@ internal sealed class MySqlSource(Func<string> placeholder, Action<string>? chan
                 break;
             case '`' when piece.Contains("``", StringComparison.Ordinal):
                 // A backtick in a name; in brackets it needs no doubling, which SqlText doesn't read.
-                _text.Append('[').Append(piece[1..^1].Replace("``", "`", StringComparison.Ordinal)).Append(']');
+                Written.Append('[').Append(piece[1..^1].Replace("``", "`", StringComparison.Ordinal)).Append(']');
                 break;
             case '#':
-                _text.Append("--").Append(piece, 1, piece.Length - 1);
-                changed?.Invoke("# comments → -- comments");
+                Written.Append("--").Append(piece, 1, piece.Length - 1);
+                Change("# comments → -- comments");
                 break;
             default:
                 HasVersionComment |= piece.StartsWith("/*!", StringComparison.Ordinal);
-                _text.Append(piece);
+                Written.Append(piece);
                 break;
         }
     }
@@ -97,41 +75,30 @@ internal sealed class MySqlSource(Func<string> placeholder, Action<string>? chan
         var value = Value(piece);
         if (FollowsAs())
         {
-            var name = value.Contains('"', StringComparison.Ordinal) ? $"[{value}]" : $"\"{value}\"";
-            _text.Append(name);
-            if (piece[0] == '\'') changed?.Invoke("AS 'name' → AS \"name\"");
+            TextAsName(value, note: piece[0] == '\'');
             return;
         }
 
         var inner = escapes ? value.Replace("\\", "\\\\", StringComparison.Ordinal) : value;
         var text = $"'{inner.Replace("'", "''", StringComparison.Ordinal)}'";
-        _text.Append(text);
+        Written.Append(text);
         if (piece[0] == '"')
         {
-            changed?.Invoke("\"text\" → 'text'");
+            Change("\"text\" → 'text'");
         }
         else if (text != piece)
         {
-            changed?.Invoke("\\ escapes in text → the characters they stand for");
+            Change("\\ escapes in text → the characters they stand for");
         }
     }
 
-    // Whether the last word written is AS.
-    private bool FollowsAs()
-    {
-        var at = _text.Length - 1;
-        while (at >= 0 && char.IsWhiteSpace(_text[at])) at--;
-        return at >= 1 && _text[at] is 's' or 'S' && _text[at - 1] is 'a' or 'A'
-            && (at == 1 || !MySqlText.IsWordPart(_text[at - 2]));
-    }
-
     // One character outside strings, names and comments, or the two of an operator; returns where reading goes on.
-    private int Character(string sql, int i)
+    protected override int Character(string sql, int i)
     {
         var c = sql[i];
         if (c == '?')
         {
-            _text.Append(placeholder());
+            Written.Append(placeholder());
             return i + 1;
         }
 
@@ -142,18 +109,18 @@ internal sealed class MySqlSource(Func<string> placeholder, Action<string>? chan
         }
 
         // a--1 takes -1 from a in MySQL; the others would read a comment.
-        if (c == '-' && _text.Length > 0 && _text[^1] == '-') _text.Append(' ');
-        _text.Append(c);
+        if (c == '-' && Written.Length > 0 && Written[^1] == '-') Written.Append(' ');
+        Written.Append(c);
         return i + 1;
     }
 
     // MySQL's || and && as the words they mean, with a space either side.
     private void Operator(string sql, int i, string word)
     {
-        if (_text.Length > 0 && !char.IsWhiteSpace(_text[^1])) _text.Append(' ');
-        _text.Append(word);
-        if (i + 2 < sql.Length && !char.IsWhiteSpace(sql[i + 2])) _text.Append(' ');
-        changed?.Invoke($"{sql.Substring(i, 2)} → {word}, as MySQL reads it by default");
+        if (Written.Length > 0 && !char.IsWhiteSpace(Written[^1])) Written.Append(' ');
+        Written.Append(word);
+        if (i + 2 < sql.Length && !char.IsWhiteSpace(sql[i + 2])) Written.Append(' ');
+        Change($"{sql.Substring(i, 2)} → {word}, as MySQL reads it by default");
     }
 
     // What a MySQL string holds: a doubled quote is one, and a backslash escape is the character it stands for.
