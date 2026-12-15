@@ -43,6 +43,7 @@
     <ProjectReference Include="..\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
     <ProjectReference Include="..\SqlTools.Snowflake\SqlTools.Snowflake.csproj" />
     <ProjectReference Include="..\SqlTools.PostgreSql\SqlTools.PostgreSql.csproj" />
+    <ProjectReference Include="..\SqlTools.Oracle\SqlTools.Oracle.csproj" />
     <ProjectReference Include="..\SqlTools.LinqToSql\SqlTools.LinqToSql.csproj" />
   </ItemGroup>
 

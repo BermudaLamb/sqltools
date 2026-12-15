@@ -13,6 +13,7 @@ The `SqlTools.Markdown` package provides comprehensive visualization tools for S
 - ✅ **SQL Server** - T-SQL query visualization
 - ✅ **PostgreSQL** - PostgreSQL query visualization with parameter analysis
 - ✅ **Snowflake** - Snowflake query visualization
+- ✅ **Oracle** - Oracle query visualization with bind parameter analysis
 - ✅ **LINQ to SQL** - LINQ expression tree and execution pipeline visualization
 
 ---
@@ -28,6 +29,7 @@ dotnet add package SqlTools.Markdown
 - `SqlTools.SqlServer` (for SQL Server visualizations)
 - `SqlTools.PostgreSql` (for PostgreSQL visualizations)
 - `SqlTools.Snowflake` (for Snowflake visualizations)
+- `SqlTools.Oracle` (for Oracle visualizations)
 - `SqlTools.LinqToSql` (for LINQ visualizations)
 
 ---
@@ -541,6 +543,7 @@ foreach (var cte in mainQuery.WithClauses)
 | `SqlTools.Markdown.SqlServer` | `QueryBreakdownGenerator`, `SqlStatementGenerator` |
 | `SqlTools.Markdown.PostgreSql` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 | `SqlTools.Markdown.Snowflake` | `QueryBreakdownGenerator`, `SqlStatementGenerator` |
+| `SqlTools.Markdown.Oracle` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 | `SqlTools.Markdown.LinqToSql` | `QueryBreakdownGenerator`, `SqlStatementGenerator` |
 
 ### Common Methods

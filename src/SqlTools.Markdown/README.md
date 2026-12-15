@@ -110,6 +110,23 @@ var tables = new[] { "CUSTOMERS", "ORDERS", "ORDER_ITEMS", "PRODUCTS" };
 string erDiagram = seqGenerator.GenerateEntityRelationshipDiagram(tables, "Snowflake Schema");
 ```
 
+### Oracle Folder - Oracle SQL Support
+
+`SqlTools.Markdown.Oracle` has the same generators for Oracle 12c and later: `QueryBreakdownGenerator`, `SqlStatementGenerator` and `QueryBreakdownCollectionGenerator`. Bind parameters are shown as `:name` or `:1`.
+
+**Example Usage:**
+```csharp
+using SqlTools.Breakdowns.Oracle;
+using SqlTools.Markdown.Oracle;
+
+var query = QueryBreakdown.Parse("SELECT name FROM employees WHERE dept_id = :dept FETCH FIRST 10 ROWS ONLY");
+string diagram = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Employees");
+
+var script = new QueryBreakdownCollection();
+script.ParseScript("SELECT name FROM employees WHERE dept_id = :dept; SELECT SYSDATE FROM dual;");
+string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
+```
+
 ### Expressions Folder - Expression Documentation
 
 #### ExpressionGenerator
@@ -216,6 +233,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools - Core SQL utilities library
 - SqlTools.SqlServer - SQL Server specific implementations
 - SqlTools.Snowflake - Snowflake specific implementations
+- SqlTools.Oracle - Oracle specific implementations
 - .NET 9.0 or later
 
 ## Use Cases
