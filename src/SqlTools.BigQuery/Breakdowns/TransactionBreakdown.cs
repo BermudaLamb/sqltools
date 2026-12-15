@@ -1,0 +1,85 @@
+using SqlTools.SqlBreakdown.Classes;
+using SqlTools.Statements.BigQuery;
+
+namespace SqlTools.Breakdowns.BigQuery;
+
+/// <summary>
+/// Represents a statement that controls a BigQuery transaction (#181): BEGIN, COMMIT or ROLLBACK, each with or
+/// without TRANSACTION. A BEGIN like that isn't a <c>BEGIN ... END</c> block, so it's written with a comment that says so.
+/// </summary>
+public class TransactionBreakdown : SqlBreakdownBase
+{
+    /// <summary>
+    /// Gets or sets the statement as written, such as <c>BEGIN TRANSACTION</c>, with its own comments.
+    /// </summary>
+    public SqlClause Statement { get; set; } = new();
+
+    /// <summary>
+    /// Gets the comment that says what the statement does in BigQuery; null when it isn't BEGIN, COMMIT or ROLLBACK.
+    /// </summary>
+    public string? Note => NoteFor(BigQueryText.Tokenize(Statement.Clause ?? string.Empty));
+
+    /// <summary>
+    /// Gets the statement, below its note and its own comments.
+    /// </summary>
+    /// <returns>The SQL statement.</returns>
+    protected override string GetSqlBreakdown()
+    {
+        string?[] lines = [Note, Statement.Comment, Statement.Clause];
+        return string.Join(Environment.NewLine, lines.Where(line => !string.IsNullOrEmpty(line)));
+    }
+
+    /// <summary>
+    /// Creates a deep clone of this statement.
+    /// </summary>
+    /// <returns>A cloned instance.</returns>
+    public override object Clone()
+    {
+        var clone = (TransactionBreakdown)base.Clone();
+        clone.Statement = BigQueryParsing.Copy(Statement);
+        return clone;
+    }
+
+    /// <summary>
+    /// Parses a statement that controls a transaction.
+    /// </summary>
+    /// <param name="sql">The statement to parse.</param>
+    /// <returns>The statement's breakdown.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when sql is null or empty.</exception>
+    /// <exception cref="FormatException">Thrown when the SQL statement cannot be parsed.</exception>
+    public static TransactionBreakdown Parse(string sql) => BigQueryParsing.Parse<TransactionBreakdown>(sql, TryParse);
+
+    /// <summary>
+    /// Attempts to parse a statement that controls a transaction. A closing semicolon is left out.
+    /// </summary>
+    /// <param name="sql">The statement to parse.</param>
+    /// <param name="result">The statement's breakdown, or null when it isn't parsed.</param>
+    /// <param name="errorMessage">Why it isn't parsed, or empty.</param>
+    /// <returns>True if parsing succeeded; false otherwise.</returns>
+    public static bool TryParse(string sql, out TransactionBreakdown result, out string errorMessage)
+        => BigQueryParsing.TryParse<TransactionBreakdown>(
+            sql, "BEGIN, COMMIT or ROLLBACK, with or without TRANSACTION", Read, out result, out errorMessage);
+
+    private static TransactionBreakdown? Read(string statement)
+    {
+        if (NoteFor(BigQueryText.Tokenize(statement)) is not { } note) return null;
+
+        // The note is always written, so one that was written before isn't kept as a comment too.
+        var transaction = new TransactionBreakdown();
+        BigQueryParsing.Fill(transaction.Statement, statement.Replace(note, string.Empty, StringComparison.Ordinal));
+        return transaction;
+    }
+
+    private static string? NoteFor(List<BigQueryToken> tokens)
+    {
+        if (tokens.Count is 0 or > 2 || (tokens.Count == 2 && !tokens[1].Is("TRANSACTION"))) return null;
+
+        return tokens[0].Text switch
+        {
+            "BEGIN" => "-- BigQuery: BEGIN starts a transaction here; it does not open a block.",
+            "COMMIT" => "-- BigQuery: COMMIT ends the transaction and keeps its changes.",
+            "ROLLBACK" => "-- BigQuery: ROLLBACK ends the transaction and undoes its changes.",
+            _ => null,
+        };
+    }
+}

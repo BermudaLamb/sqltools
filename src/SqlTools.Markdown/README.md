@@ -144,6 +144,23 @@ script.ParseScript("SELECT name FROM employees WHERE dept_id = @dept; SELECT NOW
 string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
 ```
 
+### Sqlite Folder - SQLite Support
+
+`SqlTools.Markdown.Sqlite` has the same generators for SQLite: `QueryBreakdownGenerator`, `SqlStatementGenerator` and `QueryBreakdownCollectionGenerator`. Parameters are shown as written: `?1`, `:name`, `@name` or `$name`. A bare `?` has no name, so it's shown by its number.
+
+**Example Usage:**
+```csharp
+using SqlTools.Breakdowns.Sqlite;
+using SqlTools.Markdown.Sqlite;
+
+var query = QueryBreakdown.Parse("SELECT name FROM employees WHERE dept_id = :dept LIMIT 10");
+string diagram = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Employees");
+
+var script = new QueryBreakdownCollection();
+script.ParseScript("SELECT name FROM employees WHERE dept_id = :dept; SELECT datetime('now');");
+string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
+```
+
 ### Expressions Folder - Expression Documentation
 
 #### ExpressionGenerator
@@ -252,6 +269,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools.Snowflake - Snowflake specific implementations
 - SqlTools.Oracle - Oracle specific implementations
 - SqlTools.MySql - MySQL specific implementations
+- SqlTools.Sqlite - SQLite specific implementations
 - .NET 9.0 or later
 
 ## Use Cases

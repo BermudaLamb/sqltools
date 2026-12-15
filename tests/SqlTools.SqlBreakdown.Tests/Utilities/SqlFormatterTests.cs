@@ -209,6 +209,45 @@ public class SqlFormatterTests
     }
 
     [Test]
+    public void Lays_out_SQLite_by_its_own_parameters_names_and_operators()
+    {
+        // #225: read as the other dialects', ?1 becomes ? 1, $a becomes $ a, and == becomes = =.
+        var sql = "select ?1, ?, :b, $a, a<<2, a>>1, 1_000.5, 0x1F, 7, x'0F', [c]], `d e`, \"f\", j->>'$.k', 'a\\' from t "
+                  + "where a==$a and b is not distinct from @b -- done\nlimit -1 offset ?12";
+
+        Assert.That(SqlFormatter.FormatSqlite(sql).ReplaceLineEndings("\n"), Is.EqualTo(Lines(
+            "SELECT",
+            "    ?1,",
+            "    ?,",
+            "    :b,",
+            "    $a,",
+            "    a << 2,",
+            "    a >> 1,",
+            "    1_000.5,",
+            "    0x1F,",
+            "    7,",
+            "    x'0F',",
+            "    [c]],",
+            "    `d e`,",
+            "    \"f\",",
+            "    j ->> '$.k',",
+            "    'a\\'",
+            "FROM",
+            "    t",
+            "WHERE",
+            "    a == $a",
+            "    AND b IS NOT DISTINCT FROM @b -- done",
+            "LIMIT -1",
+            "OFFSET ?12")));
+    }
+
+    [TestCase("select [a", "SELECT\n    [a")]
+    [TestCase("select $", "SELECT\n    $")]
+    [TestCase("select 1_", "SELECT\n    1 _")]
+    public void Keeps_unfinished_SQLite_as_written(string sql, string expected) =>
+        Assert.That(SqlFormatter.FormatSqlite(sql).ReplaceLineEndings("\n"), Is.EqualTo(expected));
+
+    [Test]
     public void Blank_SQL_is_empty()
     {
         Assert.Multiple(() =>
@@ -216,6 +255,7 @@ public class SqlFormatterTests
             Assert.That(SqlFormatter.Format(null), Is.Empty);
             Assert.That(SqlFormatter.Format("  \n "), Is.Empty);
             Assert.That(SqlFormatter.FormatMySql(null), Is.Empty);
+            Assert.That(SqlFormatter.FormatSqlite(" "), Is.Empty);
         });
     }
 }

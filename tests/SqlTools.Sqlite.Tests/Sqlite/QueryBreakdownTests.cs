@@ -41,6 +41,16 @@ public class QueryBreakdownTests
     }
 
     [Test]
+    public void GetFormattedSql_ReadsSqlitesParametersAndOperators()
+    {
+        // #225: ?1 was laid out as ? 1, and == as = =.
+        var query = QueryBreakdown.Parse("SELECT [a b], $c FROM t WHERE a==?1 AND b>>2 = :b LIMIT 5, ?2");
+
+        Assert.That(query.GetFormattedSql().ReplaceLineEndings("\n"), Is.EqualTo(
+            "SELECT\n    \"a b\",\n    $c\nFROM\n    t\nWHERE\n    a == ?1\n    AND b >> 2 = :b\nLIMIT ?2\nOFFSET 5"));
+    }
+
+    [Test]
     public void Parse_Functions_KeepsSpacesInStrings()
     {
         var query = QueryBreakdown.Parse("SELECT IFNULL(a, '')  ||  '  ' || b, strftime('%Y', d), datetime('now') FROM t");

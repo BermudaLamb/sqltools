@@ -2,6 +2,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.Sqlite;
 using CommandVisitor = SqlTools.Visitors.Sqlite.CommandVisitor;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
@@ -123,6 +124,13 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <returns>True if parsing succeeded; false otherwise.</returns>
     public static bool TryParse(string sql, out QueryBreakdown result, out string errorMessage)
         => SqliteParsing.TryParse<QueryBreakdown>(sql, "[WITH ...] SELECT ...", Read, out result, out errorMessage);
+
+    /// <summary>
+    /// Gets the SQL laid out one clause per line, by SQLite's rules for parameters, names and operators (#225).
+    /// </summary>
+    /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>
+    /// <returns>The formatted SQL.</returns>
+    public override string GetFormattedSql(bool includeSetupFinish = true) => SqlFormatter.FormatSqlite(GetSql(includeSetupFinish));
 
     /// <summary>
     /// Creates the SQLite expression parser.

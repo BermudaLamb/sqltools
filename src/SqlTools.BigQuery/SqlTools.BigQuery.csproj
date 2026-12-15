@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <!-- NuGet Package Metadata -->
+    <PackageId>SqlTools.BigQuery</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Lambda Associates</Authors>
+    <Company>Lambda Associates</Company>
+    <Product>SQL Utilities - BigQuery</Product>
+    <Description>BigQuery (GoogleSQL) specific implementations for SqlTools, including breakdowns of SELECT, INSERT, UPDATE, DELETE, BEGIN ... END blocks, CALL and transaction statements, script splitting, and SQL generation with backtick names and @name or ? parameters.</Description>
+    <PackageTags>bigquery;googlesql;sql;query-builder;sql-parser;database</PackageTags>
+    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
+    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>Initial release with BigQuery SQL and script parsing, generation, and breakdown support.</PackageReleaseNotes>
+    <Copyright>Copyright © Lambda Associates 2024-2026</Copyright>
+
+    <!-- Build Configuration -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>symbols.nupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- Code Analysis -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
+  </ItemGroup>
+
+</Project>

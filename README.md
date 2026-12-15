@@ -18,6 +18,7 @@ This library provides SQL utilities for parsing, analyzing, and manipulating SQL
 * **MySQL**: MySQL 8.0 and later, with backtick names, ? and @name parameters, LIMIT paging, BEGIN ... END blocks and DELIMITER scripts
 * **MariaDB**: MariaDB 10.6 and later: what MySQL has, with RETURNING, OFFSET ... FETCH, INTERSECT and EXCEPT, FOR PORTION OF, SET STATEMENT and BEGIN NOT ATOMIC
 * **SQLite**: SQLite syntax with ?, :name, @name and $name parameters, LIMIT ... OFFSET paging, upserts, triggers and scripts
+* **BigQuery**: GoogleSQL with backtick names, @name and ? parameters, LIMIT ... OFFSET paging, QUALIFY, set operations, BEGIN ... END blocks and scripts
 * **LINQ to SQL**: Expression tree analysis for IQueryable queries
 
 ### Visualization
@@ -112,6 +113,7 @@ dotnet test testContainers/SqlTools.PostgreSql.TestContainers
 * **SqlTools.MySql** - MySQL specific implementations: queries, DML, compound statements, CALL and scripts
 * **SqlTools.MariaDb** - MariaDB specific implementations, built on SqlTools.MySql: queries, DML with RETURNING, compound statements, CALL and scripts
 * **SqlTools.Sqlite** - SQLite specific implementations: queries, DML with upsert and RETURNING, triggers, transaction statements and scripts
+* **SqlTools.BigQuery** - BigQuery (GoogleSQL) specific implementations: queries, DML, blocks, CALL, transaction statements and scripts
 * **SqlTools.LinqToSql** - LINQ to SQL query analysis and expression tree parsing
 
 #### Integration & Visualization Packages

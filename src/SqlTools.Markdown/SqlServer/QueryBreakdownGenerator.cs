@@ -80,7 +80,7 @@ public static class QueryBreakdownGenerator
 
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOrderByClause, queryBreakdown.OrderByClause?.Clause, "ORDER BY");
 
-        // #190, #191: paging is its own step after the ordering; FETCH is LIMIT in PostgreSQL, Snowflake and MySQL.
+        // #190, #191: paging is its own step after the ordering; FETCH is LIMIT in PostgreSQL, Snowflake, MySQL and SQLite.
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOffsetClause, queryBreakdown.OffsetClause?.Clause, "OFFSET");
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingFetchClause, queryBreakdown.FetchClause?.Clause, "FETCH");
 

@@ -51,7 +51,20 @@ public static class SqlFormatter
     public static string FormatMySql(string? sql, string indent = DefaultIndent)
         => string.IsNullOrWhiteSpace(sql)
             ? string.Empty
-            : new Layout(SqlFormatterTokenizer.Tokenize(sql, mySql: true), indent ?? DefaultIndent).Write();
+            : new Layout(SqlFormatterTokenizer.Tokenize(sql, SqlFormatterTokenizer.ReadMySql), indent ?? DefaultIndent).Write();
+
+    /// <summary>
+    /// Lays out SQLite as <see cref="Format"/> does, by its own rules (#225): <c>?1</c> and <c>$name</c> are
+    /// parameters, <c>==</c>, <c>&lt;&lt;</c> and <c>&gt;&gt;</c> are operators, <c>[…]</c> is always a name that ends
+    /// at its first <c>]</c>, and a number can have <c>_</c> between its digits.
+    /// </summary>
+    /// <param name="sql">The SQLite SQL: one statement or several.</param>
+    /// <param name="indent">The indent for one level.</param>
+    /// <returns>The formatted SQL, its lines joined with <see cref="Environment.NewLine"/>; empty for blank SQL.</returns>
+    public static string FormatSqlite(string? sql, string indent = DefaultIndent)
+        => string.IsNullOrWhiteSpace(sql)
+            ? string.Empty
+            : new Layout(SqlFormatterTokenizer.Tokenize(sql, SqlFormatterTokenizer.ReadSqlite), indent ?? DefaultIndent).Write();
 
     private static readonly HashSet<string> AlwaysKeywords = new(StringComparer.Ordinal)
     {
@@ -561,10 +574,16 @@ internal static class SqlFormatterTokenizer
 {
     private static readonly string[] Operators = ["->>", "#>>", "<>", "!=", ">=", "<=", "||", "=>", "->", "#>", "@>", "<@", "!<", "!>"];
 
-    // Only with mySql (#214).
+    // Only in MySQL (#214).
     private static readonly string[] MySqlOperators = ["<=>", ":=", "&&", "<<", ">>"];
 
-    public static List<SqlToken> Tokenize(string sql, bool mySql = false)
+    // Only in SQLite (#225).
+    private static readonly string[] SqliteOperators = ["==", "<<", ">>"];
+
+    /// <summary>Reads what a dialect has its own way at <paramref name="i"/>, moving past it; null for the rest.</summary>
+    public delegate SqlTokenKind? DialectReader(string sql, ref int i);
+
+    public static List<SqlToken> Tokenize(string sql, DialectReader? readOwn = null)
     {
         var tokens = new List<SqlToken>();
         var space = false;
@@ -582,7 +601,7 @@ internal static class SqlFormatterTokenizer
             }
 
             var start = i;
-            var kind = (mySql ? ReadMySql(sql, ref i) : null) ?? Read(sql, ref i, tokens, space);
+            var kind = readOwn?.Invoke(sql, ref i) ?? Read(sql, ref i, tokens, space);
             var text = sql[start..i];
             if (kind == SqlTokenKind.LineComment)
             {
@@ -598,7 +617,7 @@ internal static class SqlFormatterTokenizer
     }
 
     // What MySQL reads its own way: # comments, strings, a -- that isn't a comment, and its operators; null for the rest.
-    private static SqlTokenKind? ReadMySql(string sql, ref int i)
+    public static SqlTokenKind? ReadMySql(string sql, ref int i)
     {
         var c = sql[i];
         if (c == '#')
@@ -623,8 +642,45 @@ internal static class SqlFormatterTokenizer
             return SqlTokenKind.Operator;
         }
 
+        return ReadOperator(sql, ref i, MySqlOperators);
+    }
+
+    // What SQLite reads its own way: its parameters, names in brackets, numbers and operators; null for the rest.
+    public static SqlTokenKind? ReadSqlite(string sql, ref int i)
+    {
+        var c = sql[i];
+        if (c == '?' || (c == '$' && i + 1 < sql.Length && IsWordStart(sql[i + 1])))
+        {
+            i = WordEnd(sql, i + 1);
+            return SqlTokenKind.Parameter;
+        }
+
+        if (c == '[')
+        {
+            var close = sql.IndexOf(']', i);
+            i = close < 0 ? sql.Length : close + 1;
+            return SqlTokenKind.Name;
+        }
+
+        if (char.IsDigit(c))
+        {
+            i = NumberEnd(sql, i);
+            while (i + 1 < sql.Length && sql[i] == '_' && char.IsLetterOrDigit(sql[i + 1]))
+            {
+                i = NumberEnd(sql, i + 1);
+            }
+
+            return SqlTokenKind.Number;
+        }
+
+        return ReadOperator(sql, ref i, SqliteOperators);
+    }
+
+    // The operator of the list that starts at i; null when none does.
+    private static SqlTokenKind? ReadOperator(string sql, ref int i, string[] operators)
+    {
         var at = i;
-        var match = Array.Find(MySqlOperators, op => string.CompareOrdinal(sql, at, op, 0, op.Length) == 0);
+        var match = Array.Find(operators, op => string.CompareOrdinal(sql, at, op, 0, op.Length) == 0);
         i += match?.Length ?? 0;
         return match is null ? null : SqlTokenKind.Operator;
     }
@@ -656,13 +712,9 @@ internal static class SqlFormatterTokenizer
             return ReadWord(sql, ref i, c);
         }
 
-        foreach (var op in Operators)
+        if (ReadOperator(sql, ref i, Operators) is { } known)
         {
-            if (string.CompareOrdinal(sql, i, op, 0, op.Length) == 0)
-            {
-                i += op.Length;
-                return SqlTokenKind.Operator;
-            }
+            return known;
         }
 
         i++;
