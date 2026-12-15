@@ -118,35 +118,50 @@ internal static class SqlText
         var start = i;
         var c = sql[i];
         var next = At(sql, i + 1);
-        if (c == '\'' || (c is 'N' or 'n' && next == '\''))
+        if (StartsString(c, next))
         {
             return ReadString(sql, ref i);
         }
 
-        if (c is '[' or '"' or '`')
+        if (StartsQuotedName(c))
         {
             return ReadQuotedName(sql, ref i);
         }
 
-        // @name, :name or $1; :: is a cast, which IsNamePart already refuses.
-        if (c is '@' or ':' or '$' && IsNamePart(next))
+        if (StartsParameter(c, next))
         {
             i++;
             return Run(sql, ref i, start, SqlTokenKind.Parameter, IsNamePart);
         }
 
-        if (char.IsDigit(c) || (c == '.' && char.IsDigit(next)))
+        if (StartsNumber(c, next))
         {
-            return Run(sql, ref i, start, SqlTokenKind.Number, ch => char.IsDigit(ch) || ch == '.');
+            return Run(sql, ref i, start, SqlTokenKind.Number, IsNumberPart);
         }
 
-        if (char.IsLetter(c) || c is '_' or '#')
+        if (StartsWord(c))
         {
-            return Run(sql, ref i, start, SqlTokenKind.Word, ch => IsNamePart(ch) || ch is '$' or '#');
+            return Run(sql, ref i, start, SqlTokenKind.Word, IsWordPart);
         }
 
         return ReadSymbol(sql, ref i);
     }
+
+    // A string, or N before one.
+    private static bool StartsString(char c, char next) => c == '\'' || (c is 'N' or 'n' && next == '\'');
+
+    private static bool StartsQuotedName(char c) => c is '[' or '"' or '`';
+
+    // @name, :name or $1; :: is a cast, which IsNamePart already refuses.
+    private static bool StartsParameter(char c, char next) => c is '@' or ':' or '$' && IsNamePart(next);
+
+    private static bool StartsNumber(char c, char next) => char.IsDigit(c) || (c == '.' && char.IsDigit(next));
+
+    private static bool StartsWord(char c) => char.IsLetter(c) || c is '_' or '#';
+
+    private static bool IsNumberPart(char c) => char.IsDigit(c) || c == '.';
+
+    private static bool IsWordPart(char c) => IsNamePart(c) || c is '$' or '#';
 
     // A two-character symbol such as <> or ::, else one character.
     private static SqlToken ReadSymbol(string sql, ref int i)
