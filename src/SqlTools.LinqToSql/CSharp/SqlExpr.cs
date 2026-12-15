@@ -117,34 +117,43 @@ internal static class SqlText
     {
         var start = i;
         var c = sql[i];
-        if (c == '\'' || ((c == 'N' || c == 'n') && At(sql, i + 1) == '\''))
+        var next = At(sql, i + 1);
+        if (c == '\'' || (c is 'N' or 'n' && next == '\''))
         {
             return ReadString(sql, ref i);
         }
 
-        if (c == '[' || c == '"' || c == '`')
+        if (c is '[' or '"' or '`')
         {
             return ReadQuotedName(sql, ref i);
         }
 
-        if ((c == '@' || c == ':' || c == '$') && IsNamePart(At(sql, i + 1)) && !(c == ':' && At(sql, i + 1) == ':'))
+        // @name, :name or $1; :: is a cast, which IsNamePart already refuses.
+        if (c is '@' or ':' or '$' && IsNamePart(next))
         {
             i++;
             return Run(sql, ref i, start, SqlTokenKind.Parameter, IsNamePart);
         }
 
-        if (char.IsDigit(c) || (c == '.' && char.IsDigit(At(sql, i + 1))))
+        if (char.IsDigit(c) || (c == '.' && char.IsDigit(next)))
         {
             return Run(sql, ref i, start, SqlTokenKind.Number, ch => char.IsDigit(ch) || ch == '.');
         }
 
-        if (char.IsLetter(c) || c == '_' || c == '#')
+        if (char.IsLetter(c) || c is '_' or '#')
         {
-            return Run(sql, ref i, start, SqlTokenKind.Word, ch => IsNamePart(ch) || ch == '$' || ch == '#');
+            return Run(sql, ref i, start, SqlTokenKind.Word, ch => IsNamePart(ch) || ch is '$' or '#');
         }
 
+        return ReadSymbol(sql, ref i);
+    }
+
+    // A two-character symbol such as <> or ::, else one character.
+    private static SqlToken ReadSymbol(string sql, ref int i)
+    {
+        var start = i;
         var two = i + 1 < sql.Length ? sql.Substring(i, 2) : string.Empty;
-        var symbol = two is "<>" or "!=" or "<=" or ">=" or "||" or "::" ? two : c.ToString();
+        var symbol = two is "<>" or "!=" or "<=" or ">=" or "||" or "::" ? two : sql[i].ToString();
         i += symbol.Length;
         return new SqlToken(SqlTokenKind.Symbol, symbol, start, i);
     }
