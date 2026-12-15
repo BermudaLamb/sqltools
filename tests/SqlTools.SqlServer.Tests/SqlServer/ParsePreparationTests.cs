@@ -100,7 +100,7 @@ public class ParsePreparationTests
         {
             Assert.That(ok, Is.True);
             Assert.That(normalized, Is.EqualTo("SELECT @x"));
-            Assert.That(setup, Is.EqualTo(new[] { "DECLARE @x INT", "SET @x = 1" }));
+            Assert.That(setup, Is.EqualTo(new[] { "DECLARE @x INT;", "SET @x = 1;" }));
             Assert.That(finish, Is.Empty);
         });
     }

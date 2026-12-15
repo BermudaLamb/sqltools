@@ -28,4 +28,20 @@ public class ParsedCteTests
 
         Assert.That(OneLine(QueryBreakdown.Parse(Recursive).GetSql()), Is.EqualTo(Recursive));
     }
+
+    [Test]
+    public void Parse_CteAfterASetupStatement_KeepsBoth()
+    {
+        const string AfterSetup = "SET x = 1; WITH a (n) AS (SELECT 1) SELECT n FROM a WHERE n > 0";
+
+        var query = QueryBreakdown.Parse(AfterSetup);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "SET x = 1;" }));
+            Assert.That(query.SelectClause.Clause?.Trim(), Is.EqualTo("n"));
+            Assert.That(query.WhereClause.Clause?.Trim(), Is.EqualTo("n > 0"));
+            Assert.That(OneLine(query.GetSql()), Is.EqualTo(AfterSetup));
+        });
+    }
 }

@@ -48,7 +48,7 @@ internal static class SqliteParsing
             var main = statements.FindLastIndex(statement => SqliteText.FirstWord(statement) != "DROP");
             if (main < 0 || !statements.Take(main).All(IsSetup) || read(SqliteText.QuoteNames(statements[main])) is not { } parsed) return false;
 
-            parsed.SetupClauses = statements.GetRange(0, main);
+            parsed.SetupClauses = statements.GetRange(0, main).ConvertAll(Terminated);
             parsed.FinishClauses = new ArrayList(statements.Skip(main + 1).ToList());
             parsed.RawSql = sql.Trim();
             result = parsed;

@@ -38,4 +38,38 @@ public class ParsedCteTests
 
         Assert.That(((QueryBreakdown)query.Clone()).GetSql(), Is.EqualTo(query.GetSql()));
     }
+
+    [Test]
+    public void Parse_CteAfterASetupStatement_KeepsBoth()
+    {
+        const string AfterSetup = "DECLARE @x INT = 1; WITH a (n) AS (SELECT 1) SELECT n FROM a WHERE n > 0";
+
+        var query = QueryBreakdown.Parse(AfterSetup);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "DECLARE @x INT = 1;" }));
+            Assert.That(query.SelectClause.Clause?.Trim(), Is.EqualTo("n"));
+            Assert.That(query.WhereClause.Clause?.Trim(), Is.EqualTo("n > 0"));
+            Assert.That(OneLine(query.GetSql()), Is.EqualTo(AfterSetup));
+        });
+    }
+
+    [Test]
+    public void Parse_SemicolonBeforeWith_IsLeftOut()
+        => Assert.That(OneLine(QueryBreakdown.Parse($";{Sql}").GetSql()), Is.EqualTo(Sql));
+
+    [Test]
+    public void Parse_ViewOfACte_LeadsIntoTheQuery()
+    {
+        const string View = "CREATE VIEW v AS WITH [my cte] AS (SELECT 1 AS n) SELECT n FROM [my cte]";
+
+        var query = QueryBreakdown.Parse(View);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "CREATE VIEW v AS" }));
+            Assert.That(OneLine(query.GetSql()), Is.EqualTo(View));
+        });
+    }
 }

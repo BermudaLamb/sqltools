@@ -44,7 +44,7 @@ public class QueryBreakdownTests
 
     [Test]
     public void Parse_StillTakesOffSetupStatements() =>
-        Assert.That(QueryBreakdown.Parse("SET @a = 1; SELECT @a").SetupClauses, Is.EqualTo(new[] { "SET @a = 1" }));
+        Assert.That(QueryBreakdown.Parse("SET @a = 1; SELECT @a").SetupClauses, Is.EqualTo(new[] { "SET @a = 1;" }));
 
     [Test]
     public void GetFormattedSql_ReadsMySqlsCommentsStringsAndOperators()

@@ -172,7 +172,8 @@ public class QueryBreakdownTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "PRAGMA foreign_keys = ON" }));
+            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "PRAGMA foreign_keys = ON;" }));
+            Assert.That(query.GetSql(), Does.Contain("PRAGMA foreign_keys = ON;"));
             Assert.That(query.FinishClauses.Cast<string>(), Is.EqualTo(new[] { "DROP TABLE t" }));
             Assert.That(query.RawSql, Is.EqualTo(sql));
         });

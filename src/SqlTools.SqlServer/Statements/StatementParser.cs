@@ -35,6 +35,13 @@ public class StatementParser
     private static readonly Regex NormalizePatternWithEscapes = new(
         $"(?<quoted>{QuotedTextWithEscapes}){CommentOrSpace}", RegexOptions.Singleline, RegexDefaults.MatchTimeout);
 
+    private static readonly Regex LeadingSemicolons = new(@"^[\s;]+", RegexOptions.None, RegexDefaults.MatchTimeout);
+
+    // #218: where a query starts: at a CTE's WITH, as in WITH a (x) AS (, or at the first SELECT.
+    private static readonly Regex QueryStart = new(
+        @"\bWITH\s+(?:RECURSIVE\s+)?(?:[\w$#@]+|""[^""]+""|\[[^\]]+\]|`[^`]+`)\s*(?:\([^()]*\)\s*)?AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\(|\bSELECT\b",
+        RegexOptions.IgnoreCase, RegexDefaults.MatchTimeout);
+
     #endregion
 
     #region Normalization Methods
@@ -199,34 +206,40 @@ public class StatementParser
         return new[] { "CREATE", "DECLARE", "SET" };
     }
 
+    /// <summary>
+    /// Takes off the statements before the query, such as DECLARE, SET and CREATE TABLE. The query starts at its WITH
+    /// when it has CTEs (#218), and otherwise at its SELECT. A semicolon before the first statement is left out, as in
+    /// <c>;WITH a AS (...)</c>.
+    /// </summary>
+    /// <param name="sql">The SQL.</param>
+    /// <param name="setupClauses">Where the setup statements go, each with the semicolon that ended it.</param>
+    /// <returns>The SQL from its query on.</returns>
     public virtual string ExtractSetupClauses(string sql, List<string> setupClauses)
     {
-        // Look for common setup patterns like CREATE TABLE, DECLARE, etc.
-        var setupKeywords = GetSetupKeywords();
+        ArgumentNullException.ThrowIfNull(sql);
+        ArgumentNullException.ThrowIfNull(setupClauses);
 
-        // Simple extraction: look for statements before the main SELECT
-        var selectIndex = Regex.Match(
-            sql, @"\bSELECT\b", RegexOptions.IgnoreCase, RegexDefaults.MatchTimeout).Index;
-
-        if (selectIndex > 0)
+        sql = LeadingSemicolons.Replace(sql, string.Empty);
+        var queryIndex = QueryStart.Match(sql).Index;
+        var beforeQuery = sql[..queryIndex].Trim();
+        if (!GetSetupKeywords().Any(keyword => beforeQuery.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)))
         {
-            var beforeSelect = sql.Substring(0, selectIndex).Trim();
-            var matchingKeyword = setupKeywords.FirstOrDefault(keyword =>
-                beforeSelect.StartsWith(keyword, StringComparison.OrdinalIgnoreCase));
+            return sql;
+        }
 
-            if (matchingKeyword != null)
+        // Simplified: a semicolon in a string ends a statement too. The last piece has no semicolon of its own when
+        // it leads into the query, as CREATE VIEW v AS does.
+        var pieces = beforeQuery.Split(semicolonSeparator);
+        for (var i = 0; i < pieces.Length; i++)
+        {
+            var statement = pieces[i].Trim();
+            if (statement.Length > 0)
             {
-                // Extract setup clauses (simplified - would need more robust parsing for production)
-                var statements = beforeSelect.Split(semicolonSeparator, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(stmt => stmt.Trim())
-                    .Where(trimmed => !string.IsNullOrEmpty(trimmed));
-
-                setupClauses.AddRange(statements);
-                return sql.Substring(selectIndex);
+                setupClauses.Add(i < pieces.Length - 1 ? $"{statement};" : statement);
             }
         }
 
-        return sql;
+        return sql[queryIndex..];
     }
 
     /// <summary>
