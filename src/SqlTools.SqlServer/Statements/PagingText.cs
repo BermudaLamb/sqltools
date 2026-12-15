@@ -95,7 +95,8 @@ internal static class PagingText
             : count;
     }
 
-    // Where each OFFSET, FETCH or LIMIT word starts, outside brackets, strings and quoted names.
+    // Where each OFFSET, FETCH or LIMIT word starts, outside brackets, strings and quoted names. A parameter
+    // can have the same name, as in LIMIT :limit (#211).
     private static List<int> KeywordStarts(string text)
     {
         var starts = new List<int>();
@@ -115,7 +116,7 @@ internal static class PagingText
             {
                 depth--;
             }
-            else if (depth == 0 && (i == 0 || !IsWordPart(text[i - 1])) && KeywordAt(text, i))
+            else if (depth == 0 && (i == 0 || !(IsWordPart(text[i - 1]) || text[i - 1] == ':')) && KeywordAt(text, i))
             {
                 starts.Add(i);
             }

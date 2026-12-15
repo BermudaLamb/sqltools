@@ -21,6 +21,11 @@ public class StatementParser : SqlServerStatementParser
 
     #endregion
 
+    /// <summary>
+    /// Snowflake's strings have backslash escapes, such as <c>'it\'s'</c>.
+    /// </summary>
+    protected override bool HasBackslashEscapes => true;
+
     #region Clause Extraction Methods
 
     /// <summary>

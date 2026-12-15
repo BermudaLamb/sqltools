@@ -24,12 +24,28 @@ public class StatementParser
     private static readonly char[] separator = new[] { '\r', '\n' };
     private static readonly char[] semicolonSeparator = new[] { ';' };
 
+    // #210: quoted text, then comments, then whitespace. Text matched as quoted is left as it is.
+    private const string QuotedText = @"'[^']*'|""[^""]*""|\[[^\]\r\n]*\]";
+    private const string QuotedTextWithEscapes = @"'(?:[^'\\]|\\.)*'|""[^""]*""";
+    private const string CommentOrSpace = @"|(?<comment>--[^\r\n]*|/\*.*?\*/)|(?<space>\s+)";
+
+    private static readonly Regex NormalizePattern = new(
+        $"(?<quoted>{QuotedText}){CommentOrSpace}", RegexOptions.Singleline, RegexDefaults.MatchTimeout);
+
+    private static readonly Regex NormalizePatternWithEscapes = new(
+        $"(?<quoted>{QuotedTextWithEscapes}){CommentOrSpace}", RegexOptions.Singleline, RegexDefaults.MatchTimeout);
+
     #endregion
 
     #region Normalization Methods
 
     /// <summary>
-    /// Normalizes SQL by removing comments and extra whitespace.
+    /// Whether a backslash escapes the next character in a string, as in <c>'it\'s'</c>. False in T-SQL.
+    /// </summary>
+    protected virtual bool HasBackslashEscapes => false;
+
+    /// <summary>
+    /// Normalizes SQL by removing comments and extra whitespace. Text in quotes is left as it is (#210).
     /// </summary>
     /// <param name="sql">The SQL statement to normalize.</param>
     /// <returns>The normalized SQL statement.</returns>
@@ -38,23 +54,42 @@ public class StatementParser
         // Remove SQL comments before processing
         sql = RemoveSqlComments(sql);
         // Replace multiple whitespace/newlines with single space
-        sql = Regex.Replace(sql, @"\s+", " ", RegexOptions.None, RegexDefaults.MatchTimeout);
+        sql = ReplaceOutsideQuotes(sql, _ => " ");
         return sql.Trim();
     }
 
     /// <summary>
-    /// Normalizes SQL whitespace while preserving comments.
+    /// Normalizes SQL whitespace while preserving comments and line breaks. Text in quotes is left as it is (#210).
     /// </summary>
     /// <param name="sql">The SQL statement to normalize.</param>
     /// <returns>The normalized SQL statement with comments preserved.</returns>
     public virtual string NormalizeSqlPreservingComments(string sql)
     {
-        // Replace multiple spaces/tabs with single space, but preserve newlines for comment handling
-        sql = Regex.Replace(sql, @"[ \t]+", " ", RegexOptions.None, RegexDefaults.MatchTimeout);
-        // Remove leading/trailing whitespace from each line
-        var lines = sql.Split(separator, StringSplitOptions.None);
-        sql = string.Join("\n", lines.Select(line => line.Trim()));
-        return sql.Trim();
+        // One space for a run of them, but line breaks are kept: they end -- comments.
+        return ReplaceOutsideQuotes(sql, SpaceOrLineBreaks).Trim();
+    }
+
+    // Replaces each run of whitespace outside quotes, and inside comments.
+    private string ReplaceOutsideQuotes(string sql, Func<string, string> replaceSpace)
+    {
+        var pattern = HasBackslashEscapes ? NormalizePatternWithEscapes : NormalizePattern;
+        return pattern.Replace(sql, match =>
+        {
+            if (match.Groups["space"].Success)
+            {
+                return replaceSpace(match.Value);
+            }
+
+            return match.Groups["comment"].Success
+                ? Regex.Replace(match.Value, @"\s+", space => replaceSpace(space.Value), RegexOptions.None, RegexDefaults.MatchTimeout).TrimEnd()
+                : match.Value;
+        });
+    }
+
+    private static string SpaceOrLineBreaks(string space)
+    {
+        var lineBreaks = space.Count(c => c is '\r' or '\n');
+        return lineBreaks > 0 ? new string('\n', lineBreaks) : " ";
     }
 
     /// <summary>
