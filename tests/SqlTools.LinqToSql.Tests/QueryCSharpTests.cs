@@ -449,6 +449,31 @@ public class QueryCSharpTests
     }
 
     [Test]
+    public void An_Oracle_query_writes_its_namespace_bind_parameters_and_paging()
+    {
+        // #170: Oracle's QueryBreakdown names its own namespace, and its :name parameters are variables.
+        var oracle = SqlTools.Breakdowns.Oracle.QueryBreakdown.Parse(
+            "SELECT e.id, e.name FROM employees e WHERE e.dept_id = :dept ORDER BY e.name OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY");
+        oracle.AddParameter("dept", 20);
+
+        var code = oracle.ToQueryBreakdownCode();
+        var linq = oracle.ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.Oracle;\n"));
+            Assert.That(code, Does.Contain("query.OrderByClause.Clause = \"e.name\";"));
+            Assert.That(code, Does.Contain("query.OffsetClause.Clause = \"10\";"));
+            Assert.That(code, Does.Contain("query.FetchClause.Clause = \"5\";"));
+            Assert.That(code, Does.Contain("query.AddParameter(\":dept\", 20);"));
+            Assert.That(linq.Code, Does.Contain("var dept = 20;\n"));
+            Assert.That(linq.Code, Does.Contain("e.dept_id == dept"));
+            Assert.That(linq.Code, Does.EndWith("\n    .Skip(10)\n    .Take(5);"), linq.Code);
+            Assert.That(linq.NotInLinq, Is.Empty, linq.Code);
+        });
+    }
+
+    [Test]
     public void QueryBreakdown_code_adds_a_CTE_that_reads_back()
     {
         var query = Query("""

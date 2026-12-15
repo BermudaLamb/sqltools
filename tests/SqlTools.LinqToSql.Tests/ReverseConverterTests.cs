@@ -4,6 +4,7 @@ using SqlTools.Builders.LinqToSql;
 using SqlTools.Converters.LinqToSql;
 using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
+using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
@@ -359,6 +360,107 @@ public class ReverseConverterTests
             Assert.That(resultSqlServer1, Is.SameAs(sqlServerBreakdown));
             Assert.That(resultSqlServer2, Is.SameAs(sqlServerBreakdown));
         });
+    }
+
+    #endregion
+
+    #region Oracle Conversion Tests (#170)
+
+    private const string OracleSql = "SELECT id, name FROM employees WHERE dept_id = :dept ORDER BY name OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY";
+
+    [Test]
+    public void ToLinqQueryBreakdown_FromOracle_PreservesAllClausesAndPaging()
+    {
+        var oracle = OracleBreakdown.Parse(OracleSql);
+
+        var linq = oracle.ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.SelectClause.Clause, Contains.Substring("name"));
+            Assert.That(linq.FromClause.Clause, Is.EqualTo("employees"));
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = :dept"));
+            Assert.That(linq.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(linq.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+        });
+    }
+
+    [Test]
+    public void ToLinqQueryBreakdown_FromOracle_WithNullInput_ThrowsArgumentNullException()
+    {
+        OracleBreakdown? oracle = null;
+
+#pragma warning disable CS8604 // Possible null reference argument.
+        Assert.Throws<ArgumentNullException>(() => oracle.ToLinqQueryBreakdown());
+#pragma warning restore CS8604 // Possible null reference argument.
+    }
+
+    [Test]
+    public void ConvertToDialect_OracleToSqlServer_KeepsItsParametersTextAndPaging()
+    {
+        var oracle = OracleBreakdown.Parse(OracleSql);
+
+        var result = oracle.ConvertToDialect("sqlserver");
+
+        Assert.That(result, Is.TypeOf<QueryBreakdown>());
+        var sqlServer = (QueryBreakdown)result;
+        Assert.Multiple(() =>
+        {
+            Assert.That(sqlServer.WhereClause.Clause, Is.EqualTo("dept_id = :dept"));
+            Assert.That(sqlServer.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(sqlServer.FetchClause.Clause, Is.EqualTo("5"));
+        });
+    }
+
+    [Test]
+    public void ConvertToDialect_FromOracle_ReachesEveryDialect()
+    {
+        var oracle = OracleBreakdown.Parse(OracleSql);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(oracle.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(oracle.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(oracle.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(oracle.ConvertToDialect("Oracle"), Is.SameAs(oracle));
+        });
+        Assert.Throws<ArgumentException>(() => oracle.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_ToOracle_FromEveryDialect()
+    {
+        var sqlServer = new QueryBreakdown("Id, Name", "Users", "IsActive = 1");
+        sqlServer.OffsetClause.Clause = "20";
+        sqlServer.FetchClause.Clause = "10";
+        var postgres = new PostgreSqlBreakdown();
+        postgres.SelectClause.Clause = "id";
+        postgres.FromClause.Clause = "users";
+        var snowflake = new SnowflakeBreakdown();
+        snowflake.SelectClause.Clause = "ID";
+        snowflake.FromClause.Clause = "USERS";
+
+        var fromSqlServer = sqlServer.ConvertToDialect("ORACLE");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fromSqlServer, Is.TypeOf<OracleBreakdown>());
+            Assert.That(((OracleBreakdown)fromSqlServer).OffsetClause.Clause, Is.EqualTo("20"));
+            Assert.That(((OracleBreakdown)fromSqlServer).FetchClause.Clause, Is.EqualTo("10"));
+            Assert.That(postgres.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(snowflake.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+        });
+    }
+
+    [Test]
+    public void ConvertToDialect_WithNullOracleBreakdown_ThrowsArgumentNullException()
+    {
+        OracleBreakdown? oracle = null;
+
+#pragma warning disable CS8604 // Possible null reference argument.
+        Assert.Throws<ArgumentNullException>(() => oracle.ConvertToDialect("sqlserver"));
+#pragma warning restore CS8604 // Possible null reference argument.
     }
 
     #endregion

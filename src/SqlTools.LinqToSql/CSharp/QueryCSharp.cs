@@ -116,7 +116,7 @@ public static class QueryCSharp
     {
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
-        // #75: the dialect's own namespace; PostgreSQL's and Snowflake's QueryBreakdown derive from SQL Server's.
+        // #75, #170: the dialect's own namespace; PostgreSQL's, Snowflake's and Oracle's QueryBreakdown derive from SQL Server's.
         var text = new StringBuilder($"using {query.GetType().Namespace};\n\n// The query as a QueryBreakdown, clause by clause.\n");
         var arguments = new List<string>();
         void Argument(string name, string? clause)

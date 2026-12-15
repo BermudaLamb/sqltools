@@ -903,6 +903,55 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToOracleBreakdown_CopiesAllClausesAndPaging()
+    {
+        // #170: every clause, OFFSET and FETCH included, with its comment.
+        var breakdown = new LinqQueryBreakdown("id, name", "employees", "dept_id = :dept");
+        breakdown.GroupByClause.Clause = "id, name";
+        breakdown.HavingClause.Clause = "COUNT(*) > 1";
+        breakdown.OrderByClause.Clause = "name";
+        breakdown.OffsetClause.Clause = "10";
+        breakdown.FetchClause.Clause = "5";
+        breakdown.FetchClause.Comment = "-- a page of five";
+
+        var oracle = breakdown.ConvertToOracleBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(oracle, Is.TypeOf<SqlTools.Breakdowns.Oracle.QueryBreakdown>());
+            Assert.That(oracle.SelectClause.Clause, Is.EqualTo(breakdown.SelectClause.Clause));
+            Assert.That(oracle.FromClause.Clause, Is.EqualTo(breakdown.FromClause.Clause));
+            Assert.That(oracle.WhereClause.Clause, Is.EqualTo(breakdown.WhereClause.Clause));
+            Assert.That(oracle.GroupByClause.Clause, Is.EqualTo("id, name"));
+            Assert.That(oracle.HavingClause.Clause, Is.EqualTo("COUNT(*) > 1"));
+            Assert.That(oracle.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(oracle.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(oracle.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(oracle.FetchClause.Comment, Is.EqualTo("-- a page of five"));
+        });
+    }
+
+    [Test]
+    public void ToOracleSql_WritesOraclesPaging()
+    {
+        // #170: Oracle allows FETCH without OFFSET or ORDER BY; SQL Server needs both.
+        var breakdown = new LinqQueryBreakdown("id, name", "employees", "dept_id = :dept");
+        breakdown.FetchClause.Clause = "5";
+
+        var oracle = breakdown.ToOracleSql();
+        var sqlServer = breakdown.ToSqlServerSql();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(oracle, Does.Contain("FETCH NEXT 5 ROWS ONLY"));
+            Assert.That(oracle, Does.Not.Contain("OFFSET"));
+            Assert.That(oracle, Does.Not.Contain("(SELECT NULL)"));
+            Assert.That(oracle, Does.Contain(":dept"));
+            Assert.That(sqlServer, Does.Contain("OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqlServerBreakdown_InstancesAreIndependent()
     {
         // Arrange

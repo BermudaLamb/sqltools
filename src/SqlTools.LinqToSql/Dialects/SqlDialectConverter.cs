@@ -14,6 +14,9 @@ public enum SqlDialect
 
     /// <summary>Snowflake.</summary>
     Snowflake,
+
+    /// <summary>Oracle (12c and later) (#170).</summary>
+    Oracle,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -24,9 +27,10 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 
 /// <summary>
 /// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
-/// OFFSET), quoted names, parameters, the default schema and common functions. It rewrites only the
-/// tokens that differ, so comments and layout are kept. Anything with no direct form in the target
-/// dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
+/// OFFSET), quoted names, parameters, the default schema and common functions, with Oracle's DUAL and
+/// SYSDATE (#170). It rewrites only the tokens that differ, so comments and layout are kept. Anything
+/// with no direct form in the target dialect is kept as written and listed in
+/// <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
 public static class SqlDialectConverter
 {
@@ -52,6 +56,7 @@ public static class SqlDialectConverter
     {
         SqlDialect.SqlServer => "SQL Server",
         SqlDialect.PostgreSql => "PostgreSQL",
+        SqlDialect.Oracle => "Oracle",
         _ => "Snowflake",
     };
 
@@ -63,11 +68,19 @@ public static class SqlDialectConverter
             "year", "quarter", "month", "week", "day", "hour", "minute", "second",
         };
 
+        // The words that end a SELECT's column list, where an Oracle SELECT without FROM gets FROM DUAL.
+        private static readonly HashSet<string> SelectListEnds = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "WHERE", "GROUP", "HAVING", "ORDER", "UNION", "INTERSECT", "EXCEPT", "MINUS", "OFFSET", "FETCH", "LIMIT",
+        };
+
         public List<string> Converted { get; } = [];
 
         public List<string> Kept { get; } = [];
 
         private bool ToSqlServer => to == SqlDialect.SqlServer;
+
+        private bool ToOracle => to == SqlDialect.Oracle;
 
         private void Change(string note)
         {
@@ -86,6 +99,9 @@ public static class SqlDialectConverter
             public bool OrderBy { get; set; }
             public string? Limit { get; set; }
             public int LastEnd { get; set; } = -1;
+
+            // An Oracle SELECT that has had no FROM yet: it gets FROM DUAL where its column list ends (#170).
+            public bool NeedsFrom { get; set; }
         }
 
         private readonly record struct Edit(int Start, int End, string Text);
@@ -120,10 +136,13 @@ public static class SqlDialectConverter
                 if (t.Kind == SqlTokenKind.Word)
                 {
                     i = RewriteWord(sql, tokens, i, scope, edits);
+
+                    // Past all it read, such as a call's closing bracket, so FROM DUAL or a LIMIT goes after it.
+                    scope.LastEnd = tokens[i].End;
                 }
                 else
                 {
-                    RewriteOther(sql, tokens, i, edits);
+                    RewriteOther(sql, tokens, i, scope, edits);
                 }
             }
 
@@ -132,7 +151,7 @@ public static class SqlDialectConverter
         }
 
         // A quoted name, parameter or symbol at tokens[i].
-        private void RewriteOther(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
+        private void RewriteOther(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
             var t = tokens[i];
             var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
@@ -147,6 +166,8 @@ public static class SqlDialectConverter
                     if (previous is not { } at || !at.IsSymbol("@") || at.End != t.Start) Parameter(t, edits);
                     break;
                 case SqlTokenKind.Symbol:
+                    // A ; ends the statement, and so an Oracle SELECT's column list.
+                    DualBefore(t.IsSymbol(";"), scope, previous, edits);
                     Symbol(t, previous, next, edits);
                     break;
             }
@@ -159,9 +180,15 @@ public static class SqlDialectConverter
             var t = tokens[i];
             var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
             var previous = i > 0 ? tokens[i - 1] : (SqlToken?)null;
+            DualBefore(SelectListEnds.Contains(t.Value), scope, previous, edits);
             if (t.Is("SELECT"))
             {
                 return SelectStart(sql, tokens, i, scope, edits);
+            }
+
+            if (t.Is("FROM"))
+            {
+                return From(tokens, i, scope, edits);
             }
 
             if (t.Is("ORDER") && next is { } by && by.Is("BY"))
@@ -191,6 +218,7 @@ public static class SqlDialectConverter
             var after = i + 1;
             if (after < tokens.Count && (tokens[after].Is("DISTINCT") || tokens[after].Is("ALL"))) after++;
             scope.AfterSelect = tokens[after - 1].End;
+            scope.NeedsFrom = ToOracle;
             if (after < tokens.Count && tokens[after].Is("TOP") && !ToSqlServer)
             {
                 return Top(sql, tokens, after, scope, edits) - 1;
@@ -211,12 +239,52 @@ public static class SqlDialectConverter
             return text.ToString();
         }
 
-        private static void CloseScope(Scope scope, List<Edit> edits, string gap)
+        // The end of a SELECT's scope: its LIMIT, and before it, an Oracle SELECT's FROM DUAL. Edits at
+        // one place are applied last first, so the one added second comes first in the text.
+        private void CloseScope(Scope scope, List<Edit> edits, string gap)
         {
-            if (scope.Limit is not null && scope.LastEnd >= 0)
+            if (scope.LastEnd < 0) return;
+            if (scope.Limit is not null)
             {
                 edits.Add(new Edit(scope.LastEnd, scope.LastEnd, gap + scope.Limit));
             }
+
+            if (scope.NeedsFrom) AddDual(scope, scope.LastEnd, edits);
+        }
+
+        // ---- Oracle's DUAL (#170) ----
+
+        // FROM: the SELECT has its table. FROM DUAL is Oracle's (and Snowflake's) for no table, so it is
+        // dropped for SQL Server and PostgreSQL, whose SELECT needs no FROM. Returns the index of the last token it read.
+        private int From(List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
+        {
+            scope.NeedsFrom = false;
+            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql;
+            if (!dropsDual || i + 1 >= tokens.Count || !tokens[i + 1].Is("DUAL"))
+            {
+                return i;
+            }
+
+            edits.Add(new Edit(i > 0 ? tokens[i - 1].End : tokens[i].Start, tokens[i + 1].End, string.Empty));
+            Change("FROM DUAL dropped");
+            return i + 1;
+        }
+
+        // An Oracle SELECT without FROM gets FROM DUAL after the token before where its column list ends:
+        // a word such as WHERE or UNION, or a ;.
+        private void DualBefore(bool endsList, Scope scope, SqlToken? previous, List<Edit> edits)
+        {
+            if (endsList && scope.NeedsFrom && previous is { } last)
+            {
+                AddDual(scope, last.End, edits);
+            }
+        }
+
+        private void AddDual(Scope scope, int at, List<Edit> edits)
+        {
+            scope.NeedsFrom = false;
+            edits.Add(new Edit(at, at, " FROM DUAL"));
+            Change("FROM DUAL added: an Oracle SELECT needs a FROM");
         }
 
         // ---- Names, parameters and symbols ----
@@ -254,6 +322,11 @@ public static class SqlDialectConverter
             {
                 written = $":p{name}";
             }
+            else if (ToOracle && sigil == '$')
+            {
+                // Oracle binds by position as :1, :2 (#170).
+                written = $":{name}";
+            }
 
             if (written is null) return;
             edits.Add(new Edit(t.Start, t.End, written));
@@ -273,34 +346,85 @@ public static class SqlDialectConverter
                 edits.Add(new Edit(t.Start, t.End, "||"));
                 Change("+ → || to join text");
             }
-            else if (t.Value == "::" && ToSqlServer)
+            else if (t.Value == "::" && (ToSqlServer || ToOracle))
             {
-                Keep("A :: cast has no SQL Server form, so it is kept as written. SQL Server would use CAST(value AS type).");
+                Keep($"A :: cast has no {Name(to)} form, so it is kept as written. {Name(to)} would use CAST(value AS type).");
             }
         }
 
         private void Word(List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var t = tokens[i];
-            var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
-            var isSchema = next is { } dot && dot.IsSymbol(".") && i + 2 < tokens.Count
-                && tokens[i + 2].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName
-                && !(i + 3 < tokens.Count && tokens[i + 3].IsSymbol("."));
-            if (isSchema && ToSqlServer && t.Value.Equals("public", StringComparison.OrdinalIgnoreCase))
+            if (IsSchema(tokens, i) && Schema(tokens, i, edits))
             {
-                edits.Add(new Edit(t.Start, t.End, "dbo"));
-                Change($"{t.Value} → dbo");
                 return;
             }
 
-            if (isSchema && !ToSqlServer && from == SqlDialect.SqlServer && t.Value.Equals("dbo", StringComparison.OrdinalIgnoreCase))
+            if ((t.Is("SYSDATE") || t.Is("SYSTIMESTAMP")) && !ToOracle)
+            {
+                SysDate(t, edits);
+            }
+            else
+            {
+                KeepWord(t);
+            }
+        }
+
+        // A name before a dot and one more name, as dbo in dbo.Orders, but not a in a.b.c.
+        private static bool IsSchema(List<SqlToken> tokens, int i) =>
+            i + 2 < tokens.Count && tokens[i + 1].IsSymbol(".")
+            && tokens[i + 2].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedName
+            && !(i + 3 < tokens.Count && tokens[i + 3].IsSymbol("."));
+
+        // The default schema: dbo for SQL Server, public for the others, and none for Oracle, whose
+        // default is the user's own (#170). True when it was rewritten.
+        private bool Schema(List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var t = tokens[i];
+            var dbo = t.Value.Equals("dbo", StringComparison.OrdinalIgnoreCase);
+            var isPublic = t.Value.Equals("public", StringComparison.OrdinalIgnoreCase);
+            var first = i == 0 || !tokens[i - 1].IsSymbol(".");
+            if (ToOracle && first && (dbo || isPublic))
+            {
+                edits.Add(new Edit(t.Start, tokens[i + 1].End, string.Empty));
+                Change($"{t.Value}. dropped: Oracle's default schema is the user's own");
+                return true;
+            }
+
+            if (ToSqlServer && isPublic)
+            {
+                edits.Add(new Edit(t.Start, t.End, "dbo"));
+                Change($"{t.Value} → dbo");
+                return true;
+            }
+
+            if (!ToSqlServer && !ToOracle && from == SqlDialect.SqlServer && dbo)
             {
                 var schema = to == SqlDialect.Snowflake ? "PUBLIC" : "public";
                 edits.Add(new Edit(t.Start, t.End, schema));
                 Change($"dbo → {schema}");
-                return;
+                return true;
             }
 
+            return false;
+        }
+
+        // Oracle's SYSDATE and SYSTIMESTAMP, written without brackets, as the target's current time (#170).
+        private void SysDate(SqlToken t, List<Edit> edits)
+        {
+            var now = to switch
+            {
+                SqlDialect.SqlServer => "GETDATE()",
+                SqlDialect.PostgreSql => "NOW()",
+                _ => "CURRENT_TIMESTAMP()",
+            };
+            edits.Add(new Edit(t.Start, t.End, now));
+            Change($"{t.Value.ToUpperInvariant()} → {now}");
+        }
+
+        // A word with no form in the target dialect, kept as written with why.
+        private void KeepWord(SqlToken t)
+        {
             if (ToSqlServer && (t.Is("ILIKE") || t.Is("INTERVAL") || t.Is("QUALIFY")))
             {
                 Keep($"{t.Value.ToUpperInvariant()} has no SQL Server form, so it is kept as written.");
@@ -309,11 +433,64 @@ public static class SqlDialectConverter
             {
                 Keep("QUALIFY has no PostgreSQL form, so it is kept as written. PostgreSQL would filter a subquery instead.");
             }
+            else if (ToOracle && (t.Is("ILIKE") || t.Is("QUALIFY")))
+            {
+                Keep($"{t.Value.ToUpperInvariant()} has no Oracle form, so it is kept as written.");
+            }
+            else if (!ToOracle && t.Is("ROWNUM"))
+            {
+                Keep($"ROWNUM has no {Name(to)} form, so it is kept as written.");
+            }
         }
 
         // ---- Functions ----
 
         private int Function(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var oracle = ToOracle ? OracleFunction(sql, tokens, i, edits) : -1;
+            return oracle >= 0 ? oracle : CommonFunction(sql, tokens, i, edits);
+        }
+
+        // To Oracle (#170): NVL for ISNULL and IFNULL, SYSDATE and SYSTIMESTAMP for the current time, and what
+        // has no direct form kept as written. Returns where to go on, or -1 for a function the others handle.
+        private int OracleFunction(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var t = tokens[i];
+            var close = SqlQueryModel.Close(tokens, i + 1);
+            var name = t.Value.ToUpperInvariant();
+            switch (name)
+            {
+                case "ISNULL" or "IFNULL":
+                    edits.Add(new Edit(t.Start, t.End, "NVL"));
+                    Change($"{name}() → NVL()");
+                    return i + 1;
+                case "GETDATE" or "GETUTCDATE" or "SYSDATETIME":
+                    return NoBrackets(tokens, i, close, "SYSDATE", edits);
+                case "NOW" or "CURRENT_TIMESTAMP":
+                    return NoBrackets(tokens, i, close, "SYSTIMESTAMP", edits);
+                case "IIF" or "DATEADD" or "DATEDIFF" or "DATEPART" or "DATENAME" or "EOMONTH" or "CONVERT" or "TRY_CONVERT" or "CHARINDEX":
+                    Keep($"{SqlText.Between(sql, tokens, i, close)} has no direct Oracle form, so it is kept as written.");
+                    return i + 1;
+                default:
+                    return -1;
+            }
+        }
+
+        // A call with no arguments, as GETDATE(), written as a word without brackets, as SYSDATE. One with
+        // arguments, as CURRENT_TIMESTAMP(3), is left to the others: -1.
+        private int NoBrackets(List<SqlToken> tokens, int i, int close, string word, List<Edit> edits)
+        {
+            if (close != i + 2 || !tokens[close].IsSymbol(")"))
+            {
+                return -1;
+            }
+
+            edits.Add(new Edit(tokens[i].Start, tokens[close].End, word));
+            Change($"{tokens[i].Value.ToUpperInvariant()}() → {word}");
+            return close + 1;
+        }
+
+        private int CommonFunction(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var t = tokens[i];
             var close = SqlQueryModel.Close(tokens, i + 1);
@@ -365,7 +542,7 @@ public static class SqlDialectConverter
                 case "EOMONTH" or "CONVERT" or "TRY_CONVERT" or "DATENAME" when to == SqlDialect.Snowflake:
                     Keep($"{call} has no direct {Name(to)} form, so it is kept as written.");
                     break;
-                case "DATE_TRUNC" or "TO_CHAR" or "TO_DATE" or "STRPOS" or "ARRAY_AGG" or "LISTAGG" or "GENERATE_SERIES" or "SPLIT_PART" when ToSqlServer:
+                case "DATE_TRUNC" or "TO_CHAR" or "TO_DATE" or "STRPOS" or "ARRAY_AGG" or "LISTAGG" or "GENERATE_SERIES" or "SPLIT_PART" or "DECODE" or "NVL2" when ToSqlServer:
                     Keep($"{call} has no direct SQL Server form, so it is kept as written.");
                     break;
             }
@@ -426,8 +603,9 @@ public static class SqlDialectConverter
             var end = following?.Start ?? tokens[last].End;
             edits.Add(new Edit(tokens[at].Start, end, string.Empty));
             var original = SqlText.Between(sql, tokens, at, last);
-            scope.Limit = $"LIMIT {count}";
-            Change($"{original} → LIMIT {count}");
+            // #170: Oracle 12c pages with FETCH FIRST, after ORDER BY as LIMIT is.
+            scope.Limit = ToOracle ? $"FETCH FIRST {count} ROWS ONLY" : $"LIMIT {count}";
+            Change($"{original} → {scope.Limit}");
             return last + 1;
         }
 
@@ -439,6 +617,10 @@ public static class SqlDialectConverter
             if (ToSqlServer)
             {
                 PagingToSqlServer(tokens, i, tail, original, scope, edits);
+            }
+            else if (ToOracle)
+            {
+                PagingToOracle(tokens, i, tail, original, edits);
             }
             else
             {
@@ -515,11 +697,32 @@ public static class SqlDialectConverter
             }
 
             var text = string.Join(' ', new[] { tail.Limit is null ? null : $"LIMIT {tail.Limit}", tail.Offset is null ? null : $"OFFSET {tail.Offset}" }.OfType<string>());
-            if (text != original)
+            ReplacePaging(tokens, i, last, original, text, edits);
+        }
+
+        // To Oracle (#170): OFFSET n ROWS FETCH NEXT m ROWS ONLY, or FETCH FIRST m ROWS ONLY alone, as
+        // 12c writes them; SQL Server's own OFFSET … FETCH is already one. LIMIT ALL is no limit at all.
+        private void PagingToOracle(List<SqlToken> tokens, int i, PagingTail tail, string original, List<Edit> edits)
+        {
+            var first = tail.Offset is null ? "FIRST" : "NEXT";
+            var offset = tail.Offset is null ? null : $"OFFSET {tail.Offset} ROWS";
+            var fetch = tail.Limit is null ? null : $"FETCH {first} {tail.Limit} ROWS ONLY";
+            var text = string.Join(' ', new[] { offset, fetch }.OfType<string>());
+            ReplacePaging(tokens, i, tail.Last, original, text, edits);
+        }
+
+        // Puts text in place of the paging tail from tokens[i] to tokens[last], unless it is the same; empty
+        // text takes the space before the tail with it.
+        private void ReplacePaging(List<SqlToken> tokens, int i, int last, string original, string text, List<Edit> edits)
+        {
+            if (text == original)
             {
-                edits.Add(new Edit(tokens[i].Start, tokens[last].End, text));
-                Change($"{original} → {text}");
+                return;
             }
+
+            var start = text.Length == 0 && i > 0 ? tokens[i - 1].End : tokens[i].Start;
+            edits.Add(new Edit(start, tokens[last].End, text));
+            Change(text.Length == 0 ? $"{original} dropped" : $"{original} → {text}");
         }
 
         // To SQL Server: TOP for a LIMIT alone, otherwise OFFSET … FETCH, which needs an ORDER BY.

@@ -175,7 +175,6 @@ dotnet test tests/SqlTools.Oracle.Tests
 - A procedure or function declared inside a block's DECLARE section isn't supported: its BEGIN is taken for the block's.
 - A block's declarations and exception handlers are kept as text, and so are IF, LOOP, CASE and assignment statements.
 - `INSERT ... SELECT`, `MERGE` and `RETURNING ... INTO` aren't broken down; `FETCH ... WITH TIES` stays in ORDER BY's text.
-- The LINQ and C# writers don't know Oracle yet.
 
 ## License
 

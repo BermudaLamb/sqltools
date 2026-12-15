@@ -86,6 +86,23 @@ Console.WriteLine(sql);
 // Output: SELECT u.Id, u.Name, u.Email FROM Users u WHERE u.Age > 21 ORDER BY u.Name
 ```
 
+### Other Dialects
+
+A breakdown can be written in SQL Server, PostgreSQL, Snowflake or Oracle (#170) SQL, and converted between them:
+
+```csharp
+using SqlTools.Converters.LinqToSql;
+
+string oracle = breakdown.ToOracleSql();            // also ToSqlServerSql, ToPostgreSqlSql, ToSnowflakeSql
+var postgres = breakdown.ConvertToPostgreSqlBreakdown();
+
+// Any dialect's QueryBreakdown to another: "sqlserver", "postgresql", "snowflake", "oracle" or "linq"
+var query = SqlTools.Breakdowns.Oracle.QueryBreakdown.Parse("SELECT id FROM employees WHERE dept_id = :dept FETCH FIRST 5 ROWS ONLY");
+var sqlServer = query.ConvertToDialect("sqlserver");
+```
+
+`SqlDialectConverter.Convert(sql, SqlDialect.SqlServer, SqlDialect.Oracle)` rewrites SQL text from one dialect to another, keeping comments and layout. For Oracle it writes `:name` parameters, double-quoted names, `NVL`, `SYSDATE` and `SYSTIMESTAMP`, `||`, `FETCH FIRST n ROWS ONLY` and `OFFSET n ROWS` paging, and `FROM DUAL` for a SELECT without FROM; going from Oracle it does the reverse, dropping `FROM DUAL` for SQL Server and PostgreSQL.
+
 ## Architecture
 
 ### Key Components
@@ -130,6 +147,7 @@ string mermaidDiagram = generator.GenerateMermaidDiagram(breakdown, "User Query"
 
 - [SqlTools](../SqlTools/README.md) - Core SQL utilities
 - [SqlTools.SqlServer](../SqlTools.SqlServer/README.md) - SQL Server support
+- [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md) and [SqlTools.Oracle](../SqlTools.Oracle/README.md) - PostgreSQL and Oracle support
 - [SqlTools.Markdown](../SqlTools.Markdown/README.md) - Markdown generation
 
 ## License

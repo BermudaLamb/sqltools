@@ -1,5 +1,6 @@
 using SqlTools.Breakdowns.LinqToSql;
 using SqlTools.Breakdowns.SqlServer;
+using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
 using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 
@@ -11,6 +12,11 @@ namespace SqlTools.Converters.LinqToSql;
 /// </summary>
 public static class ReverseConverterExtensions
 {
+    private const string SqlServerName = "sqlserver";
+    private const string PostgreSqlName = "postgresql";
+    private const string SnowflakeName = "snowflake";
+    private const string OracleName = "oracle";
+
     /// <summary>
     /// Converts a SQL Server QueryBreakdown to a LinqQueryBreakdown.
     /// </summary>
@@ -44,8 +50,19 @@ public static class ReverseConverterExtensions
         return BuildLinqBreakdownFrom(breakdown);
     }
 
-    // Shared body — PostgreSql/Snowflake QueryBreakdown derive from SqlServer.QueryBreakdown,
-    // so all three public overloads can flow through this single helper.
+    /// <summary>
+    /// Converts an Oracle QueryBreakdown to a LinqQueryBreakdown (#170).
+    /// </summary>
+    /// <param name="breakdown">The Oracle breakdown to convert.</param>
+    /// <returns>A new LinqQueryBreakdown with the same clauses.</returns>
+    public static LinqQueryBreakdown ToLinqQueryBreakdown(this OracleBreakdown breakdown)
+    {
+        ArgumentNullException.ThrowIfNull(breakdown);
+        return BuildLinqBreakdownFrom(breakdown);
+    }
+
+    // Shared body — every dialect's QueryBreakdown derives from SqlServer.QueryBreakdown,
+    // so all the public overloads can flow through this single helper.
     private static LinqQueryBreakdown BuildLinqBreakdownFrom(QueryBreakdown breakdown)
     {
         var linq = new LinqQueryBreakdown(
@@ -69,6 +86,17 @@ public static class ReverseConverterExtensions
             linq.OrderByClause.Clause = breakdown.OrderByClause.Clause;
         }
 
+        // #170: the paging too, so an Oracle OFFSET … FETCH reaches the other dialects.
+        if (!string.IsNullOrWhiteSpace(breakdown.OffsetClause?.Clause))
+        {
+            linq.OffsetClause.Clause = breakdown.OffsetClause.Clause;
+        }
+
+        if (!string.IsNullOrWhiteSpace(breakdown.FetchClause?.Clause))
+        {
+            linq.FetchClause.Clause = breakdown.FetchClause.Clause;
+        }
+
         return linq;
     }
 
@@ -76,58 +104,63 @@ public static class ReverseConverterExtensions
     /// Converts a SQL Server QueryBreakdown to a different dialect.
     /// </summary>
     /// <param name="breakdown">The SQL Server breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "postgresql", "snowflake", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "postgresql", "snowflake", "oracle", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
-    public static object ConvertToDialect(this QueryBreakdown breakdown, string targetDialect)
-    {
-        ArgumentNullException.ThrowIfNull(breakdown);
-
-        return targetDialect.ToLowerInvariant() switch
-        {
-            "postgresql" or "postgres" => breakdown.ToLinqQueryBreakdown().ConvertToPostgreSqlBreakdown(),
-            "snowflake" => breakdown.ToLinqQueryBreakdown().ConvertToSnowflakeBreakdown(),
-            "linq" => breakdown.ToLinqQueryBreakdown(),
-            "sqlserver" or "sql_server" => breakdown,
-            _ => throw new ArgumentException($"Unknown target dialect: {targetDialect}", nameof(targetDialect))
-        };
-    }
+    public static object ConvertToDialect(this QueryBreakdown breakdown, string targetDialect) =>
+        ConvertThroughLinq(breakdown, targetDialect, SqlServerName);
 
     /// <summary>
     /// Converts a PostgreSQL QueryBreakdown to a different dialect.
     /// </summary>
     /// <param name="breakdown">The PostgreSQL breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "snowflake", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "snowflake", "oracle", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
-    public static object ConvertToDialect(this PostgreSqlBreakdown breakdown, string targetDialect)
-    {
-        ArgumentNullException.ThrowIfNull(breakdown);
-
-        return targetDialect.ToLowerInvariant() switch
-        {
-            "sqlserver" or "sql_server" => breakdown.ToLinqQueryBreakdown().ConvertToSqlServerBreakdown(),
-            "snowflake" => breakdown.ToLinqQueryBreakdown().ConvertToSnowflakeBreakdown(),
-            "linq" => breakdown.ToLinqQueryBreakdown(),
-            "postgresql" or "postgres" => breakdown,
-            _ => throw new ArgumentException($"Unknown target dialect: {targetDialect}", nameof(targetDialect))
-        };
-    }
+    public static object ConvertToDialect(this PostgreSqlBreakdown breakdown, string targetDialect) =>
+        ConvertThroughLinq(breakdown, targetDialect, PostgreSqlName);
 
     /// <summary>
     /// Converts a Snowflake QueryBreakdown to a different dialect.
     /// </summary>
     /// <param name="breakdown">The Snowflake breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "oracle", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
-    public static object ConvertToDialect(this SnowflakeBreakdown breakdown, string targetDialect)
+    public static object ConvertToDialect(this SnowflakeBreakdown breakdown, string targetDialect) =>
+        ConvertThroughLinq(breakdown, targetDialect, SnowflakeName);
+
+    /// <summary>
+    /// Converts an Oracle QueryBreakdown to a different dialect (#170).
+    /// </summary>
+    /// <param name="breakdown">The Oracle breakdown to convert.</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", or "linq".</param>
+    /// <returns>A new breakdown in the target dialect format.</returns>
+    public static object ConvertToDialect(this OracleBreakdown breakdown, string targetDialect) =>
+        ConvertThroughLinq(breakdown, targetDialect, OracleName);
+
+    // One switch for every dialect: the breakdown itself when it is already in the target dialect,
+    // otherwise its clauses copied through a LinqQueryBreakdown.
+    private static object ConvertThroughLinq(QueryBreakdown breakdown, string targetDialect, string dialect)
     {
         ArgumentNullException.ThrowIfNull(breakdown);
 
-        return targetDialect.ToLowerInvariant() switch
+        var target = targetDialect.ToLowerInvariant() switch
         {
-            "sqlserver" or "sql_server" => breakdown.ToLinqQueryBreakdown().ConvertToSqlServerBreakdown(),
-            "postgresql" or "postgres" => breakdown.ToLinqQueryBreakdown().ConvertToPostgreSqlBreakdown(),
+            "sqlserver" or "sql_server" => SqlServerName,
+            "postgresql" or "postgres" => PostgreSqlName,
+            var name => name,
+        };
+
+        if (target == dialect)
+        {
+            return breakdown;
+        }
+
+        return target switch
+        {
+            SqlServerName => breakdown.ToLinqQueryBreakdown().ConvertToSqlServerBreakdown(),
+            PostgreSqlName => breakdown.ToLinqQueryBreakdown().ConvertToPostgreSqlBreakdown(),
+            SnowflakeName => breakdown.ToLinqQueryBreakdown().ConvertToSnowflakeBreakdown(),
+            OracleName => breakdown.ToLinqQueryBreakdown().ConvertToOracleBreakdown(),
             "linq" => breakdown.ToLinqQueryBreakdown(),
-            "snowflake" => breakdown,
             _ => throw new ArgumentException($"Unknown target dialect: {targetDialect}", nameof(targetDialect))
         };
     }

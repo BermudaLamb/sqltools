@@ -2,6 +2,8 @@ using SqlTools.Breakdowns.SqlServer;
 using System.Linq.Expressions;
 using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
+using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
+using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
@@ -416,27 +418,7 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     /// <returns>A SQL Server QueryBreakdown with the same clauses as this breakdown.</returns>
     public SqlTools.Breakdowns.SqlServer.QueryBreakdown ConvertToSqlServerBreakdown()
     {
-        var sqlServerBreakdown = new SqlTools.Breakdowns.SqlServer.QueryBreakdown();
-
-        // Copy all clause information from this breakdown
-        sqlServerBreakdown.SelectClause.Clause = SelectClause?.Clause;
-        sqlServerBreakdown.SelectClause.Comment = SelectClause?.Comment;
-        sqlServerBreakdown.FromClause.Clause = FromClause?.Clause;
-        sqlServerBreakdown.FromClause.Comment = FromClause?.Comment;
-        sqlServerBreakdown.WhereClause.Clause = WhereClause?.Clause;
-        sqlServerBreakdown.WhereClause.Comment = WhereClause?.Comment;
-        sqlServerBreakdown.GroupByClause.Clause = GroupByClause?.Clause;
-        sqlServerBreakdown.GroupByClause.Comment = GroupByClause?.Comment;
-        sqlServerBreakdown.HavingClause.Clause = HavingClause?.Clause;
-        sqlServerBreakdown.HavingClause.Comment = HavingClause?.Comment;
-        sqlServerBreakdown.OrderByClause.Clause = OrderByClause?.Clause;
-        sqlServerBreakdown.OrderByClause.Comment = OrderByClause?.Comment;
-        sqlServerBreakdown.OffsetClause.Clause = OffsetClause?.Clause;
-        sqlServerBreakdown.OffsetClause.Comment = OffsetClause?.Comment;
-        sqlServerBreakdown.FetchClause.Clause = FetchClause?.Clause;
-        sqlServerBreakdown.FetchClause.Comment = FetchClause?.Comment;
-
-        return sqlServerBreakdown;
+        return CopyClausesTo(new SqlTools.Breakdowns.SqlServer.QueryBreakdown());
     }
 
     /// <summary>
@@ -445,27 +427,7 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     /// <returns>A PostgreSQL QueryBreakdown with the same clauses as this breakdown.</returns>
     public PostgreSqlBreakdown ConvertToPostgreSqlBreakdown()
     {
-        var postgresBreakdown = new PostgreSqlBreakdown();
-
-        // Copy all clause information from this breakdown
-        postgresBreakdown.SelectClause.Clause = SelectClause?.Clause;
-        postgresBreakdown.SelectClause.Comment = SelectClause?.Comment;
-        postgresBreakdown.FromClause.Clause = FromClause?.Clause;
-        postgresBreakdown.FromClause.Comment = FromClause?.Comment;
-        postgresBreakdown.WhereClause.Clause = WhereClause?.Clause;
-        postgresBreakdown.WhereClause.Comment = WhereClause?.Comment;
-        postgresBreakdown.GroupByClause.Clause = GroupByClause?.Clause;
-        postgresBreakdown.GroupByClause.Comment = GroupByClause?.Comment;
-        postgresBreakdown.HavingClause.Clause = HavingClause?.Clause;
-        postgresBreakdown.HavingClause.Comment = HavingClause?.Comment;
-        postgresBreakdown.OrderByClause.Clause = OrderByClause?.Clause;
-        postgresBreakdown.OrderByClause.Comment = OrderByClause?.Comment;
-        postgresBreakdown.OffsetClause.Clause = OffsetClause?.Clause;
-        postgresBreakdown.OffsetClause.Comment = OffsetClause?.Comment;
-        postgresBreakdown.FetchClause.Clause = FetchClause?.Clause;
-        postgresBreakdown.FetchClause.Comment = FetchClause?.Comment;
-
-        return postgresBreakdown;
+        return CopyClausesTo(new PostgreSqlBreakdown());
     }
 
     /// <summary>
@@ -474,27 +436,36 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     /// <returns>A Snowflake QueryBreakdown with the same clauses as this breakdown.</returns>
     public SnowflakeBreakdown ConvertToSnowflakeBreakdown()
     {
-        var snowflakeBreakdown = new SnowflakeBreakdown();
+        return CopyClausesTo(new SnowflakeBreakdown());
+    }
 
-        // Copy all clause information from this breakdown
-        snowflakeBreakdown.SelectClause.Clause = SelectClause?.Clause;
-        snowflakeBreakdown.SelectClause.Comment = SelectClause?.Comment;
-        snowflakeBreakdown.FromClause.Clause = FromClause?.Clause;
-        snowflakeBreakdown.FromClause.Comment = FromClause?.Comment;
-        snowflakeBreakdown.WhereClause.Clause = WhereClause?.Clause;
-        snowflakeBreakdown.WhereClause.Comment = WhereClause?.Comment;
-        snowflakeBreakdown.GroupByClause.Clause = GroupByClause?.Clause;
-        snowflakeBreakdown.GroupByClause.Comment = GroupByClause?.Comment;
-        snowflakeBreakdown.HavingClause.Clause = HavingClause?.Clause;
-        snowflakeBreakdown.HavingClause.Comment = HavingClause?.Comment;
-        snowflakeBreakdown.OrderByClause.Clause = OrderByClause?.Clause;
-        snowflakeBreakdown.OrderByClause.Comment = OrderByClause?.Comment;
-        snowflakeBreakdown.OffsetClause.Clause = OffsetClause?.Clause;
-        snowflakeBreakdown.OffsetClause.Comment = OffsetClause?.Comment;
-        snowflakeBreakdown.FetchClause.Clause = FetchClause?.Clause;
-        snowflakeBreakdown.FetchClause.Comment = FetchClause?.Comment;
+    /// <summary>
+    /// Converts this LINQ breakdown to an Oracle QueryBreakdown (#170).
+    /// </summary>
+    /// <returns>An Oracle QueryBreakdown with the same clauses as this breakdown.</returns>
+    public OracleBreakdown ConvertToOracleBreakdown()
+    {
+        return CopyClausesTo(new OracleBreakdown());
+    }
 
-        return snowflakeBreakdown;
+    // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
+    private T CopyClausesTo<T>(T target) where T : QueryBreakdown
+    {
+        CopyClause(SelectClause, target.SelectClause);
+        CopyClause(FromClause, target.FromClause);
+        CopyClause(WhereClause, target.WhereClause);
+        CopyClause(GroupByClause, target.GroupByClause);
+        CopyClause(HavingClause, target.HavingClause);
+        CopyClause(OrderByClause, target.OrderByClause);
+        CopyClause(OffsetClause, target.OffsetClause);
+        CopyClause(FetchClause, target.FetchClause);
+        return target;
+    }
+
+    private static void CopyClause(ISqlClause? source, ISqlClause target)
+    {
+        target.Clause = source?.Clause;
+        target.Comment = source?.Comment;
     }
 
     #region Dialect-Specific SQL Generation
@@ -524,6 +495,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToSnowflakeSql()
     {
         return ConvertToSnowflakeBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates Oracle SQL from this breakdown (#170).
+    /// </summary>
+    /// <returns>Oracle formatted SQL statement.</returns>
+    public string ToOracleSql()
+    {
+        return ConvertToOracleBreakdown().GetSql();
     }
 
     #endregion

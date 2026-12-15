@@ -140,4 +140,211 @@ public class SqlDialectConverterTests
             Assert.That(result.Converted, Is.Empty);
         });
     }
+
+    // ---- Oracle (#170) ----
+
+    [Test]
+    public void Converts_SQL_Server_to_Oracle()
+    {
+        var result = Convert(
+            "SELECT TOP (10) c.Name, ISNULL(c.Nick, 'x') + ' y' FROM dbo.Customers c WHERE c.Joined >= @since ORDER BY c.Name",
+            SqlDialect.SqlServer,
+            SqlDialect.Oracle);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Sql, Is.EqualTo(
+                "SELECT c.Name, NVL(c.Nick, 'x') || ' y' FROM Customers c WHERE c.Joined >= :since ORDER BY c.Name FETCH FIRST 10 ROWS ONLY"));
+            Assert.That(result.Converted, Is.EqualTo(new[]
+            {
+                "TOP (10) → FETCH FIRST 10 ROWS ONLY",
+                "ISNULL() → NVL()",
+                "+ → || to join text",
+                "dbo. dropped: Oracle's default schema is the user's own",
+                "@since → :since",
+            }));
+            Assert.That(result.KeptAsWritten, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Converts_TOP_to_FETCH_FIRST_at_the_end_for_Oracle()
+    {
+        var result = Convert("""
+            SELECT TOP (5) o.OrderId
+            FROM dbo.Orders o
+            ORDER BY o.Total DESC
+            """, SqlDialect.SqlServer, SqlDialect.Oracle);
+
+        Assert.That(result.Sql, Is.EqualTo("SELECT o.OrderId\nFROM Orders o\nORDER BY o.Total DESC\nFETCH FIRST 5 ROWS ONLY"));
+    }
+
+    [Test]
+    public void Converts_Oracle_to_SQL_Server()
+    {
+        var result = Convert(
+            "SELECT e.id, NVL(e.nick, e.name) || ' x', SYSDATE FROM employees e WHERE e.dept_id = :dept ORDER BY e.name OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY",
+            SqlDialect.Oracle,
+            SqlDialect.SqlServer);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Sql, Is.EqualTo(
+                "SELECT e.id, ISNULL(e.nick, e.name) + ' x', GETDATE() FROM employees e WHERE e.dept_id = @dept ORDER BY e.name OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY"));
+            Assert.That(result.Converted, Is.SupersetOf(new[] { "NVL() → ISNULL()", "|| → + to join text", "SYSDATE → GETDATE()", ":dept → @dept" }));
+            Assert.That(result.KeptAsWritten, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Converts_Oracle_FETCH_FIRST_alone_to_TOP_and_adds_an_ORDER_BY_for_its_OFFSET()
+    {
+        var top = Convert("SELECT id FROM users FETCH FIRST 5 ROWS ONLY", SqlDialect.Oracle, SqlDialect.SqlServer);
+        var offset = Convert("SELECT id FROM users OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY", SqlDialect.Oracle, SqlDialect.SqlServer);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(top.Sql, Is.EqualTo("SELECT TOP (5) id FROM users"));
+            Assert.That(top.Converted, Is.EqualTo(new[] { "FETCH FIRST 5 ROWS ONLY → TOP (5)" }));
+            Assert.That(offset.Sql, Is.EqualTo("SELECT id FROM users ORDER BY (SELECT NULL) OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"));
+        });
+    }
+
+    [Test]
+    public void Converts_Oracle_to_PostgreSQL_dropping_FROM_DUAL()
+    {
+        var dual = Convert("SELECT SYSTIMESTAMP, NVL(a, b) FROM DUAL", SqlDialect.Oracle, SqlDialect.PostgreSql);
+        var paging = Convert("SELECT id FROM users ORDER BY id OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY", SqlDialect.Oracle, SqlDialect.PostgreSql);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dual.Sql, Is.EqualTo("SELECT NOW(), COALESCE(a, b)"));
+            Assert.That(dual.Converted, Is.EqualTo(new[] { "SYSTIMESTAMP → NOW()", "NVL() → COALESCE()", "FROM DUAL dropped" }));
+            Assert.That(paging.Sql, Is.EqualTo("SELECT id FROM users ORDER BY id LIMIT 10 OFFSET 20"));
+        });
+    }
+
+    [Test]
+    public void Converts_Oracle_to_Snowflake_keeping_DUAL()
+    {
+        var result = Convert("SELECT SYSDATE FROM DUAL WHERE x = :x", SqlDialect.Oracle, SqlDialect.Snowflake);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Sql, Is.EqualTo("SELECT CURRENT_TIMESTAMP() FROM DUAL WHERE x = :x"));
+            Assert.That(result.Converted, Is.EqualTo(new[] { "SYSDATE → CURRENT_TIMESTAMP()" }));
+        });
+    }
+
+    [Test]
+    public void Converts_LIMIT_to_Oracle_paging()
+    {
+        var both = Convert("SELECT id FROM users ORDER BY id LIMIT 10 OFFSET 20", SqlDialect.PostgreSql, SqlDialect.Oracle);
+        var limit = Convert("SELECT id FROM users LIMIT 5", SqlDialect.Snowflake, SqlDialect.Oracle);
+        var all = Convert("SELECT id FROM users LIMIT ALL", SqlDialect.PostgreSql, SqlDialect.Oracle);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(both.Sql, Is.EqualTo("SELECT id FROM users ORDER BY id OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"));
+            Assert.That(both.Converted, Is.EqualTo(new[] { "LIMIT 10 OFFSET 20 → OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY" }));
+            Assert.That(limit.Sql, Is.EqualTo("SELECT id FROM users FETCH FIRST 5 ROWS ONLY"));
+            Assert.That(all.Sql, Is.EqualTo("SELECT id FROM users"));
+            Assert.That(all.Converted, Is.EqualTo(new[] { "LIMIT ALL dropped" }));
+        });
+    }
+
+    [Test]
+    public void SQL_Servers_OFFSET_and_FETCH_is_already_Oracles()
+    {
+        const string sql = "SELECT id FROM t ORDER BY id OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY";
+        var result = Convert(sql, SqlDialect.SqlServer, SqlDialect.Oracle);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Sql, Is.EqualTo(sql));
+            Assert.That(result.Converted, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Converts_parameters_and_quoted_names_to_and_from_Oracle()
+    {
+        var positional = Convert("SELECT id FROM users WHERE id = $1 AND name = :name", SqlDialect.PostgreSql, SqlDialect.Oracle);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(positional.Sql, Is.EqualTo("SELECT id FROM users WHERE id = :1 AND name = :name"));
+            Assert.That(positional.Converted, Is.EqualTo(new[] { "$1 → :1" }));
+            Assert.That(Convert("SELECT [Order Id] FROM Orders", SqlDialect.SqlServer, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT \"Order Id\" FROM Orders"));
+            Assert.That(Convert("SELECT \"Order Id\" FROM Orders", SqlDialect.Oracle, SqlDialect.SqlServer).Sql, Is.EqualTo("SELECT [Order Id] FROM Orders"));
+        });
+    }
+
+    [Test]
+    public void Adds_FROM_DUAL_to_an_Oracle_SELECT_without_FROM()
+    {
+        Assert.Multiple(() =>
+        {
+            var now = Convert("SELECT GETDATE()", SqlDialect.SqlServer, SqlDialect.Oracle);
+            Assert.That(now.Sql, Is.EqualTo("SELECT SYSDATE FROM DUAL"));
+            Assert.That(now.Converted, Is.EqualTo(new[] { "GETDATE() → SYSDATE", "FROM DUAL added: an Oracle SELECT needs a FROM" }));
+            Assert.That(Convert("SELECT NOW()", SqlDialect.PostgreSql, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT SYSTIMESTAMP FROM DUAL"));
+            Assert.That(Convert("SELECT CURRENT_TIMESTAMP(3)", SqlDialect.Snowflake, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT CURRENT_TIMESTAMP(3) FROM DUAL"));
+            Assert.That(Convert("SELECT 1 AS n UNION ALL SELECT 2 ORDER BY n", SqlDialect.PostgreSql, SqlDialect.Oracle).Sql,
+                Is.EqualTo("SELECT 1 AS n FROM DUAL UNION ALL SELECT 2 FROM DUAL ORDER BY n"));
+            Assert.That(Convert("SELECT 1;", SqlDialect.SqlServer, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT 1 FROM DUAL;"));
+            Assert.That(Convert("SELECT a FROM t WHERE a IN (SELECT 1)", SqlDialect.SqlServer, SqlDialect.Oracle).Sql,
+                Is.EqualTo("SELECT a FROM t WHERE a IN (SELECT 1 FROM DUAL)"));
+        });
+    }
+
+    [Test]
+    public void Converts_functions_and_schemas_to_Oracle()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Convert("SELECT IFNULL(a, 0) FROM t", SqlDialect.Snowflake, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT NVL(a, 0) FROM t"));
+            Assert.That(Convert("SELECT COALESCE(a, b, 0) FROM t", SqlDialect.PostgreSql, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT COALESCE(a, b, 0) FROM t"));
+            Assert.That(Convert("SELECT LEN(a) FROM t", SqlDialect.SqlServer, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT LENGTH(a) FROM t"));
+            Assert.That(Convert("SELECT u.id FROM public.users u", SqlDialect.PostgreSql, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT u.id FROM users u"));
+            Assert.That(Convert("SELECT ID FROM ANALYTICS.PUBLIC.ORDERS", SqlDialect.Snowflake, SqlDialect.Oracle).Sql, Is.EqualTo("SELECT ID FROM ANALYTICS.PUBLIC.ORDERS"));
+        });
+    }
+
+    [Test]
+    public void Keeps_what_has_no_Oracle_form_and_says_why()
+    {
+        var cast = Convert("SELECT a::int FROM t", SqlDialect.PostgreSql, SqlDialect.Oracle);
+        var format = Convert("SELECT FORMAT(o.d, 'yyyy') FROM Orders o", SqlDialect.SqlServer, SqlDialect.Oracle);
+        var functions = Convert("SELECT DATEADD(day, 1, o.d), IIF(o.x = 1, 'a', 'b') FROM Orders o", SqlDialect.SqlServer, SqlDialect.Oracle);
+        var ilike = Convert("SELECT a FROM t WHERE a ILIKE 'x%'", SqlDialect.PostgreSql, SqlDialect.Oracle);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cast.Sql, Is.EqualTo("SELECT a::int FROM t"));
+            Assert.That(cast.KeptAsWritten, Is.EqualTo(new[] { "A :: cast has no Oracle form, so it is kept as written. Oracle would use CAST(value AS type)." }));
+            Assert.That(format.KeptAsWritten.Single(), Does.StartWith("FORMAT(o.d, 'yyyy') has no direct Oracle form"));
+            Assert.That(functions.Sql, Is.EqualTo("SELECT DATEADD(day, 1, o.d), IIF(o.x = 1, 'a', 'b') FROM Orders o"));
+            Assert.That(functions.KeptAsWritten, Is.EqualTo(new[]
+            {
+                "DATEADD(day, 1, o.d) has no direct Oracle form, so it is kept as written.",
+                "IIF(o.x = 1, 'a', 'b') has no direct Oracle form, so it is kept as written.",
+            }));
+            Assert.That(ilike.KeptAsWritten, Is.EqualTo(new[] { "ILIKE has no Oracle form, so it is kept as written." }));
+        });
+    }
+
+    [Test]
+    public void Keeps_what_Oracle_has_and_the_others_lack()
+    {
+        var rownum = Convert("SELECT a FROM t WHERE ROWNUM <= 5", SqlDialect.Oracle, SqlDialect.SqlServer);
+        var decode = Convert("SELECT DECODE(a, 1, 'x') FROM t", SqlDialect.Oracle, SqlDialect.SqlServer);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rownum.Sql, Is.EqualTo("SELECT a FROM t WHERE ROWNUM <= 5"));
+            Assert.That(rownum.KeptAsWritten, Is.EqualTo(new[] { "ROWNUM has no SQL Server form, so it is kept as written." }));
+            Assert.That(decode.KeptAsWritten, Is.EqualTo(new[] { "DECODE(a, 1, 'x') has no direct SQL Server form, so it is kept as written." }));
+        });
+    }
 }
