@@ -14,6 +14,7 @@ This library provides SQL utilities for parsing, analyzing, and manipulating SQL
 * **SQL Server**: Full T-SQL dialect support with bracket identifiers and @parameters
 * **PostgreSQL**: PostgreSQL syntax with $n positional and :named parameters
 * **Snowflake**: Snowflake SQL dialect with :parameters and uppercase identifiers
+* **Oracle**: Oracle 12c and later, with :name and :1 bind parameters, OFFSET ... FETCH paging, PL/SQL blocks and SQL*Plus scripts
 * **LINQ to SQL**: Expression tree analysis for IQueryable queries
 
 ### Visualization
@@ -104,6 +105,7 @@ dotnet test testContainers/SqlTools.PostgreSql.TestContainers
 * **SqlTools.SqlServer** - SQL Server (T-SQL) specific implementations
 * **SqlTools.PostgreSql** - PostgreSQL specific implementations with parameter analysis
 * **SqlTools.Snowflake** - Snowflake SQL specific implementations
+* **SqlTools.Oracle** - Oracle specific implementations: queries, DML, PL/SQL blocks, procedure calls and scripts
 * **SqlTools.LinqToSql** - LINQ to SQL query analysis and expression tree parsing
 
 #### Integration & Visualization Packages
