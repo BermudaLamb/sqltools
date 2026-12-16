@@ -2,6 +2,7 @@ using System.Collections;
 using System.Text;
 using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlServer;
 
 namespace SqlTools.Breakdowns.SqlServer;
@@ -32,7 +33,7 @@ public class ProcedureBreakdown : SqlBreakdownBase
     {
         var cleanName = Parser.ExtractSqlComments(procedureName, out var nameComments);
         ProcedureName.Clause = cleanName.Trim();
-        ProcedureName.Comment = nameComments.Count > 0 ? string.Join(" ", nameComments) : null;
+        ProcedureName.Comment = SqlUtils.JoinComments(nameComments);
     }
 
     /// <summary>

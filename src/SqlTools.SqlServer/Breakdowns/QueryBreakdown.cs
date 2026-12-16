@@ -68,11 +68,11 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     {
         var cleanSelect = Parser.ExtractSqlComments(selectClause, out var selectComments);
         SelectClause.Clause = cleanSelect.Trim();
-        SelectClause.Comment = selectComments.Count > 0 ? string.Join(" ", selectComments) : null;
+        SelectClause.Comment = SqlUtils.JoinComments(selectComments);
 
         var cleanFrom = Parser.ExtractSqlComments(fromClause, out var fromComments);
         FromClause.Clause = cleanFrom.Trim();
-        FromClause.Comment = fromComments.Count > 0 ? string.Join(" ", fromComments) : null;
+        FromClause.Comment = SqlUtils.JoinComments(fromComments);
     }
 
     /// <summary>
@@ -87,7 +87,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         {
             var cleanWhere = Parser.ExtractSqlComments(whereClause, out var whereComments);
             WhereClause.Clause = cleanWhere.Trim();
-            WhereClause.Comment = whereComments.Count > 0 ? string.Join(" ", whereComments) : null;
+            WhereClause.Comment = SqlUtils.JoinComments(whereComments);
         }
     }
 
@@ -105,7 +105,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         {
             var cleanOrderBy = Parser.ExtractSqlComments(orderByClause, out var orderByComments);
             OrderByClause.Clause = cleanOrderBy.Trim();
-            OrderByClause.Comment = orderByComments.Count > 0 ? string.Join(" ", orderByComments) : null;
+            OrderByClause.Comment = SqlUtils.JoinComments(orderByComments);
         }
     }
 
@@ -644,7 +644,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
         if (parsedCtes.Length > 0)
         {
-            sb.Append(SqlUtils.IndentBlock(parsedCtes, withClauseIndent));
+            sb.Append(SqlUtils.IndentBlock(parsedCtes, withClauseIndent, TextRules));
         }
 
         for (int i = 0; i < _withClauses.Count; i++)
@@ -661,13 +661,13 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     }
 
     // One CTE added in code: its comment, its name and columns, and its query.
-    private static void AppendCte(StringBuilder sb, IWithClause withClause, string withClauseIndent, string queryBodyIndent)
+    private void AppendCte(StringBuilder sb, IWithClause withClause, string withClauseIndent, string queryBodyIndent)
     {
         var anchorSql = withClause.Query?.GetSql(includeSetupFinish: false).Trim() ?? string.Empty;
 
         if (!string.IsNullOrWhiteSpace(withClause.Comment))
         {
-            sb.AppendLine(SqlUtils.IndentBlock(withClause.Comment, withClauseIndent));
+            sb.AppendLine(SqlUtils.IndentBlock(withClause.Comment, withClauseIndent, TextRules));
         }
 
         var cteName = withClause.TableName;
@@ -681,13 +681,13 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         if (withClause.IsRecursive && withClause.RecursiveQuery != null)
         {
             var recursiveSql = withClause.RecursiveQuery.GetSql(includeSetupFinish: false).Trim();
-            sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent));
+            sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent, TextRules));
             sb.AppendLine($"{queryBodyIndent}UNION ALL");
-            sb.AppendLine(SqlUtils.IndentBlock(recursiveSql, queryBodyIndent));
+            sb.AppendLine(SqlUtils.IndentBlock(recursiveSql, queryBodyIndent, TextRules));
         }
         else
         {
-            sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent));
+            sb.AppendLine(SqlUtils.IndentBlock(anchorSql, queryBodyIndent, TextRules));
         }
 
         sb.Append($"{withClauseIndent})");
@@ -783,7 +783,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <param name="sb">The builder accumulating the SQL.</param>
     /// <param name="keyword">The leading SQL keyword (e.g. <c>"SELECT"</c>, <c>"GROUP BY"</c>).</param>
     /// <param name="clause">The clause whose comment and body are rendered.</param>
-    private static void AppendClauseSection(StringBuilder sb, string keyword, ISqlClause clause)
+    private void AppendClauseSection(StringBuilder sb, string keyword, ISqlClause clause)
     {
         if (string.IsNullOrEmpty(keyword)) return;
 
@@ -792,13 +792,13 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     }
 
     /// <summary>Appends a clause's optional comment line and its body, indented.</summary>
-    private static void AppendClauseBody(StringBuilder sb, ISqlClause clause, string indent)
+    private void AppendClauseBody(StringBuilder sb, ISqlClause clause, string indent)
     {
         if (!string.IsNullOrEmpty(clause.Comment))
         {
-            sb.AppendLine(SqlUtils.IndentBlock(clause.Comment, indent));
+            sb.AppendLine(SqlUtils.IndentBlock(clause.Comment, indent, TextRules));
         }
-        sb.AppendLine(SqlUtils.IndentBlock(clause.Clause, indent));
+        sb.AppendLine(SqlUtils.IndentBlock(clause.Clause, indent, TextRules));
     }
 
     /// <summary>
@@ -967,7 +967,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
         // Extract comments from the incoming SQL
         var cleanSql = Parser.ExtractSqlComments(sql, out var comments);
-        var commentText = comments.Count > 0 ? string.Join(" ", comments) : null;
+        var commentText = SqlUtils.JoinComments(comments);
 
         AppendToClause(WhereClause, cleanSql.Trim(), operation, commentText);
 
@@ -1007,7 +1007,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
             }
             else
             {
-                SelectClause.Comment = $"{SelectClause.Comment} {comment}";
+                SelectClause.Comment = SqlUtils.JoinComments([SelectClause.Comment, comment]);
             }
         }
     }
@@ -1061,7 +1061,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
             }
             else
             {
-                GroupByClause.Comment = $"{GroupByClause.Comment} {comment}";
+                GroupByClause.Comment = SqlUtils.JoinComments([GroupByClause.Comment, comment]);
             }
         }
     }
@@ -1098,7 +1098,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
             }
             else
             {
-                OrderByClause.Comment = $"{OrderByClause.Comment} {comment}";
+                OrderByClause.Comment = SqlUtils.JoinComments([OrderByClause.Comment, comment]);
             }
         }
     }

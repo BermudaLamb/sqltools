@@ -119,7 +119,7 @@ public class StatementParser
     {
         var clean = ExtractSqlComments(rawText, out var comments);
         target.Clause = clean.Trim();
-        target.Comment = comments.Count > 0 ? string.Join(" ", comments) : null;
+        target.Comment = SqlUtils.JoinComments(comments);
     }
 
     public virtual string ExtractSqlComments(string sql, out List<string> comments)
@@ -804,8 +804,8 @@ public class StatementParser
         orderBy.Clause = string.IsNullOrEmpty(orderBy.Clause) ? clause : $"{orderBy.Clause} {clause}";
         if (comments.Count > 0)
         {
-            var comment = string.Join(" ", comments);
-            orderBy.Comment = string.IsNullOrEmpty(orderBy.Comment) ? comment : $"{orderBy.Comment} {comment}";
+            var comment = SqlUtils.JoinComments(comments);
+            orderBy.Comment = SqlUtils.JoinComments([orderBy.Comment, comment]);
         }
     }
 
@@ -820,7 +820,7 @@ public class StatementParser
         return new SqlClause
         {
             Clause = clauseWithoutComments.Trim(),
-            Comment = comments.Count > 0 ? string.Join(" ", comments) : null
+            Comment = SqlUtils.JoinComments(comments)
         };
     }
 
@@ -838,7 +838,7 @@ public class StatementParser
         return new SqlExpressionClause(splitOnComma)
         {
             Clause = clauseWithoutComments.Trim(),
-            Comment = comments.Count > 0 ? string.Join(" ", comments) : null
+            Comment = SqlUtils.JoinComments(comments)
         };
     }
 

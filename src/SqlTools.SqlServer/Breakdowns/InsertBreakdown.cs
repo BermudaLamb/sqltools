@@ -34,15 +34,15 @@ public class InsertBreakdown : SqlBreakdownBase
     {
         var cleanTable = Parser.ExtractSqlComments(tableName, out var tableComments);
         TableName.Clause = cleanTable.Trim();
-        TableName.Comment = tableComments.Count > 0 ? string.Join(" ", tableComments) : null;
+        TableName.Comment = SqlUtils.JoinComments(tableComments);
 
         var cleanInsert = Parser.ExtractSqlComments(insertIntoClause, out var insertComments);
         InsertIntoClause.Clause = cleanInsert.Trim();
-        InsertIntoClause.Comment = insertComments.Count > 0 ? string.Join(" ", insertComments) : null;
+        InsertIntoClause.Comment = SqlUtils.JoinComments(insertComments);
 
         var cleanValues = Parser.ExtractSqlComments(valuesClause, out var valuesComments);
         ValuesClause.Clause = cleanValues.Trim();
-        ValuesClause.Comment = valuesComments.Count > 0 ? string.Join(" ", valuesComments) : null;
+        ValuesClause.Comment = SqlUtils.JoinComments(valuesComments);
     }
 
     /// <summary>

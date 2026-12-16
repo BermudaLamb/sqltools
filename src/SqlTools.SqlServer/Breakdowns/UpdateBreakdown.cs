@@ -2,6 +2,7 @@ using System.Collections;
 using System.Text;
 using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlServer;
 
 namespace SqlTools.Breakdowns.SqlServer;
@@ -35,15 +36,15 @@ public class UpdateBreakdown : SqlBreakdownBase
     {
         var cleanTable = Parser.ExtractSqlComments(tableName, out var tableComments);
         TableName.Clause = cleanTable.Trim();
-        TableName.Comment = tableComments.Count > 0 ? string.Join(" ", tableComments) : null;
+        TableName.Comment = SqlUtils.JoinComments(tableComments);
 
         var cleanSet = Parser.ExtractSqlComments(setClause, out var setComments);
         SetClause.Clause = cleanSet.Trim();
-        SetClause.Comment = setComments.Count > 0 ? string.Join(" ", setComments) : null;
+        SetClause.Comment = SqlUtils.JoinComments(setComments);
 
         var cleanWhere = Parser.ExtractSqlComments(whereClause, out var whereComments);
         WhereClause.Clause = cleanWhere.Trim();
-        WhereClause.Comment = whereComments.Count > 0 ? string.Join(" ", whereComments) : null;
+        WhereClause.Comment = SqlUtils.JoinComments(whereComments);
     }
 
     /// <summary>
@@ -177,7 +178,7 @@ public class UpdateBreakdown : SqlBreakdownBase
             {
                 var cleanFrom = parser.ExtractSqlComments(fromClause, out var fromComments);
                 result.FromClause.Clause = cleanFrom.Trim();
-                result.FromClause.Comment = fromComments.Count > 0 ? string.Join(" ", fromComments) : null;
+                result.FromClause.Comment = SqlUtils.JoinComments(fromComments);
             }
 
             return true;

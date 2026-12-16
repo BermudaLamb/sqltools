@@ -1,0 +1,52 @@
+using SqlTools.Breakdowns.Sqlite;
+
+namespace SqlTools.Sqlite.Tests.Sqlite;
+
+/// <summary>
+/// A parsed statement is written back with its strings as they were, its comments apart, and a semicolon after each
+/// statement when there's another (#230).
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public class WrittenBackTests
+{
+    [TestCase("'x\ny'")]
+    [TestCase("'x  \n   y'")]
+    [TestCase("'x\r\n\r\n  y'")]
+    [TestCase("'it''s\n   -- y'")]
+    public void GetSql_StringOverSeveralLines_IsWrittenAsItWas(string value)
+    {
+        var query = QueryBreakdown.Parse($"WITH c AS (\n  SELECT {value} AS v\n  FROM t\n)\nSELECT id,\n  {value} AS w\nFROM c\nWHERE a = {value}\n  AND b = 1");
+
+        Assert.That(query.GetSql().Split(value), Has.Length.EqualTo(4), query.GetSql());
+    }
+
+    [TestCase("-- one\n", "/* two\nthree */", TestName = "{m}(line, then block)")]
+    [TestCase("-- one\n", "-- two\n", TestName = "{m}(line, then line)")]
+    [TestCase("/* one */", "-- two\n", TestName = "{m}(block, then line)")]
+    public void GetSql_TwoComments_StayApart(string first, string second)
+    {
+        var query = QueryBreakdown.Parse($"SELECT id FROM t WHERE {first} a = 1 {second} AND b = 2");
+        var again = QueryBreakdown.Parse(query.GetSql());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(again.WhereClause.Clause, Does.Contain("a = 1").And.Contain("AND b = 2").And.Not.Contain("three"));
+            Assert.That(again.WhereClause.Comment, Is.EqualTo(query.WhereClause.Comment).IgnoreWhiteSpace);
+            Assert.That(query.GetSql(), Does.Not.Contain("one /*").And.Not.Contain("one --"));
+        }
+    }
+
+    [Test]
+    public void GetSql_DropAfterTheQuery_EachStatementEndsWithASemicolon()
+    {
+        var query = QueryBreakdown.Parse("SELECT id FROM t; DROP TABLE t; DROP TABLE u;");
+        var written = string.Join(' ', query.GetSql().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.That(written, Is.EqualTo("SELECT id FROM t; DROP TABLE t; DROP TABLE u;"));
+    }
+
+    [Test]
+    public void GetSql_NothingAfterTheQuery_AddsNoSemicolon()
+        => Assert.That(QueryBreakdown.Parse("SELECT id FROM t").GetSql(), Does.Not.Contain(";"));
+}

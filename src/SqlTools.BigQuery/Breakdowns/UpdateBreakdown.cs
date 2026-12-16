@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.Statements.BigQuery;
 using SqlServerUpdateBreakdown = SqlTools.Breakdowns.SqlServer.UpdateBreakdown;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.BigQuery;
 
@@ -9,6 +10,9 @@ namespace SqlTools.Breakdowns.BigQuery;
 /// </summary>
 public class UpdateBreakdown : SqlServerUpdateBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="UpdateBreakdown"/> class.
     /// </summary>

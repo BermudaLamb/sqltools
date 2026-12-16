@@ -1,7 +1,13 @@
+using System.Text;
+
 namespace SqlTools.SqlBreakdown.Utilities;
 
 public static partial class SqlUtils
 {
+    // Characters no text should hold, standing in for the line breaks of strings while the lines around them are indented.
+    private const char LineFeedMark = '\uFDD2';
+    private const char CarriageReturnMark = '\uFDD3';
+
     /// <summary>
     /// Indents every line of a block of SQL, such as a clause body or a CTE's query, for
     /// writing it under its keyword.
@@ -11,19 +17,21 @@ public static partial class SqlUtils
     /// multi-line clause line up under the first, and anything nested inside it (a
     /// <c>CASE</c>, a subquery) keeps its shape relative to the rest. Blank lines stay
     /// blank. A single-line block comes back as <paramref name="indent"/> followed by the
-    /// text, unchanged.
+    /// text, unchanged. The lines inside a string or a quoted name are part of its value, so they
+    /// stay exactly as they are (#230).
     /// </remarks>
     /// <param name="text">The block, one line or several. Line breaks may be <c>\n</c> or <c>\r\n</c>.</param>
     /// <param name="indent">What to put in front of each line, such as five spaces.</param>
+    /// <param name="rules">What the dialect's strings and comments have beyond standard SQL.</param>
     /// <returns>The indented block, its lines joined with <see cref="Environment.NewLine"/>.</returns>
-    public static string IndentBlock(string? text, string indent)
+    public static string IndentBlock(string? text, string indent, SqlTextRules rules = SqlTextRules.None)
     {
         if (string.IsNullOrEmpty(text) || !text.Contains('\n'))
         {
             return indent + text;
         }
 
-        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var lines = MarkQuotedLineBreaks(text, rules).Replace("\r\n", "\n").Split('\n');
         var shared = lines
             .Skip(1)
             .Where(line => !string.IsNullOrWhiteSpace(line))
@@ -42,7 +50,21 @@ public static partial class SqlUtils
             return indent + body.TrimEnd();
         });
 
-        return string.Join(Environment.NewLine, indented);
+        return string.Join(Environment.NewLine, indented)
+            .Replace(LineFeedMark, '\n')
+            .Replace(CarriageReturnMark, '\r');
+    }
+
+    private static string MarkQuotedLineBreaks(string text, SqlTextRules rules)
+    {
+        var marked = new StringBuilder(text);
+        foreach (var span in SqlTextSpans.Find(text, rules).Where(span => !span.IsComment))
+        {
+            marked.Replace('\n', LineFeedMark, span.Start, span.End - span.Start);
+            marked.Replace('\r', CarriageReturnMark, span.Start, span.End - span.Start);
+        }
+
+        return marked.ToString();
     }
 
     private static int LeadingWhitespace(string line)

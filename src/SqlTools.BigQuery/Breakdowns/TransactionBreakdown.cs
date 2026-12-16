@@ -1,4 +1,5 @@
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.BigQuery;
 
 namespace SqlTools.Breakdowns.BigQuery;
@@ -9,6 +10,9 @@ namespace SqlTools.Breakdowns.BigQuery;
 /// </summary>
 public class TransactionBreakdown : SqlBreakdownBase
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     /// <summary>
     /// Gets or sets the statement as written, such as <c>BEGIN TRANSACTION</c>, with its own comments.
     /// </summary>

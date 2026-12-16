@@ -17,6 +17,9 @@ namespace SqlTools.Breakdowns.MySql;
 /// </summary>
 public class QueryBreakdown : SqlServerQueryBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     private static readonly StatementParser MySqlParser = new();
 
     /// <summary>
@@ -179,7 +182,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         }
 
         sb.AppendLine("WITH ");
-        sb.AppendLine(SqlUtils.IndentBlock(parsed, withClauseIndent));
+        sb.AppendLine(SqlUtils.IndentBlock(parsed, withClauseIndent, TextRules));
     }
 
     /// <summary>
@@ -291,7 +294,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         clause.Clause = string.IsNullOrWhiteSpace(clause.Clause) ? item : $"{clause.Clause}, {item}";
         if (!string.IsNullOrWhiteSpace(comment))
         {
-            clause.Comment = string.IsNullOrWhiteSpace(clause.Comment) ? comment : $"{clause.Comment} {comment}";
+            clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
         }
     }
 }

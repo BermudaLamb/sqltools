@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.Statements.BigQuery;
 using SqlServerProcedureBreakdown = SqlTools.Breakdowns.SqlServer.ProcedureBreakdown;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.BigQuery;
 
@@ -10,6 +11,9 @@ namespace SqlTools.Breakdowns.BigQuery;
 /// </summary>
 public class ProcedureBreakdown : SqlServerProcedureBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcedureBreakdown"/> class.
     /// </summary>

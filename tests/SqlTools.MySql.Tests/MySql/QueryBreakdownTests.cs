@@ -220,7 +220,7 @@ public class QueryBreakdownTests
         Assert.Multiple(() =>
         {
             Assert.That(query.SelectClause.Clause, Is.EqualTo("id, \nname"));
-            Assert.That(query.SelectClause.Comment, Is.EqualTo("# the key /* shown */"));
+            Assert.That(query.SelectClause.Comment, Is.EqualTo("# the key\n/* shown */"));
             Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
             Assert.That(query.FromClause.Comment, Is.EqualTo("-- trailing"));
             Assert.That(query.WhereClause.Clause, Is.EqualTo("a = 1"));

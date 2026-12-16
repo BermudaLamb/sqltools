@@ -2,6 +2,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.BigQuery;
 using CommandVisitor = SqlTools.Visitors.BigQuery.CommandVisitor;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
@@ -15,6 +16,9 @@ namespace SqlTools.Breakdowns.BigQuery;
 /// </summary>
 public class QueryBreakdown : SqlServerQueryBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     // An OFFSET needs a LIMIT: the most rows an INT64 can count.
     private const string AllRows = "9223372036854775807";
 

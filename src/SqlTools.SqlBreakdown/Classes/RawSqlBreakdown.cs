@@ -1,3 +1,4 @@
+using SqlTools.SqlBreakdown.Utilities;
 using System.Collections;
 using SqlTools.SqlBreakdown.Interfaces;
 
@@ -60,11 +61,12 @@ public class RawSqlBreakdown : ISqlBreakdown
                 lines.AddRange(SetupClauses);
             }
 
-            lines.Add(sql);
+            // A statement after this one needs a semicolon between them (#230).
+            lines.Add(IsUsingFinishClause ? SqlUtils.TerminateStatement(sql) : sql);
 
             if (IsUsingFinishClause)
             {
-                lines.AddRange(FinishClauses.Cast<string>());
+                lines.AddRange(FinishClauses.Cast<string>().Select(finish => SqlUtils.TerminateStatement(finish)));
             }
 
             return string.Join(Environment.NewLine, lines);

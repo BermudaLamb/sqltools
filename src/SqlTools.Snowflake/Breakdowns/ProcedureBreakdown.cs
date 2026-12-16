@@ -2,6 +2,7 @@ using System.Collections;
 using System.Text;
 using SqlServerProcedureBreakdown = SqlTools.Breakdowns.SqlServer.ProcedureBreakdown;
 using StatementParser = SqlTools.Statements.Snowflake.StatementParser;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.Snowflake;
 
@@ -10,6 +11,9 @@ namespace SqlTools.Breakdowns.Snowflake;
 /// </summary>
 public class ProcedureBreakdown : SqlServerProcedureBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes;
+
     private static readonly StatementParser SnowflakeParserInstance = new StatementParser();
 
     /// <summary>
@@ -30,7 +34,7 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
 
         var cleanName = parser.ExtractSqlComments(procedureName, out var nameComments);
         ProcedureName.Clause = cleanName.Trim();
-        ProcedureName.Comment = nameComments.Count > 0 ? string.Join(" ", nameComments) : null;
+        ProcedureName.Comment = SqlUtils.JoinComments(nameComments);
     }
 
     /// <summary>

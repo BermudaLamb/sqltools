@@ -90,7 +90,7 @@ internal static class MySqlParsing
         if (!string.IsNullOrWhiteSpace(orderBy.Clause))
         {
             sb.AppendLine("ORDER BY ");
-            sb.AppendLine(SqlUtils.IndentBlock(orderBy.Clause, "     "));
+            sb.AppendLine(SqlUtils.IndentBlock(orderBy.Clause, "     ", SqlTextRules.BackslashEscapes | SqlTextRules.HashComments));
         }
 
         if (!string.IsNullOrWhiteSpace(limit.Clause))

@@ -209,7 +209,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     private static void AddComment(ISqlClause clause, string? comment)
     {
         if (string.IsNullOrWhiteSpace(comment)) return;
-        clause.Comment = string.IsNullOrWhiteSpace(clause.Comment) ? comment : $"{clause.Comment} {comment}";
+        clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
     }
 
     private static string ToSql(Expression expression)

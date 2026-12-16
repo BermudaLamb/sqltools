@@ -11,6 +11,9 @@ namespace SqlTools.Breakdowns.Snowflake;
 /// </summary>
 public class DeleteBreakdown : SqlServerDeleteBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes;
+
     private static readonly StatementParser SnowflakeParserInstance = new StatementParser();
 
     /// <summary>
@@ -33,11 +36,11 @@ public class DeleteBreakdown : SqlServerDeleteBreakdown
 
         var cleanFrom = parser.ExtractSqlComments(fromClause, out var fromComments);
         FromClause.Clause = cleanFrom.Trim();
-        FromClause.Comment = fromComments.Count > 0 ? string.Join(" ", fromComments) : null;
+        FromClause.Comment = SqlUtils.JoinComments(fromComments);
 
         var cleanWhere = parser.ExtractSqlComments(whereClause, out var whereComments);
         WhereClause.Clause = cleanWhere.Trim();
-        WhereClause.Comment = whereComments.Count > 0 ? string.Join(" ", whereComments) : null;
+        WhereClause.Comment = SqlUtils.JoinComments(whereComments);
     }
 
     /// <summary>
@@ -50,12 +53,12 @@ public class DeleteBreakdown : SqlServerDeleteBreakdown
 
         // Snowflake DELETE syntax is simpler - no DELETE clause with alias
         sb.AppendLine("DELETE FROM ");
-        sb.AppendLine(SqlUtils.IndentBlock(FromClause.Clause, "     "));
+        sb.AppendLine(SqlUtils.IndentBlock(FromClause.Clause, "     ", TextRules));
 
         if (IsUsingWhereClause)
         {
             sb.AppendLine("WHERE ");
-            sb.AppendLine(SqlUtils.IndentBlock(WhereClause.Clause, "     "));
+            sb.AppendLine(SqlUtils.IndentBlock(WhereClause.Clause, "     ", TextRules));
         }
 
         return sb.ToString();

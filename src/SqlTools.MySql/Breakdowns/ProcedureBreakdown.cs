@@ -12,6 +12,9 @@ namespace SqlTools.Breakdowns.MySql;
 /// </summary>
 public class ProcedureBreakdown : SqlServerProcedureBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     // CALL name(arguments): the name may be in backticks and qualified; the brackets may be left out.
     private static readonly Regex Call = new(
         @"^\s*CALL\s+(?<name>(?:`(?:[^`]|``)*`|[^\s(`])+)\s*(?:\((?<arguments>.*)\))?\s*$",

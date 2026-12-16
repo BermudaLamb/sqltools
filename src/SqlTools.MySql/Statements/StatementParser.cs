@@ -202,7 +202,7 @@ public class StatementParser : SqlServerStatementParser
             return;
         }
 
-        var comment = comments.Count > 0 ? string.Join(" ", comments) : null;
+        var comment = SqlUtils.JoinComments(comments);
         if (paging.Groups["offset"] is { Success: true } offset)
         {
             clauses.OffsetClause = new SqlClause { Clause = offset.Value, Comment = comment };

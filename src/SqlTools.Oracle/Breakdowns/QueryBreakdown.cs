@@ -262,6 +262,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     {
         clause.Clause = string.IsNullOrWhiteSpace(clause.Clause) ? sql : $"{clause.Clause}, {sql}";
         if (string.IsNullOrWhiteSpace(comment)) return;
-        clause.Comment = string.IsNullOrWhiteSpace(clause.Comment) ? comment : $"{clause.Comment} {comment}";
+        clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
     }
 }

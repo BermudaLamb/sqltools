@@ -176,7 +176,7 @@ internal static class BigQueryText
             marked.Replace('\r', CarriageReturnMark, token.Start, token.End - token.Start);
         }
 
-        return SqlUtils.IndentBlock(marked.ToString(), indent).Replace(LineFeedMark, '\n').Replace(CarriageReturnMark, '\r');
+        return SqlUtils.IndentBlock(marked.ToString(), indent, SqlTextRules.BackslashEscapes | SqlTextRules.HashComments).Replace(LineFeedMark, '\n').Replace(CarriageReturnMark, '\r');
     }
 
     /// <summary>

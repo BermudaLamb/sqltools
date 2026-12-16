@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Text;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.SqlBreakdown.Classes;
 
@@ -85,9 +86,14 @@ public abstract class SqlBreakdownBase : ISqlBreakdown
         }
         else
         {
-            clause.Comment = $"{clause.Comment} {comment}";
+            clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
         }
     }
+
+    /// <summary>
+    /// What this dialect's strings and comments have beyond standard SQL, so they're written back as they were (#230).
+    /// </summary>
+    protected virtual SqlTextRules TextRules => SqlTextRules.None;
 
     /// <summary>
     /// Gets a LINQ to SQL query of the specified type based on this breakdown.
@@ -121,7 +127,9 @@ public abstract class SqlBreakdownBase : ISqlBreakdown
             sb.AppendLine();
         }
 
-        sb.Append(GetSqlBreakdown());
+        // A statement after this one needs a semicolon between them (#230).
+        var sql = GetSqlBreakdown();
+        sb.Append(includeSetupFinish && IsUsingFinishClause ? SqlUtils.TerminateStatement(sql, TextRules) : sql);
 
         if (includeSetupFinish)
         {
@@ -130,7 +138,7 @@ public abstract class SqlBreakdownBase : ISqlBreakdown
             sb.AppendLine();
             foreach (string finish in FinishClauses)
             {
-                sb.AppendLine(finish);
+                sb.AppendLine(SqlUtils.TerminateStatement(finish, TextRules));
             }
         }
 

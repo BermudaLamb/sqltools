@@ -149,7 +149,7 @@ public class TriggerBreakdown : SqlBreakdownBase
             TableName = header.Groups["table"].Value.Trim(),
             ForEachRow = header.Groups["forEachRow"].Success,
             WhenCondition = header.Groups["when"].Success ? header.Groups["when"].Value : null,
-            Comment = comments.Count > 0 ? string.Join(' ', comments) : null,
+            Comment = SqlUtils.JoinComments(comments),
             Statements = ReadBody(statement, tokens, begin)
         };
     }

@@ -1,6 +1,7 @@
 using System.Collections;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces.Core;
+using SqlTools.SqlBreakdown.Utilities;
 using CommandVisitor = SqlTools.Visitors.PostgreSql.CommandVisitor;
 using SqlClause = SqlTools.SqlBreakdown.Classes.SqlClause;
 using SqlExpressionClause = SqlTools.SqlBreakdown.Classes.SqlExpressionClause;
@@ -56,7 +57,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
             var cleanWhere = parser.ExtractSqlComments(whereClause, out var whereComments);
             WhereClause.Clause = cleanWhere.Trim();
-            WhereClause.Comment = whereComments.Count > 0 ? string.Join(" ", whereComments) : null;
+            WhereClause.Comment = SqlUtils.JoinComments(whereComments);
         }
     }
 
@@ -77,7 +78,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
             var cleanOrderBy = parser.ExtractSqlComments(orderByClause, out var orderByComments);
             OrderByClause.Clause = cleanOrderBy.Trim();
-            OrderByClause.Comment = orderByComments.Count > 0 ? string.Join(" ", orderByComments) : null;
+            OrderByClause.Comment = SqlUtils.JoinComments(orderByComments);
         }
     }
 
@@ -145,7 +146,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         {
             SelectClause.Comment = string.IsNullOrEmpty(SelectClause.Comment)
                 ? comment
-                : $"{SelectClause.Comment} {comment}";
+                : SqlUtils.JoinComments([SelectClause.Comment, comment]);
         }
     }
 
@@ -180,7 +181,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         {
             WhereClause.Comment = string.IsNullOrEmpty(WhereClause.Comment)
                 ? comment
-                : $"{WhereClause.Comment} {comment}";
+                : SqlUtils.JoinComments([WhereClause.Comment, comment]);
         }
     }
 

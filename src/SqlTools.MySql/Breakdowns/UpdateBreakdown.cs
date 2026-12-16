@@ -1,4 +1,5 @@
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.MySql;
 using SqlServerUpdateBreakdown = SqlTools.Breakdowns.SqlServer.UpdateBreakdown;
 
@@ -12,6 +13,9 @@ namespace SqlTools.Breakdowns.MySql;
 /// </summary>
 public class UpdateBreakdown : SqlServerUpdateBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="UpdateBreakdown"/> class.
     /// </summary>

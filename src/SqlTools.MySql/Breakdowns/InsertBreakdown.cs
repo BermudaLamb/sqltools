@@ -14,6 +14,9 @@ namespace SqlTools.Breakdowns.MySql;
 /// </summary>
 public class InsertBreakdown : SqlServerInsertBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="InsertBreakdown"/> class.
     /// </summary>
@@ -74,7 +77,7 @@ public class InsertBreakdown : SqlServerInsertBreakdown
         if (IsUsingOnDuplicateKeyUpdate)
         {
             sb.AppendLine("ON DUPLICATE KEY UPDATE ");
-            sb.AppendLine(SqlUtils.IndentBlock(OnDuplicateKeyUpdateClause.Clause, "     "));
+            sb.AppendLine(SqlUtils.IndentBlock(OnDuplicateKeyUpdateClause.Clause, "     ", TextRules));
         }
 
         return sb.ToString();

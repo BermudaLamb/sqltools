@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.BigQuery;
 
 namespace SqlTools.Breakdowns.BigQuery;
@@ -12,6 +13,9 @@ namespace SqlTools.Breakdowns.BigQuery;
 /// </summary>
 public class BlockBreakdown : SqlBreakdownBase
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     /// <summary>
     /// Gets or sets the block's label; null when it has none.
     /// </summary>

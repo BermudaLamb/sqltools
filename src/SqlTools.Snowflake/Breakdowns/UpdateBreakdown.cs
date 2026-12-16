@@ -2,6 +2,7 @@ using System.Collections;
 using System.Text;
 using SqlServerUpdateBreakdown = SqlTools.Breakdowns.SqlServer.UpdateBreakdown;
 using StatementParser = SqlTools.Statements.Snowflake.StatementParser;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.Snowflake;
 
@@ -10,6 +11,9 @@ namespace SqlTools.Breakdowns.Snowflake;
 /// </summary>
 public class UpdateBreakdown : SqlServerUpdateBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes;
+
     private static readonly StatementParser SnowflakeParserInstance = new StatementParser();
 
     /// <summary>
@@ -33,15 +37,15 @@ public class UpdateBreakdown : SqlServerUpdateBreakdown
 
         var cleanTable = parser.ExtractSqlComments(tableName, out var tableComments);
         TableName.Clause = cleanTable.Trim();
-        TableName.Comment = tableComments.Count > 0 ? string.Join(" ", tableComments) : null;
+        TableName.Comment = SqlUtils.JoinComments(tableComments);
 
         var cleanSet = parser.ExtractSqlComments(setClause, out var setComments);
         SetClause.Clause = cleanSet.Trim();
-        SetClause.Comment = setComments.Count > 0 ? string.Join(" ", setComments) : null;
+        SetClause.Comment = SqlUtils.JoinComments(setComments);
 
         var cleanWhere = parser.ExtractSqlComments(whereClause, out var whereComments);
         WhereClause.Clause = cleanWhere.Trim();
-        WhereClause.Comment = whereComments.Count > 0 ? string.Join(" ", whereComments) : null;
+        WhereClause.Comment = SqlUtils.JoinComments(whereComments);
     }
 
     // GetSqlBreakdown() inherited from SqlServer.UpdateBreakdown — Snowflake's UPDATE syntax
@@ -145,7 +149,7 @@ public class UpdateBreakdown : SqlServerUpdateBreakdown
             {
                 var cleanFrom = parser.ExtractSqlComments(fromClause, out var fromComments);
                 result.FromClause.Clause = cleanFrom.Trim();
-                result.FromClause.Comment = fromComments.Count > 0 ? string.Join(" ", fromComments) : null;
+                result.FromClause.Comment = SqlUtils.JoinComments(fromComments);
             }
 
             return true;

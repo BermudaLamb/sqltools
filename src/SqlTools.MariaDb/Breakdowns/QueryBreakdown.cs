@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.Breakdowns.MySql;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.MariaDb;
 using MySqlStatementParser = SqlTools.Statements.MySql.StatementParser;
 
@@ -176,7 +177,7 @@ public class QueryBreakdown : MySql.QueryBreakdown
             return false;
         }
 
-        OffsetClause = new SqlClause { Clause = offset, Comment = comments.Count > 0 ? string.Join(" ", comments) : null };
+        OffsetClause = new SqlClause { Clause = offset, Comment = SqlUtils.JoinComments(comments) };
         FetchClause = new SqlClause { Clause = count };
         IsOffsetFetchPaging = true;
         IsWithTies = withTies;

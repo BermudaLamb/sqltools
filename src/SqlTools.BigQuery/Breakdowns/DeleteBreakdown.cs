@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.Statements.BigQuery;
 using SqlServerDeleteBreakdown = SqlTools.Breakdowns.SqlServer.DeleteBreakdown;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.BigQuery;
 
@@ -9,6 +10,9 @@ namespace SqlTools.Breakdowns.BigQuery;
 /// </summary>
 public class DeleteBreakdown : SqlServerDeleteBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="DeleteBreakdown"/> class.
     /// </summary>

@@ -14,6 +14,9 @@ namespace SqlTools.Breakdowns.MySql;
 /// </summary>
 public class BlockBreakdown : SqlBreakdownBase
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     private const string Indent = "     ";
 
     /// <summary>
@@ -40,7 +43,7 @@ public class BlockBreakdown : SqlBreakdownBase
         {
             var text = statement.GetSql(includeSetupFinish: false).Trim();
             var ended = !HasCode(text) || text.EndsWith(';') ? text : $"{text};";
-            sb.AppendLine(SqlUtils.IndentBlock(ended, Indent));
+            sb.AppendLine(SqlUtils.IndentBlock(ended, Indent, TextRules));
         }
 
         sb.AppendLine(labelled ? $"END {Label}" : "END");

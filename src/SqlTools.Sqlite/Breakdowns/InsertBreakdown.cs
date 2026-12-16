@@ -1,5 +1,6 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.Sqlite;
 using SqlServerInsertBreakdown = SqlTools.Breakdowns.SqlServer.InsertBreakdown;
 
@@ -68,7 +69,7 @@ public class InsertBreakdown : SqlServerInsertBreakdown
         SqliteParsing.AppendSection(
             sb,
             ConflictAction is null ? "INSERT INTO" : $"INSERT OR {ConflictAction} INTO",
-            new SqlClause { Clause = $"{TableName.Clause}{columns}", Comment = string.Join(' ', comments) });
+            new SqlClause { Clause = $"{TableName.Clause}{columns}", Comment = SqlUtils.JoinComments(comments) });
 
         if (string.IsNullOrWhiteSpace(SourceQuery.Clause))
         {

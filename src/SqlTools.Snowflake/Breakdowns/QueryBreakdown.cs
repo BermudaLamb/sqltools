@@ -21,6 +21,9 @@ namespace SqlTools.Breakdowns.Snowflake;
 /// </summary>
 public class QueryBreakdown : SqlServerQueryBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes;
+
     private const string ExpressionNullErrorMessage = "Expression cannot be null.";
     private static readonly StatementParser SnowflakeParserInstance = new StatementParser();
 
@@ -58,7 +61,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         var cleanWhere = parser.ExtractSqlComments(whereClause, out var whereComments);
         WhereClause.Clause = cleanWhere.Trim();
-        WhereClause.Comment = whereComments.Count > 0 ? string.Join(" ", whereComments) : null;
+        WhereClause.Comment = SqlUtils.JoinComments(whereComments);
     }
 
     /// <summary>
@@ -76,7 +79,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         var cleanOrderBy = parser.ExtractSqlComments(orderByClause, out var orderByComments);
         OrderByClause.Clause = cleanOrderBy.Trim();
-        OrderByClause.Comment = orderByComments.Count > 0 ? string.Join(" ", orderByComments) : null;
+        OrderByClause.Comment = SqlUtils.JoinComments(orderByComments);
     }
 
     /// <summary>
@@ -204,7 +207,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             }
             else
             {
-                SelectClause.Comment = $"{SelectClause.Comment} {comment}";
+                SelectClause.Comment = SqlUtils.JoinComments([SelectClause.Comment, comment]);
             }
         }
     }
@@ -271,7 +274,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         // Extract comments from the incoming SQL
         var cleanSql = parser.ExtractSqlComments(sql, out var comments);
-        var commentText = comments.Count > 0 ? string.Join(" ", comments) : null;
+        var commentText = SqlUtils.JoinComments(comments);
 
         AppendToClause(WhereClause, cleanSql.Trim(), operation, commentText);
 
@@ -347,7 +350,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             }
             else
             {
-                GroupByClause.Comment = $"{GroupByClause.Comment} {comment}";
+                GroupByClause.Comment = SqlUtils.JoinComments([GroupByClause.Comment, comment]);
             }
         }
     }
@@ -397,7 +400,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             }
             else
             {
-                OrderByClause.Comment = $"{OrderByClause.Comment} {comment}";
+                OrderByClause.Comment = SqlUtils.JoinComments([OrderByClause.Comment, comment]);
             }
         }
     }
@@ -462,11 +465,15 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         if (IsUsingOrderByClause) AppendSection(sb, StatementParser.KeywordOrderBy, OrderByClause, "    ");
         AppendPaging(sb);
 
-        if (includeSetupFinish)
+        if (includeSetupFinish && IsUsingFinishClause)
         {
+            // A statement after this one needs a semicolon between them (#230).
+            var sql = SqlUtils.TerminateStatement(sb.ToString(), TextRules);
+            sb.Clear().AppendLine(sql);
+
             foreach (string finish in FinishClauses)
             {
-                sb.AppendLine(finish);
+                sb.AppendLine(SqlUtils.TerminateStatement(finish, TextRules));
             }
         }
 
@@ -486,16 +493,16 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     // A clause's keyword line, its comment if it has one, then its text.
-    private static void AppendSection(StringBuilder sb, string keyword, ISqlClause clause, string indent)
+    private void AppendSection(StringBuilder sb, string keyword, ISqlClause clause, string indent)
     {
         sb.AppendLine(keyword);
 
         if (!string.IsNullOrEmpty(clause.Comment))
         {
-            sb.AppendLine(SqlUtils.IndentBlock(clause.Comment, indent));
+            sb.AppendLine(SqlUtils.IndentBlock(clause.Comment, indent, TextRules));
         }
 
-        sb.AppendLine(SqlUtils.IndentBlock(clause.Clause, indent));
+        sb.AppendLine(SqlUtils.IndentBlock(clause.Clause, indent, TextRules));
     }
 
     /// <summary>

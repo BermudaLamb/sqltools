@@ -28,7 +28,7 @@ internal static class MariaDbParsing
     /// <summary><paramref name="sql"/> followed by its RETURNING, when there is one.</summary>
     internal static string WithReturning(string sql, SqlClause returning)
         => IsUsed(returning)
-            ? new StringBuilder(sql).AppendLine("RETURNING ").AppendLine(SqlUtils.IndentBlock(returning.Clause, "     ")).ToString()
+            ? new StringBuilder(sql).AppendLine("RETURNING ").AppendLine(SqlUtils.IndentBlock(returning.Clause, "     ", SqlTextRules.BackslashEscapes | SqlTextRules.HashComments)).ToString()
             : sql;
 
     /// <summary>The table followed by its FOR PORTION OF, as one clause to write.</summary>

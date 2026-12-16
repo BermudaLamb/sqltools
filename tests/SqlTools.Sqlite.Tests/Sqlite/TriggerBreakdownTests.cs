@@ -156,7 +156,7 @@ public class TriggerBreakdownTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(written, Does.EndWith("\n-- save it -- now\nCOMMIT"));
+            Assert.That(written, Does.EndWith("\n-- save it\n-- now\nCOMMIT"));
             Assert.That(Written(TransactionBreakdown.Parse(written)), Is.EqualTo(written));
         });
     }

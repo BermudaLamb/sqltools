@@ -10,6 +10,9 @@ namespace SqlTools.Breakdowns.Snowflake;
 /// </summary>
 public class InsertBreakdown : SqlServerInsertBreakdown
 {
+    /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes;
+
     private static readonly StatementParser SnowflakeParserInstance = new StatementParser();
 
     /// <summary>
@@ -33,15 +36,15 @@ public class InsertBreakdown : SqlServerInsertBreakdown
 
         var cleanTable = parser.ExtractSqlComments(tableName, out var tableComments);
         TableName.Clause = cleanTable.Trim();
-        TableName.Comment = tableComments.Count > 0 ? string.Join(" ", tableComments) : null;
+        TableName.Comment = SqlUtils.JoinComments(tableComments);
 
         var cleanInsert = parser.ExtractSqlComments(insertIntoClause, out var insertComments);
         InsertIntoClause.Clause = cleanInsert.Trim();
-        InsertIntoClause.Comment = insertComments.Count > 0 ? string.Join(" ", insertComments) : null;
+        InsertIntoClause.Comment = SqlUtils.JoinComments(insertComments);
 
         var cleanValues = parser.ExtractSqlComments(valuesClause, out var valuesComments);
         ValuesClause.Clause = cleanValues.Trim();
-        ValuesClause.Comment = valuesComments.Count > 0 ? string.Join(" ", valuesComments) : null;
+        ValuesClause.Comment = SqlUtils.JoinComments(valuesComments);
     }
 
     /// <summary>

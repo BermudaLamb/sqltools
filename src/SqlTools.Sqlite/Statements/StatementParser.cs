@@ -84,7 +84,7 @@ public class StatementParser : SqlServerStatementParser
 
         // Nothing comes after LIMIT in a SELECT.
         var text = ExtractSqlComments(sql[(start + KeywordLimit.Length)..], out var comments);
-        var comment = comments.Count > 0 ? string.Join(' ', comments) : null;
+        var comment = SqlUtils.JoinComments(comments);
         var (take, skip, _) = SplitLimit(text);
         if (!NoLimit.IsMatch(take))
         {

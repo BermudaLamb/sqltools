@@ -67,7 +67,8 @@ public class DmlBreakdownTests
 
         Assert.That(Written(insert), Is.EqualTo(Lines(
             "INSERT INTO ",
-            "     -- add one /* key */",
+            "     -- add one",
+            "     /* key */",
             "     t (a)",
             "VALUES ",
             "     -- first",

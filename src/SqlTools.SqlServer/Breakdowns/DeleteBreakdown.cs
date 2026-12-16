@@ -33,11 +33,11 @@ public class DeleteBreakdown : SqlBreakdownBase
     {
         var cleanFrom = Parser.ExtractSqlComments(fromClause, out var fromComments);
         FromClause.Clause = cleanFrom.Trim();
-        FromClause.Comment = fromComments.Count > 0 ? string.Join(" ", fromComments) : null;
+        FromClause.Comment = SqlUtils.JoinComments(fromComments);
 
         var cleanWhere = Parser.ExtractSqlComments(whereClause, out var whereComments);
         WhereClause.Clause = cleanWhere.Trim();
-        WhereClause.Comment = whereComments.Count > 0 ? string.Join(" ", whereComments) : null;
+        WhereClause.Comment = SqlUtils.JoinComments(whereComments);
     }
 
     /// <summary>
@@ -71,16 +71,16 @@ public class DeleteBreakdown : SqlBreakdownBase
         sb.AppendLine("DELETE ");
         if (!string.IsNullOrWhiteSpace(DeleteClause.Clause))
         {
-            sb.AppendLine(SqlUtils.IndentBlock(DeleteClause.Clause, "     "));
+            sb.AppendLine(SqlUtils.IndentBlock(DeleteClause.Clause, "     ", TextRules));
         }
 
         sb.AppendLine("FROM ");
-        sb.AppendLine(SqlUtils.IndentBlock(FromClause.Clause, "     "));
+        sb.AppendLine(SqlUtils.IndentBlock(FromClause.Clause, "     ", TextRules));
 
         if (IsUsingWhereClause)
         {
             sb.AppendLine("WHERE ");
-            sb.AppendLine(SqlUtils.IndentBlock(WhereClause.Clause, "     "));
+            sb.AppendLine(SqlUtils.IndentBlock(WhereClause.Clause, "     ", TextRules));
         }
 
         return sb.ToString();
@@ -186,7 +186,7 @@ public class DeleteBreakdown : SqlBreakdownBase
 
         var cleanDelete = parser.ExtractSqlComments(deleteClause, out var deleteComments);
         result.DeleteClause.Clause = cleanDelete.Trim();
-        result.DeleteClause.Comment = deleteComments.Count > 0 ? string.Join(" ", deleteComments) : null;
+        result.DeleteClause.Comment = SqlUtils.JoinComments(deleteComments);
     }
 
     #endregion

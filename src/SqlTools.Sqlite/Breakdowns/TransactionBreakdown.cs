@@ -1,5 +1,6 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.Sqlite;
 
 namespace SqlTools.Breakdowns.Sqlite;
@@ -78,7 +79,7 @@ public class TransactionBreakdown : SqlBreakdownBase
 
         // The note is written anyway, so one written before isn't kept too.
         comments.Remove(note);
-        if (comments.Count > 0) transaction.Statement.Comment = string.Join(' ', comments);
+        if (comments.Count > 0) transaction.Statement.Comment = SqlUtils.JoinComments(comments);
         return transaction;
     }
 }
