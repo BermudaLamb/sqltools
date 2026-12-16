@@ -82,7 +82,7 @@ public interface IQueryBreakdown
     /// <summary>
     /// Gets or sets the ORDER BY clause of the query.
     /// </summary>
-    ISqlExpressionClause OrderByClause { get; set; }
+    OrderByClause OrderByClause { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the query uses an ORDER BY clause.

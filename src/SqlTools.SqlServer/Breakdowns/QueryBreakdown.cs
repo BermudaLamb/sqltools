@@ -1,4 +1,5 @@
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
@@ -34,7 +35,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     private ISqlExpressionClause _whereClause = new SqlExpressionClause();
     private ISqlExpressionClause _groupByClause = new SqlExpressionClause();
     private ISqlExpressionClause _havingClause = new SqlExpressionClause();
-    private ISqlExpressionClause _orderByClause = new SqlExpressionClause();
+    private OrderByClause _orderByClause = new OrderByClause();
     private RowCountClause _offsetClause = new RowCountClause();
     private RowCountClause _fetchClause = new RowCountClause();
 #pragma warning restore S3604
@@ -52,7 +53,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         _selectClause = new SqlExpressionClause(splitOnComma: true);
         _fromClause = new SqlClause();
         _whereClause = new SqlExpressionClause(splitOnComma: false);
-        _orderByClause = new SqlExpressionClause(splitOnComma: true);
+        _orderByClause = new OrderByClause();
         _groupByClause = new SqlExpressionClause(splitOnComma: true);
         _havingClause = new SqlExpressionClause(splitOnComma: false);
 
@@ -218,7 +219,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <summary>
     /// Gets or sets the ORDER BY clause with optional comment.
     /// </summary>
-    public ISqlExpressionClause OrderByClause
+    public OrderByClause OrderByClause
     {
         get => _orderByClause;
         set
@@ -835,7 +836,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         clone.WhereClause = new SqlExpressionClause(splitOnComma: false) { Clause = WhereClause.Clause, Comment = WhereClause.Comment };
         clone.GroupByClause = new SqlExpressionClause(splitOnComma: true) { Clause = GroupByClause.Clause, Comment = GroupByClause.Comment };
         clone.HavingClause = new SqlExpressionClause(splitOnComma: false) { Clause = HavingClause.Clause, Comment = HavingClause.Comment };
-        clone.OrderByClause = new SqlExpressionClause(splitOnComma: true) { Clause = OrderByClause.Clause, Comment = OrderByClause.Comment };
+        clone.OrderByClause = new OrderByClause { Clause = OrderByClause.Clause, Comment = OrderByClause.Comment };
         clone.OffsetClause = new RowCountClause { Clause = OffsetClause.Clause, Comment = OffsetClause.Comment };
         clone.FetchClause = new RowCountClause { Clause = FetchClause.Clause, Comment = FetchClause.Comment };
         clone.WithClause = WithClause;
@@ -1106,6 +1107,21 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
             {
                 OrderByClause.Comment = SqlUtils.JoinComments([OrderByClause.Comment, comment]);
             }
+        }
+    }
+
+    /// <summary>
+    /// Adds an expression to the ORDER BY clause with a direction (#237), written as the dialect writes it.
+    /// </summary>
+    /// <param name="expression">The expression to add.</param>
+    /// <param name="direction">The direction. Ascending is SQL's default, so it isn't written.</param>
+    /// <param name="comment">Optional comment to add with the expression.</param>
+    public void AddOrderByExpression(Expression expression, SortDirection direction, string? comment = null)
+    {
+        AddOrderByExpression(expression, comment);
+        if (direction == SortDirection.Descending)
+        {
+            OrderByClause.Clause += " DESC";
         }
     }
 
@@ -1479,7 +1495,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 WhereClause = clauses.WhereClause ?? new SqlExpressionClause(splitOnComma: false),
                 GroupByClause = clauses.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
                 HavingClause = clauses.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
-                OrderByClause = clauses.OrderByClause ?? new SqlExpressionClause(splitOnComma: true),
+                OrderByClause = clauses.OrderByClause ?? new OrderByClause(),
                 OffsetClause = clauses.OffsetClause ?? new RowCountClause(),
                 FetchClause = clauses.FetchClause ?? new RowCountClause(),
                 SetupClauses = setupClauses,

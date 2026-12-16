@@ -301,7 +301,7 @@ public class WithClauseTests
         var query = new QueryBreakdown("id, name", "users", "active = 1");
         query.GroupByClause = new SqlExpressionClause { Clause = "department" };
         query.HavingClause = new SqlExpressionClause { Clause = "COUNT(*) > 5" };
-        query.OrderByClause = new SqlExpressionClause { Clause = "name ASC" };
+        query.OrderByClause = new OrderByClause { Clause = "name ASC" };
 
         var withClause = new WithClause("user_summary", query);
 
@@ -339,7 +339,7 @@ public class WithClauseTests
             WhereClause = new SqlExpressionClause { Clause = "active = 1" },
             GroupByClause = new SqlExpressionClause { Clause = "department" },
             HavingClause = new SqlExpressionClause { Clause = "COUNT(*) > 5" },
-            OrderByClause = new SqlExpressionClause { Clause = "name ASC" }
+            OrderByClause = new OrderByClause { Clause = "name ASC" }
         };
 
         // Act

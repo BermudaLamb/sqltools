@@ -723,8 +723,8 @@ public class StatementParser
                 ExtractExpressionClauseWithComments(sql, clausePositions, KeywordHaving, KeywordHaving.Length,
                         End(KeywordHaving, GetNextClausePosition(clausePositions, sql.Length, KeywordOrderBy)), splitOnComma: false) : null,
             OrderByClause = clausePositions.ContainsKey(KeywordOrderBy) ?
-                ExtractExpressionClauseWithComments(sql, clausePositions, KeywordOrderBy, KeywordOrderBy.Length,
-                        End(KeywordOrderBy, sql.Length), splitOnComma: true) : null
+                ToOrderBy(ExtractExpressionClauseWithComments(sql, clausePositions, KeywordOrderBy, KeywordOrderBy.Length,
+                        End(KeywordOrderBy, sql.Length), splitOnComma: true)) : null
         };
 
         // Allow derived classes to post-process clauses for dialect-specific pagination (LIMIT, OFFSET, TOP, etc.)
@@ -733,6 +733,8 @@ public class StatementParser
 
         return clauses;
     }
+
+    private static OrderByClause ToOrderBy(SqlExpressionClause clause) => new() { Clause = clause.Clause, Comment = clause.Comment };
 
     /// <summary>
     /// Moves OFFSET, FETCH and LIMIT from the end of ORDER BY into their own clauses, keeping only their row
@@ -799,7 +801,7 @@ public class StatementParser
         var clause = ExtractSqlComments(text, out var comments).Trim();
         if (clause.Length == 0) return;
 
-        clauses.OrderByClause ??= new SqlExpressionClause(splitOnComma: true);
+        clauses.OrderByClause ??= new OrderByClause();
         var orderBy = clauses.OrderByClause;
         orderBy.Clause = string.IsNullOrEmpty(orderBy.Clause) ? clause : $"{orderBy.Clause} {clause}";
         if (comments.Count > 0)

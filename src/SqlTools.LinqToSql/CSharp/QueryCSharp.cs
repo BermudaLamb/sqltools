@@ -1,5 +1,9 @@
 using System.Globalization;
 using System.Text;
+using SqlTools.SqlBreakdown.Enums.SQL;
+using SqlTools.SqlBreakdown.Utilities;
+using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -118,7 +122,14 @@ public static class QueryCSharp
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
         // #75, #170, #178, #180: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
-        var text = new StringBuilder($"using {query.GetType().Namespace};\n\n// The query as a QueryBreakdown, clause by clause.\n");
+        var orderBy = OrderByText.Columns(query.OrderByClause.Clause ?? string.Empty, TextRules(query));
+        var usings = $"using {query.GetType().Namespace};\n";
+        if (orderBy?.Exists(c => c.Direction == SortDirection.Descending) == true)
+        {
+            usings += $"using {typeof(SortDirection).Namespace};\n";
+        }
+
+        var text = new StringBuilder($"{usings}\n// The query as a QueryBreakdown, clause by clause.\n");
         var arguments = new List<string>();
         void Argument(string name, string? clause)
         {
@@ -151,7 +162,17 @@ public static class QueryCSharp
 
         Set("GroupByClause", query.GroupByClause.Clause);
         Set("HavingClause", query.HavingClause.Clause);
-        Set("OrderByClause", query.OrderByClause.Clause);
+        if (orderBy is null)
+        {
+            Set("OrderByClause", query.OrderByClause.Clause);
+        }
+        else
+        {
+            // #237: a line for each column, with its direction.
+            lines.AddRange(orderBy.Select(c =>
+                $"query.OrderByClause.Add({CsText.Clause(c.Column, string.Empty)}{(c.Direction == SortDirection.Descending ? ", SortDirection.Descending" : string.Empty)});"));
+        }
+
         SetRows("OffsetClause", query.OffsetClause.Clause);
         SetRows("FetchClause", query.FetchClause.Clause);
 
@@ -173,6 +194,13 @@ public static class QueryCSharp
 
         return text.ToString().TrimEnd('\n');
     }
+
+    private static SqlTextRules TextRules(SqlServerQueryBreakdown query) => query switch
+    {
+        MySqlBreakdown => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments,
+        SnowflakeBreakdown => SqlTextRules.BackslashEscapes,
+        _ => SqlTextRules.None,
+    };
 
     // A parameter's value, or a comment for one with none. MySQL's ? has no name to give a value to (#178).
     private static string ParameterLine(string name, object? value)

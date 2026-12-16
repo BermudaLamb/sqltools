@@ -108,11 +108,11 @@ public class GetClausesCachingTests
     {
         // Arrange
         var query = new QueryBreakdown("id, name", "users");
-        query.OrderByClause = new SqlExpressionClause { Clause = "id ASC" };
+        query.OrderByClause = new OrderByClause { Clause = "id ASC" };
         var clauses1 = query.GetClauses();
 
         // Act - Replace entire clause object to trigger property setter
-        query.OrderByClause = new SqlExpressionClause { Clause = "name DESC" };
+        query.OrderByClause = new OrderByClause { Clause = "name DESC" };
         var clauses2 = query.GetClauses();
 
         // Assert

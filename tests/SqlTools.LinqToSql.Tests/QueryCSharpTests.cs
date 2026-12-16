@@ -414,6 +414,55 @@ public class QueryCSharpTests
         });
     }
 
+    [TestCase("a", "a")]
+    [TestCase("a ASC, b desc", "a, b DESC")]
+    [TestCase("COALESCE(a, b) DESC, 'x, y DESC'", "COALESCE(a, b) DESC, 'x, y DESC'")]
+    [TestCase("[a, b]DESC, c", "[a, b] DESC, c")]
+    [TestCase("a DESC NULLS LAST, b", "a DESC NULLS LAST, b")]
+    [TestCase("description, t.desc_order", "description, t.desc_order")]
+    [TestCase("CASE WHEN a = 1\n    THEN b END DESC", "CASE WHEN a = 1\n    THEN b END DESC")]
+    public void Writes_order_by_as_a_line_for_each_column(string orderBy, string readBack)
+    {
+        // #237
+        var query = new SqlTools.Breakdowns.SqlServer.QueryBreakdown("a", "t");
+        query.OrderByClause.Clause = orderBy;
+
+        var code = query.ToQueryBreakdownCode();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("query.OrderByClause.Add(").And.Not.Contain("OrderByClause.Clause"));
+            Assert.That(code.Contains("using SqlTools.SqlBreakdown.Enums.SQL;"), Is.EqualTo(code.Contains("SortDirection.Descending")));
+            Assert.That(QueryBreakdownCode.Parse(code).OrderByClause.Clause!.ReplaceLineEndings("\n"), Is.EqualTo(readBack));
+        });
+    }
+
+    [Test]
+    public void Keeps_an_order_by_with_a_comment_as_text()
+    {
+        var query = new SqlTools.Breakdowns.SqlServer.QueryBreakdown("a", "t");
+        query.OrderByClause.Clause = "a /* x, y */, b";
+
+        Assert.That(query.ToQueryBreakdownCode(), Does.Contain("query.OrderByClause.Clause = \"a /* x, y */, b\";"));
+    }
+
+    [Test]
+    public void Writes_a_MySQL_order_by_with_an_escaped_quote_whole()
+    {
+        var query = new SqlTools.Breakdowns.MySql.QueryBreakdown();
+        query.SelectClause.Clause = "a";
+        query.FromClause.Clause = "t";
+        query.OrderByClause.Clause = @"IFNULL(a, 'it\'s, ') DESC, `b, c`";
+
+        var code = query.ToQueryBreakdownCode();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain(", SortDirection.Descending);").And.Contain("query.OrderByClause.Add(\"`b, c`\");"));
+            Assert.That(QueryBreakdownCode.Parse(code).OrderByClause.Clause, Is.EqualTo(query.OrderByClause.Clause));
+        });
+    }
+
     [Test]
     public void Writes_QueryBreakdown_offset_and_fetch_that_read_back()
     {
@@ -425,7 +474,7 @@ public class QueryCSharpTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(code, Does.Contain("query.OrderByClause.Clause = \"o.OrderDate DESC\";"));
+            Assert.That(code, Does.Contain("query.OrderByClause.Add(\"o.OrderDate\", SortDirection.Descending);"));
             Assert.That(code, Does.Contain("query.OffsetClause = 20;"));
             Assert.That(code, Does.Contain("query.FetchClause = 10;"));
             Assert.That(read.OrderByClause.Clause, Is.EqualTo("o.OrderDate DESC"));
@@ -462,7 +511,7 @@ public class QueryCSharpTests
         Assert.Multiple(() =>
         {
             Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.Oracle;\n"));
-            Assert.That(code, Does.Contain("query.OrderByClause.Clause = \"e.name\";"));
+            Assert.That(code, Does.Contain("query.OrderByClause.Add(\"e.name\");"));
             Assert.That(code, Does.Contain("query.OffsetClause = 10;"));
             Assert.That(code, Does.Contain("query.FetchClause = 5;"));
             Assert.That(code, Does.Contain("query.AddParameter(\":dept\", 20);"));

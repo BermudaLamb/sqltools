@@ -33,7 +33,7 @@ public sealed class SqlClauses
     /// <summary>
     /// Gets or sets the ORDER BY clause. Can be parsed into Expression objects.
     /// </summary>
-    public ISqlExpressionClause? OrderByClause { get; set; }
+    public OrderByClause? OrderByClause { get; set; }
 
     /// <summary>
     /// Gets or sets the OFFSET clause: the number of rows to skip, such as <c>10</c> or <c>@skip</c> (#190).

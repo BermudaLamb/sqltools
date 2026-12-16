@@ -261,7 +261,7 @@ public class LinqQueryBreakdownTests
         // Act - Clone and extend
         var extendedBreakdown = (LinqQueryBreakdown)baseBreakdown.Clone();
         extendedBreakdown.AddWhereClause("IsActive = 1", "AND");
-        extendedBreakdown.OrderByClause = new SqlTools.SqlBreakdown.Classes.SqlExpressionClause(splitOnComma: true)
+        extendedBreakdown.OrderByClause = new SqlTools.SqlBreakdown.Classes.OrderByClause
         {
             Clause = "Name ASC"
         };
@@ -330,7 +330,7 @@ public class LinqQueryBreakdownTests
         var breakdown = LinqQueryBreakdown.Analyze(query);
 
         // Act - Add pagination (ORDER BY required for consistent pagination)
-        breakdown.OrderByClause = new SqlTools.SqlBreakdown.Classes.SqlExpressionClause(splitOnComma: true)
+        breakdown.OrderByClause = new SqlTools.SqlBreakdown.Classes.OrderByClause
         {
             Clause = "Id ASC"
         };

@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 using static SqlTools.Breakdowns.LinqToSql.CSharpCode;
 
@@ -27,15 +28,17 @@ public static class QueryBreakdownCode
         ["FetchClause"] = q => q.FetchClause,
     };
 
-    // #236: query.OffsetClause = 20;
+    // #236: the clauses that also take a whole number.
     private static readonly Dictionary<string, Action<SqlServerQueryBreakdown, RowCountClause>> RowCountProperties = new(StringComparer.Ordinal)
     {
         ["OffsetClause"] = (q, rows) => q.OffsetClause = rows,
         ["FetchClause"] = (q, rows) => q.FetchClause = rows,
     };
 
+    private const string DirectionIsRead = "The direction should be SortDirection.Ascending or SortDirection.Descending.";
+
     private const string WhatIsRead =
-        "Only new QueryBreakdown(…), lines setting its clauses such as query.WhereClause.Clause = \"…\" or query.OffsetClause = 20, query.AddWhereClause(\"…\"), query.AddWithClause(\"Name\", \"…\") and query.AddParameter(\"@name\", value) can be read.";
+        "Only new QueryBreakdown(…), lines setting its clauses such as query.WhereClause.Clause = \"…\" or query.OffsetClause = 20, query.OrderByClause.Add(\"…\", SortDirection.Descending), query.AddWhereClause(\"…\"), query.AddWithClause(\"Name\", \"…\") and query.AddParameter(\"@name\", value) can be read.";
 
     /// <summary>
     /// Reads C# that builds a <c>QueryBreakdown</c>: <c>new QueryBreakdown(…)</c> with text for its
@@ -46,6 +49,7 @@ public static class QueryBreakdownCode
     /// <c>fromClause</c>, <c>whereClause</c>, <c>orderByClause</c>). Each clause is text: a string
     /// literal of any kind, including a raw <c>"""</c> string, or literals joined with <c>+</c>.
     /// <c>OffsetClause</c> and <c>FetchClause</c> also take a whole number: <c>query.OffsetClause = 20;</c>.
+    /// <c>OrderByClause.Add("…", SortDirection.Descending)</c> adds a column to the ORDER BY, ascending with no direction.
     /// <c>AddWhereClause("…")</c> adds a condition with AND, and <c>AddParameter("@name", value)</c> sets a
     /// parameter's value. Using lines and comments are skipped. Anything else is refused with its line.
     /// </remarks>
@@ -218,6 +222,21 @@ public static class QueryBreakdownCode
         var arguments = call.ArgumentList.Arguments;
         switch (method)
         {
+            case "Add" when arguments.Count is 1 or 2
+                && member.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "OrderByClause" } orderBy:
+                {
+                    // #237: query.OrderByClause.Add("Revenue", SortDirection.Descending)
+                    CheckTarget(orderBy.Expression, name);
+                    var column = Text(arguments[0].Expression);
+                    if (string.IsNullOrWhiteSpace(column))
+                    {
+                        throw Problem(arguments[0], "OrderByClause.Add takes a column as text in quotes, such as \"c.Name\".");
+                    }
+
+                    query.OrderByClause.Add(column, arguments.Count == 1 ? SortDirection.Ascending : Direction(arguments[1]));
+                    break;
+                }
+
             case "AddWhereClause" when arguments.Count == 1:
                 {
                     CheckTarget(member.Expression, name);
@@ -265,6 +284,16 @@ public static class QueryBreakdownCode
                 throw Problem(call, $"{Brief(member)} isn't allowed here. {WhatIsRead}");
         }
     }
+
+    private static SortDirection Direction(ArgumentSyntax argument) =>
+        argument.Expression is MemberAccessExpressionSyntax member && RightName(member.Expression) == nameof(SortDirection)
+            ? member.Name.Identifier.ValueText switch
+            {
+                nameof(SortDirection.Ascending) => SortDirection.Ascending,
+                nameof(SortDirection.Descending) => SortDirection.Descending,
+                _ => throw Problem(argument, DirectionIsRead),
+            }
+            : throw Problem(argument, DirectionIsRead);
 
     private static void CheckTarget(ExpressionSyntax target, string? name)
     {

@@ -270,6 +270,15 @@ public class CSharpQueryTests
         });
     }
 
+    [Test]
+    public void Reads_order_by_columns_with_their_directions()
+    {
+        // #237
+        var query = QueryBreakdownCode.Parse("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OrderByClause.Add(\"a\");\nq.OrderByClause.Add(\"b\", SortDirection.Descending);\nq.OrderByClause.Add(\"c\", SortDirection.Ascending);");
+
+        Assert.That(query.OrderByClause.Clause, Is.EqualTo("a, b DESC, c"));
+    }
+
     [TestCase("20", "10", "20", "10")]
     [TestCase("0", "3000000000", "0", "3000000000")]
     public void Reads_whole_numbers_for_offset_and_fetch(string offset, string fetch, string skipped, string returned)
@@ -299,6 +308,10 @@ public class CSharpQueryTests
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OffsetClause = -1;", "OffsetClause should be a whole number, zero or more")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.FetchClause = \"10\";", "FetchClause should be a whole number, zero or more")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.FetchClause = 1.5;", "FetchClause should be a whole number, zero or more")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OrderByClause.Add(\"a\", \"DESC\");", "The direction should be SortDirection.Ascending or SortDirection.Descending")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OrderByClause.Add(\"a\", SortDirection.Up);", "The direction should be SortDirection.Ascending or SortDirection.Descending")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OrderByClause.Add(1);", "OrderByClause.Add takes a column as text in quotes")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.WhereClause.Add(\"a = 1\");", "isn't allowed here")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nother.FetchClause = 10;", "other isn't the QueryBreakdown")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.Execute();", "Line 2: q.Execute isn't allowed here.")]
     [TestCase("var q = new QueryBreakdown(Load(), \"Customers\");", "selectClause should be text in quotes")]

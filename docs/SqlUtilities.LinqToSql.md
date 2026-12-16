@@ -128,14 +128,17 @@ A `QueryBreakdown` built in code can be read the same way, with `QueryBreakdownC
 ```csharp
 var query = QueryBreakdownCode.Parse("""
     var query = new QueryBreakdown("c.Name", "dbo.Customers c", "c.IsActive = 1");
-    query.OrderByClause.Clause = "c.Name";
+    query.OrderByClause.Add("c.Name", SortDirection.Descending);
+    query.FetchClause = 10;
     query.AddParameter("@since", new DateTime(2024, 1, 1));
     """);
 ```
 
 It reads:
 - `new QueryBreakdown(…)` with text for its clauses, in order or by name;
-- lines setting `SelectClause`, `FromClause`, `WhereClause`, `GroupByClause`, `HavingClause` or `OrderByClause` `.Clause`;
+- lines setting `SelectClause`, `FromClause`, `WhereClause`, `GroupByClause`, `HavingClause`, `OrderByClause`, `OffsetClause` or `FetchClause` `.Clause`;
+- `OffsetClause` and `FetchClause` set to a whole number;
+- `OrderByClause.Add("…")`, with `SortDirection.Descending` after the column for descending;
 - `AddWhereClause("…")` and `AddParameter("@name", value)`.
 
 Each clause can be any kind of string literal, including a raw `"""` string, or literals joined with `+`.

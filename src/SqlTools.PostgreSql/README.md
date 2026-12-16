@@ -53,7 +53,7 @@ Console.WriteLine($"Limit: {queryBreakdown.LimitClause.Clause}");
 ```csharp
 var query = new QueryBreakdown("id, name, email", "users");
 query.WhereClause.Clause = "status = $1 AND created_at > $2";
-query.OrderByClause.Clause = "created_at DESC";
+query.OrderByClause.Add("created_at", SortDirection.Descending);
 query.FetchClause = 50;   // written as LIMIT 50
 query.OffsetClause = 0;
 

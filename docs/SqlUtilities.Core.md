@@ -481,7 +481,7 @@ var totalSalesExpr = new SumExpression(salesAmount);
 query.AddHavingExpression(totalSalesExpr > 10000);
 
 // Add ORDER BY expressions
-query.AddOrderByExpression(new SumExpression(salesAmount), "DESC");
+query.AddOrderByExpression(new SumExpression(salesAmount), SortDirection.Descending);
 
 string sql = query.GetSql();
 // SELECT
@@ -761,7 +761,7 @@ var totalSales = new SumExpression(salesAmount);
 query.AddHavingExpression(totalSales > 10000, null, "AND", isMicrosoftSql: false);
 
 // Add ORDER BY expression
-query.AddOrderByExpression(totalSales, "DESC", isMicrosoftSql: false);
+query.AddOrderByExpression(totalSales, SortDirection.Descending);
 
 // Generates Snowflake-formatted SQL:
 // SELECT
@@ -910,7 +910,7 @@ Each clause property contains both the SQL text and any associated comments:
 - `ISqlExpressionClause WhereClause` - WHERE clause with comments (can parse into Expression objects)
 - `ISqlExpressionClause GroupByClause` - GROUP BY clause with comments (can parse into Expression objects)
 - `ISqlExpressionClause HavingClause` - HAVING clause with comments (can parse into Expression objects)
-- `ISqlExpressionClause OrderByClause` - ORDER BY clause with comments (can parse into Expression objects)
+- `OrderByClause OrderByClause` - ORDER BY clause with comments; `Add(column, direction)` adds a column
 
 **String Interface Properties** (via `IQueryBreakdown`)
 For backward compatibility, explicit interface implementation provides string accessors:
@@ -955,6 +955,7 @@ For backward compatibility, explicit interface implementation provides string ac
 - `void AddWhereExpression(Expression expression, string? comment = null, string operation = "AND")` - Add expression to WHERE clause with AND/OR
 - `virtual void AddGroupByExpression(Expression expression, string? comment = null)` - Add expression to GROUP BY clause
 - `virtual void AddOrderByExpression(Expression expression, string? comment = null)` - Add expression to ORDER BY clause
+- `void AddOrderByExpression(Expression expression, SortDirection direction, string? comment = null)` - Add expression to ORDER BY clause with a direction
 - `virtual void AddHavingExpression(Expression expression, string? comment = null, string operation = "AND")` - Add expression to HAVING clause with AND/OR
 
 #### Expression Parsing Methods
@@ -1066,7 +1067,7 @@ public sealed class SqlClauses
     public ISqlExpressionClause? WhereClause { get; set; }
     public ISqlExpressionClause? GroupByClause { get; set; }
     public ISqlExpressionClause? HavingClause { get; set; }
-    public ISqlExpressionClause? OrderByClause { get; set; }
+    public OrderByClause? OrderByClause { get; set; }
 
     public SqlClauses Copy()  // Creates a copy with same clause references
 }
