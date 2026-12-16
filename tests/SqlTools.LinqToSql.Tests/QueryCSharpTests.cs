@@ -383,7 +383,7 @@ public class QueryCSharpTests
         {
             Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.SqlServer;"));
             Assert.That(code, Does.Contain("var query = new QueryBreakdown(\n    selectClause: "));
-            Assert.That(code, Does.Contain("query.HavingClause.Clause = \"SUM(o.Total) > 1000\";"));
+            Assert.That(code, Does.Contain("query.HavingClause = \"SUM(o.Total) > 1000\";"));
             Assert.That(code, Does.Contain("query.AddParameter(\"@since\", new DateTime(2024, 1, 1));"));
             Assert.That(read.SelectClause.Clause, Is.EqualTo(query.SelectClause.Clause?.Trim()));
             Assert.That(read.FromClause.Clause, Is.EqualTo(query.FromClause.Clause?.Trim()));
@@ -431,7 +431,7 @@ public class QueryCSharpTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(code, Does.Contain("query.OrderByClause.Add(").And.Not.Contain("OrderByClause.Clause"));
+            Assert.That(code, Does.Contain("query.OrderByClause.Add(").And.Not.Contain("OrderByClause = "));
             Assert.That(code.Contains("using SqlTools.SqlBreakdown.Enums.SQL;"), Is.EqualTo(code.Contains("SortDirection.Descending")));
             Assert.That(QueryBreakdownCode.Parse(code).OrderByClause.Clause!.ReplaceLineEndings("\n"), Is.EqualTo(readBack));
         });
@@ -443,7 +443,7 @@ public class QueryCSharpTests
         var query = new SqlTools.Breakdowns.SqlServer.QueryBreakdown("a", "t");
         query.OrderByClause.Clause = "a /* x, y */, b";
 
-        Assert.That(query.ToQueryBreakdownCode(), Does.Contain("query.OrderByClause.Clause = \"a /* x, y */, b\";"));
+        Assert.That(query.ToQueryBreakdownCode(), Does.Contain("query.OrderByClause = \"a /* x, y */, b\";"));
     }
 
     [Test]
@@ -558,8 +558,8 @@ public class QueryCSharpTests
         Assert.Multiple(() =>
         {
             Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.MySql;\n"));
-            Assert.That(code, Does.Contain("query.OffsetClause.Clause = \"?\";"));
-            Assert.That(code, Does.Contain("query.FetchClause.Clause = \"?\";"));
+            Assert.That(code, Does.Contain("query.OffsetClause = \"?\";"));
+            Assert.That(code, Does.Contain("query.FetchClause = \"?\";"));
             Assert.That(code, Does.Contain("query.AddParameter(\"@name\", \"Ann\");"));
             Assert.That(code, Does.Contain("// Each ? takes its value, in order, when the SQL runs."));
             Assert.That(code, Does.Not.Contain("AddParameter(\"?\""));

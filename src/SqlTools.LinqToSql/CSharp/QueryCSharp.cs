@@ -144,7 +144,7 @@ public static class QueryCSharp
         var lines = new List<string>();
         void Set(string property, string? clause)
         {
-            if (!string.IsNullOrWhiteSpace(clause)) lines.Add($"query.{property}.Clause = {CsText.Clause(clause, string.Empty)};");
+            if (!string.IsNullOrWhiteSpace(clause)) lines.Add($"query.{property} = {CsText.Clause(clause, string.Empty)};");
         }
 
         // #236: a whole number as one, and anything else, such as @skip, as text.

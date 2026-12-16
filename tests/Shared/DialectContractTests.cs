@@ -117,5 +117,31 @@ public abstract class DialectContractTests
         Assert.That(OneLine(query.GetSql()), Does.Contain($"ORDER BY id {FiveRows}"));
     }
 
+    [Test]
+    public void Clauses_SetFromText_AreWrittenLikeTheirClauseText()
+    {
+        var query = Create();
+        query.SelectClause = "a, b";
+        query.FromClause = "t";
+        query.WhereClause = "a = 1";
+        query.GroupByClause = "a, b";
+        query.HavingClause = "COUNT(*) > 1";
+        query.OrderByClause = "a, b DESC";
+        query.OffsetClause = "10";
+        query.FetchClause = "5";
+
+        var other = Create();
+        other.SelectClause.Clause = "a, b";
+        other.FromClause.Clause = "t";
+        other.WhereClause.Clause = "a = 1";
+        other.GroupByClause.Clause = "a, b";
+        other.HavingClause.Clause = "COUNT(*) > 1";
+        other.OrderByClause.Clause = "a, b DESC";
+        other.OffsetClause.Clause = "10";
+        other.FetchClause.Clause = "5";
+
+        Assert.That(query.GetSql(), Is.EqualTo(other.GetSql()).And.Contains("COUNT(*) > 1"));
+    }
+
     private static string OneLine(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

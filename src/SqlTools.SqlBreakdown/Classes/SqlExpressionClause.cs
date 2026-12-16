@@ -10,7 +10,8 @@ namespace SqlTools.SqlBreakdown.Classes;
 /// </summary>
 public class SqlExpressionClause : SqlClause, ISqlExpressionClause
 {
-    private readonly bool _splitOnComma;
+    // Null when the clause was made from text, until a property that holds a list of columns takes it.
+    private bool? _splitOnComma;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SqlExpressionClause"/> class.
@@ -23,6 +24,27 @@ public class SqlExpressionClause : SqlClause, ISqlExpressionClause
     {
         _splitOnComma = splitOnComma;
         Clause = string.Empty;
+    }
+
+    /// <summary>Makes a clause from its text, as in <c>query.WhereClause = "c.IsActive = 1";</c>.</summary>
+    /// <param name="text">The text. Null makes an empty clause.</param>
+    /// <returns>The clause, with no comment.</returns>
+    public static implicit operator SqlExpressionClause(string? text) => FromString(text);
+
+    /// <summary>Makes a clause from its text, for languages without implicit conversions.</summary>
+    /// <param name="text">The text. Null makes an empty clause.</param>
+    /// <returns>The clause, with no comment.</returns>
+    public static new SqlExpressionClause FromString(string? text) => new SqlExpressionClause { _splitOnComma = null, Clause = text ?? string.Empty };
+
+    /// <summary>
+    /// Treats a clause made from text as a list of columns, as SELECT and GROUP BY are. The properties that hold such a
+    /// list call this, because text alone doesn't say which it is. A clause made with the constructor keeps what it was given.
+    /// </summary>
+    /// <returns>This clause.</returns>
+    public SqlExpressionClause AsColumnList()
+    {
+        _splitOnComma ??= true;
+        return this;
     }
 
     /// <summary>
@@ -40,7 +62,7 @@ public class SqlExpressionClause : SqlClause, ISqlExpressionClause
 
         var expressions = new List<Expression>();
 
-        if (_splitOnComma)
+        if (_splitOnComma == true)
         {
             // Split SELECT clause by commas (respecting parentheses and quoted strings)
             var items = SplitOnComma(Clause);

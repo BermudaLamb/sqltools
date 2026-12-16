@@ -293,20 +293,22 @@ public class CSharpQueryTests
         });
     }
 
-    [Test]
-    public void Reads_text_for_offset_and_fetch()
+    [TestCase("")]
+    [TestCase(".Clause")]
+    public void Reads_text_for_a_clause_with_or_without_Clause(string suffix)
     {
-        var query = QueryBreakdownCode.Parse("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OffsetClause.Clause = \"@skip\";\nq.FetchClause.Clause = \"10\";");
+        var query = QueryBreakdownCode.Parse($"var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.GroupByClause{suffix} = \"Name\";\nq.OffsetClause{suffix} = \"@skip\";\nq.FetchClause{suffix} = \"10\";");
 
         Assert.Multiple(() =>
         {
+            Assert.That(query.GroupByClause.Clause, Is.EqualTo("Name"));
             Assert.That(query.OffsetClause.Clause, Is.EqualTo("@skip"));
             Assert.That(query.FetchClause.Clause, Is.EqualTo("10"));
         });
     }
 
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OffsetClause = -1;", "OffsetClause should be a whole number, zero or more")]
-    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.FetchClause = \"10\";", "FetchClause should be a whole number, zero or more")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.FetchClause.Clause = 10;", "FetchClause.Clause should be text in quotes")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.FetchClause = 1.5;", "FetchClause should be a whole number, zero or more")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OrderByClause.Add(\"a\", \"DESC\");", "The direction should be SortDirection.Ascending or SortDirection.Descending")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OrderByClause.Add(\"a\", SortDirection.Up);", "The direction should be SortDirection.Ascending or SortDirection.Descending")]
@@ -316,6 +318,8 @@ public class CSharpQueryTests
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.Execute();", "Line 2: q.Execute isn't allowed here.")]
     [TestCase("var q = new QueryBreakdown(Load(), \"Customers\");", "selectClause should be text in quotes")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.WhereClause.Clause = File.ReadAllText(\"w.sql\");", "WhereClause.Clause should be text")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.WhereClause = 1;", "WhereClause should be text in quotes")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nother.WhereClause = \"x = 1\";", "other isn't the QueryBreakdown")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nother.WhereClause.Clause = \"x = 1\";", "other isn't the QueryBreakdown")]
     [TestCase("var q = new QueryBreakdown(\"Name\");", "needs a SELECT and a FROM")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\") { };", "not in { }")]

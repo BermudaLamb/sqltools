@@ -38,17 +38,18 @@ public static class QueryBreakdownCode
     private const string DirectionIsRead = "The direction should be SortDirection.Ascending or SortDirection.Descending.";
 
     private const string WhatIsRead =
-        "Only new QueryBreakdown(…), lines setting its clauses such as query.WhereClause.Clause = \"…\" or query.OffsetClause = 20, query.OrderByClause.Add(\"…\", SortDirection.Descending), query.AddWhereClause(\"…\"), query.AddWithClause(\"Name\", \"…\") and query.AddParameter(\"@name\", value) can be read.";
+        "Only new QueryBreakdown(…), lines setting its clauses such as query.WhereClause = \"…\" or query.OffsetClause = 20, query.OrderByClause.Add(\"…\", SortDirection.Descending), query.AddWhereClause(\"…\"), query.AddWithClause(\"Name\", \"…\") and query.AddParameter(\"@name\", value) can be read.";
 
     /// <summary>
     /// Reads C# that builds a <c>QueryBreakdown</c>: <c>new QueryBreakdown(…)</c> with text for its
-    /// clauses, then lines setting its clauses, such as <c>query.GroupByClause.Clause = "c.Name";</c>.
+    /// clauses, then lines setting its clauses, such as <c>query.GroupByClause = "c.Name";</c>.
     /// </summary>
     /// <remarks>
     /// The constructor's arguments can be given in order or by name (<c>selectClause</c>,
     /// <c>fromClause</c>, <c>whereClause</c>, <c>orderByClause</c>). Each clause is text: a string
     /// literal of any kind, including a raw <c>"""</c> string, or literals joined with <c>+</c>.
     /// <c>OffsetClause</c> and <c>FetchClause</c> also take a whole number: <c>query.OffsetClause = 20;</c>.
+    /// The longer <c>query.GroupByClause.Clause = "c.Name";</c> is read too.
     /// <c>OrderByClause.Add("…", SortDirection.Descending)</c> adds a column to the ORDER BY, ascending with no direction.
     /// <c>AddWhereClause("…")</c> adds a condition with AND, and <c>AddParameter("@name", value)</c> sets a
     /// parameter's value. Using lines and comments are skipped. Anything else is refused with its line.
@@ -139,7 +140,7 @@ public static class QueryBreakdownCode
     {
         if (creation.Initializer is not null)
         {
-            throw Problem(creation.Initializer, "Set the clauses after new QueryBreakdown(…), such as query.WhereClause.Clause = \"…\";, not in { }.");
+            throw Problem(creation.Initializer, "Set the clauses after new QueryBreakdown(…), such as query.WhereClause = \"…\";, not in { }.");
         }
 
         var arguments = creation.ArgumentList?.Arguments ?? default;
@@ -178,27 +179,31 @@ public static class QueryBreakdownCode
 
     private static void Assign(SqlServerQueryBreakdown query, AssignmentExpressionSyntax assignment, string? name)
     {
-        // query.OffsetClause = 20
-        if (assignment.Left is MemberAccessExpressionSyntax rowCount
-            && RowCountProperties.TryGetValue(rowCount.Name.Identifier.ValueText, out var setRows))
+        // #246: query.WhereClause = "…", or the longer query.WhereClause.Clause = "…"
+        var target = assignment.Left as MemberAccessExpressionSyntax;
+        var isLong = target is { Name.Identifier.ValueText: "Clause", Expression: MemberAccessExpressionSyntax };
+        var property = isLong ? (MemberAccessExpressionSyntax)target!.Expression : target;
+        if (property is null || !ClauseProperties.TryGetValue(property.Name.Identifier.ValueText, out var clause))
         {
-            CheckTarget(rowCount.Expression, name);
-            setRows(query, Rows(assignment.Right)
-                ?? throw Problem(assignment.Right, $"{rowCount.Name.Identifier.ValueText} should be a whole number, zero or more, such as 20. For anything else, set {rowCount.Name.Identifier.ValueText}.Clause to text in quotes."));
-            return;
-        }
-
-        // query.WhereClause.Clause = "…"
-        if (assignment.Left is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Clause", Expression: MemberAccessExpressionSyntax property }
-            || !ClauseProperties.TryGetValue(property.Name.Identifier.ValueText, out var clause))
-        {
-            throw Problem(assignment, $"Only a clause can be set, such as {name ?? "query"}.WhereClause.Clause = \"…\". The clauses are {string.Join(", ", ClauseProperties.Keys)}.");
+            throw Problem(assignment, $"Only a clause can be set, such as {name ?? "query"}.WhereClause = \"…\". The clauses are {string.Join(", ", ClauseProperties.Keys)}.");
         }
 
         CheckTarget(property.Expression, name);
-        var text = Text(assignment.Right)
-            ?? throw Problem(assignment.Right, $"{property.Name.Identifier.ValueText}.Clause should be text in quotes.");
-        clause(query).Clause = text.Trim();
+        var clauseName = property.Name.Identifier.ValueText;
+        if (Text(assignment.Right) is { } text)
+        {
+            clause(query).Clause = text.Trim();
+            return;
+        }
+
+        // #236: query.OffsetClause = 20
+        if (isLong || !RowCountProperties.TryGetValue(clauseName, out var setRows))
+        {
+            throw Problem(assignment.Right, $"{clauseName}{(isLong ? ".Clause" : string.Empty)} should be text in quotes.");
+        }
+
+        setRows(query, Rows(assignment.Right)
+            ?? throw Problem(assignment.Right, $"{clauseName} should be a whole number, zero or more, such as 20, or text in quotes, such as \"@skip\"."));
     }
 
     // A whole number, zero or more, or null when the C# isn't one.

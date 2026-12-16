@@ -136,7 +136,7 @@ var query = QueryBreakdownCode.Parse("""
 
 It reads:
 - `new QueryBreakdown(…)` with text for its clauses, in order or by name;
-- lines setting `SelectClause`, `FromClause`, `WhereClause`, `GroupByClause`, `HavingClause`, `OrderByClause`, `OffsetClause` or `FetchClause` `.Clause`;
+- lines setting `SelectClause`, `FromClause`, `WhereClause`, `GroupByClause`, `HavingClause`, `OrderByClause`, `OffsetClause` or `FetchClause` to text, with or without `.Clause`;
 - `OffsetClause` and `FetchClause` set to a whole number;
 - `OrderByClause.Add("…")`, with `SortDirection.Descending` after the column for descending;
 - `AddWhereClause("…")` and `AddParameter("@name", value)`.

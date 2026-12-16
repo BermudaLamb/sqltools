@@ -4,7 +4,7 @@ namespace SqlTools.SqlBreakdown.Classes;
 
 /// <summary>
 /// An ORDER BY clause (#237). Add its columns one at a time, each with its own direction, or set
-/// <see cref="SqlClause.Clause"/> to the whole clause as text.
+/// the whole clause as text, as in <c>query.OrderByClause = "c.Name, Revenue DESC";</c>.
 /// </summary>
 /// <example>
 /// <code>
@@ -19,6 +19,16 @@ public class OrderByClause : SqlExpressionClause
     public OrderByClause() : base(splitOnComma: true)
     {
     }
+
+    /// <summary>Makes an ORDER BY clause from its text, as in <c>query.OrderByClause = "c.Name";</c>.</summary>
+    /// <param name="text">The text. Null makes an empty clause.</param>
+    /// <returns>The clause, with no comment.</returns>
+    public static implicit operator OrderByClause(string? text) => FromString(text);
+
+    /// <summary>Makes an ORDER BY clause from its text, for languages without implicit conversions.</summary>
+    /// <param name="text">The text. Null makes an empty clause.</param>
+    /// <returns>The clause, with no comment.</returns>
+    public static new OrderByClause FromString(string? text) => new OrderByClause { Clause = text ?? string.Empty };
 
     /// <summary>Adds a column after the ones already there.</summary>
     /// <param name="column">One column or expression, without its direction, such as <c>c.Name</c>.</param>

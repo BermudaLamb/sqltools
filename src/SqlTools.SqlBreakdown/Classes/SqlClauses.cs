@@ -5,30 +5,41 @@ namespace SqlTools.SqlBreakdown.Classes;
 /// </summary>
 public sealed class SqlClauses
 {
+    private SqlExpressionClause? _selectClause;
+    private SqlExpressionClause? _groupByClause;
+
     /// <summary>
     /// Gets or sets the SELECT clause. Can be parsed into Expression objects.
     /// </summary>
-    public ISqlExpressionClause? SelectClause { get; set; }
+    public SqlExpressionClause? SelectClause
+    {
+        get => _selectClause;
+        set => _selectClause = value?.AsColumnList();
+    }
 
     /// <summary>
     /// Gets or sets the FROM clause.
     /// </summary>
-    public ISqlClause? FromClause { get; set; }
+    public SqlClause? FromClause { get; set; }
 
     /// <summary>
     /// Gets or sets the WHERE clause. Can be parsed into Expression objects.
     /// </summary>
-    public ISqlExpressionClause? WhereClause { get; set; }
+    public SqlExpressionClause? WhereClause { get; set; }
 
     /// <summary>
     /// Gets or sets the GROUP BY clause. Can be parsed into Expression objects.
     /// </summary>
-    public ISqlExpressionClause? GroupByClause { get; set; }
+    public SqlExpressionClause? GroupByClause
+    {
+        get => _groupByClause;
+        set => _groupByClause = value?.AsColumnList();
+    }
 
     /// <summary>
     /// Gets or sets the HAVING clause. Can be parsed into Expression objects.
     /// </summary>
-    public ISqlExpressionClause? HavingClause { get; set; }
+    public SqlExpressionClause? HavingClause { get; set; }
 
     /// <summary>
     /// Gets or sets the ORDER BY clause. Can be parsed into Expression objects.

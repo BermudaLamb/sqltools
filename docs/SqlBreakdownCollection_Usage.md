@@ -251,14 +251,14 @@ foreach (var query in safeQueries)
 ```csharp
 // Create breakdowns with setup and finish clauses
 var breakdown1 = new QueryBreakdown();
-breakdown1.SelectClause.Clause = "* ";
-breakdown1.FromClause.Clause = "Customers";
+breakdown1.SelectClause = "* ";
+breakdown1.FromClause = "Customers";
 breakdown1.SetupClauses.Add("SET NOCOUNT ON;");
 breakdown1.FinishClauses.Add("PRINT 'Customers query executed'");
 
 var breakdown2 = new QueryBreakdown();
-breakdown2.SelectClause.Clause = "*";
-breakdown2.FromClause.Clause = "Orders";
+breakdown2.SelectClause = "*";
+breakdown2.FromClause = "Orders";
 breakdown2.FinishClauses.Add("PRINT 'Orders query executed'");
 
 var collection = new SqlBreakdownCollection(new[] { breakdown1, breakdown2 });

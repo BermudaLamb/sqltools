@@ -4,8 +4,8 @@ namespace SqlTools.SqlBreakdown.Classes;
 
 /// <summary>
 /// A clause that is a number of rows: OFFSET's or FETCH's (#236). Assign a whole number, as in
-/// <c>query.OffsetClause = 20;</c>, or set <see cref="SqlClause.Clause"/> to text for anything else, such as
-/// the parameter <c>@skip</c>.
+/// <c>query.OffsetClause = 20;</c>, or text for anything else, such as the parameter in
+/// <c>query.OffsetClause = "@skip";</c>.
 /// </summary>
 public class RowCountClause : SqlClause
 {
@@ -24,4 +24,14 @@ public class RowCountClause : SqlClause
         ArgumentOutOfRangeException.ThrowIfNegative(rows);
         return new RowCountClause { Clause = rows.ToString(CultureInfo.InvariantCulture) };
     }
+
+    /// <summary>Makes a clause from its text, as in <c>query.OffsetClause = "@skip";</c>.</summary>
+    /// <param name="text">The text. Null makes an empty clause.</param>
+    /// <returns>The clause, with no comment.</returns>
+    public static implicit operator RowCountClause(string? text) => FromString(text);
+
+    /// <summary>Makes a clause from its text, for languages without implicit conversions.</summary>
+    /// <param name="text">The text. Null makes an empty clause.</param>
+    /// <returns>The clause, with no comment.</returns>
+    public static new RowCountClause FromString(string? text) => new RowCountClause { Clause = text ?? string.Empty };
 }

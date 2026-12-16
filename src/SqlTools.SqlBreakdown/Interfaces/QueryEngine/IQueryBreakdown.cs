@@ -41,12 +41,12 @@ public interface IQueryBreakdown
     /// <summary>
     /// Gets or sets the SELECT clause of the query.
     /// </summary>
-    ISqlExpressionClause SelectClause { get; set; }
+    SqlExpressionClause SelectClause { get; set; }
 
     /// <summary>
     /// Gets or sets the FROM clause of the query.
     /// </summary>
-    ISqlClause FromClause { get; set; }
+    SqlClause FromClause { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the query uses a FROM clause.
@@ -61,7 +61,7 @@ public interface IQueryBreakdown
     /// <summary>
     /// Gets or sets the GROUP BY clause of the query.
     /// </summary>
-    ISqlExpressionClause GroupByClause { get; set; }
+    SqlExpressionClause GroupByClause { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the query uses a WHERE clause.
@@ -71,7 +71,7 @@ public interface IQueryBreakdown
     /// <summary>
     /// Gets or sets the WHERE clause of the query.
     /// </summary>
-    ISqlExpressionClause WhereClause { get; set; }
+    SqlExpressionClause WhereClause { get; set; }
 
     /// <summary>
     /// Adds a condition to the WHERE clause.
@@ -113,7 +113,7 @@ public interface IQueryBreakdown
     /// <summary>
     /// Gets or sets the HAVING clause of the query.
     /// </summary>
-    ISqlExpressionClause HavingClause { get; set; }
+    SqlExpressionClause HavingClause { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the query uses a HAVING clause.

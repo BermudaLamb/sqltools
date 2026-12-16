@@ -34,11 +34,11 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
     // Backing fields for clause properties to support cache invalidation
 #pragma warning disable S3604 // "Fields should not be write-only" - False positive: These fields are used as backing fields for properties that manage cache invalidation
-    private ISqlExpressionClause _selectClause = new SqlExpressionClause();
-    private ISqlClause _fromClause = new SqlClause();
-    private ISqlExpressionClause _whereClause = new SqlExpressionClause();
-    private ISqlExpressionClause _groupByClause = new SqlExpressionClause();
-    private ISqlExpressionClause _havingClause = new SqlExpressionClause();
+    private SqlExpressionClause _selectClause = new SqlExpressionClause();
+    private SqlClause _fromClause = new SqlClause();
+    private SqlExpressionClause _whereClause = new SqlExpressionClause();
+    private SqlExpressionClause _groupByClause = new SqlExpressionClause();
+    private SqlExpressionClause _havingClause = new SqlExpressionClause();
     private OrderByClause _orderByClause = new OrderByClause();
     private RowCountClause _offsetClause = new RowCountClause();
     private RowCountClause _fetchClause = new RowCountClause();
@@ -156,12 +156,12 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <summary>
     /// Gets or sets the SELECT clause with optional comment.
     /// </summary>
-    public ISqlExpressionClause SelectClause
+    public SqlExpressionClause SelectClause
     {
         get => _selectClause;
         set
         {
-            _selectClause = value;
+            _selectClause = value?.AsColumnList()!;
             InvalidateClausesCache();
         }
     }
@@ -174,7 +174,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <summary>
     /// Gets or sets the FROM clause with optional comment.
     /// </summary>
-    public ISqlClause FromClause
+    public SqlClause FromClause
     {
         get => _fromClause;
         set
@@ -192,12 +192,12 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <summary>
     /// Gets or sets the GROUP BY clause with optional comment.
     /// </summary>
-    public ISqlExpressionClause GroupByClause
+    public SqlExpressionClause GroupByClause
     {
         get => _groupByClause;
         set
         {
-            _groupByClause = value;
+            _groupByClause = value?.AsColumnList()!;
             InvalidateClausesCache();
         }
     }
@@ -210,7 +210,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <summary>
     /// Gets or sets the WHERE clause with optional comment.
     /// </summary>
-    public ISqlExpressionClause WhereClause
+    public SqlExpressionClause WhereClause
     {
         get => _whereClause;
         set
@@ -279,7 +279,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <summary>
     /// Gets or sets the HAVING clause with optional comment.
     /// </summary>
-    public ISqlExpressionClause HavingClause
+    public SqlExpressionClause HavingClause
     {
         get => _havingClause;
         set

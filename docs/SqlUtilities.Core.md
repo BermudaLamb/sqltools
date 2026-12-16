@@ -243,8 +243,8 @@ using SqlTools;
 ```csharp
 // Simple query
 var query = new QueryBreakdown("ID, Name, Email", "Users");
-query.WhereClause.Clause = "Active = 1";
-query.OrderByClause.Clause = "Name ASC";
+query.WhereClause = "Active = 1";
+query.OrderByClause = "Name ASC";
 
 string sql = query.GetSql();
 // Output:
@@ -262,7 +262,7 @@ string sql = query.GetSql();
 
 ```csharp
 var query = new QueryBreakdown("*", "Users");
-query.WhereClause.Clause = "UserID = @UserId AND Status = @Status";
+query.WhereClause = "UserID = @UserId AND Status = @Status";
 
 // Add parameters
 query.AddParameter("UserId", 123);
@@ -376,7 +376,7 @@ using SqlTools.Expressions;
 using SqlTools.Expressions.Literals;
 
 var query = new QueryBreakdown();
-query.FromClause.Clause = "Products";
+query.FromClause = "Products";
 
 // Create column expressions
 var productId = new GenericColumnExpression(1, "ProductID", "ID");
@@ -460,7 +460,7 @@ Build GROUP BY, ORDER BY, and HAVING clauses using expressions:
 using SqlTools.Expressions;
 
 var query = new QueryBreakdown();
-query.FromClause.Clause = "Sales";
+query.FromClause = "Sales";
 
 // Create column expressions
 var region = new GenericColumnExpression(1, "Region", "Region");
@@ -644,11 +644,11 @@ else
 
 ```csharp
 var baseQuery = new QueryBreakdown("u.ID, u.Name", "Users u");
-baseQuery.WhereClause.Clause = "u.Active = 1";
+baseQuery.WhereClause = "u.Active = 1";
 
 var joinQuery = new QueryBreakdown();
-joinQuery.FromClause.Clause = "INNER JOIN Orders o ON u.ID = o.UserID";
-joinQuery.WhereClause.Clause = "o.Status = 'Completed'";
+joinQuery.FromClause = "INNER JOIN Orders o ON u.ID = o.UserID";
+joinQuery.WhereClause = "o.Status = 'Completed'";
 
 // Merge queries
 baseQuery.MergeWith(joinQuery);
@@ -699,8 +699,8 @@ string selectOnly = query.GetSql(includeSetupFinish: false);
 
 ```csharp
 var query = new SnowflakeQueryBreakdown("ID, NAME, EMAIL", "USERS");
-query.WhereClause.Clause = "ACTIVE = 1";
-query.OrderByClause.Clause = "NAME ASC";
+query.WhereClause = "ACTIVE = 1";
+query.OrderByClause = "NAME ASC";
 query.FetchClause = 100; // LIMIT 100
 
 string sql = query.GetSql();
@@ -741,7 +741,7 @@ using SqlTools.Expressions;
 using SqlTools.Breakdowns.Snowflake;
 
 var query = new QueryBreakdown();
-query.FromClause.Clause = "SALES";
+query.FromClause = "SALES";
 
 var region = new GenericColumnExpression(1, "REGION", "REGION");
 var salesAmount = new GenericColumnExpression(2, "SALES_AMOUNT", "AMOUNT");
@@ -901,15 +901,15 @@ string sql = mainQuery.GetSql();
 #### Properties
 
 **Clause Properties**
-Each clause property contains both the SQL text and any associated comments:
+Each clause property contains both the SQL text and any associated comments. Set or read one as text directly: `query.WhereClause = "Active = 1";` and `string where = query.WhereClause;`. Setting it that way replaces the whole clause, including its comment; set `.Clause` to keep the comment.
 
-- `ISqlExpressionClause SelectClause` - SELECT clause with comments (can parse into Expression objects)
+- `SqlExpressionClause SelectClause` - SELECT clause with comments (can parse into Expression objects)
   - `SelectClause.Clause` - SELECT clause SQL text
   - `SelectClause.Comment` - Associated comments
-- `ISqlClause FromClause` - FROM clause with comments
-- `ISqlExpressionClause WhereClause` - WHERE clause with comments (can parse into Expression objects)
-- `ISqlExpressionClause GroupByClause` - GROUP BY clause with comments (can parse into Expression objects)
-- `ISqlExpressionClause HavingClause` - HAVING clause with comments (can parse into Expression objects)
+- `SqlClause FromClause` - FROM clause with comments
+- `SqlExpressionClause WhereClause` - WHERE clause with comments (can parse into Expression objects)
+- `SqlExpressionClause GroupByClause` - GROUP BY clause with comments (can parse into Expression objects)
+- `SqlExpressionClause HavingClause` - HAVING clause with comments (can parse into Expression objects)
 - `OrderByClause OrderByClause` - ORDER BY clause with comments; `Add(column, direction)` adds a column
 
 **String Interface Properties** (via `IQueryBreakdown`)
@@ -1145,7 +1145,7 @@ dotnet test SqlTools.Tests
 ```csharp
 // ✅ GOOD - Using parameters
 var query = new QueryBreakdown("*", "Users");
-query.WhereClause.Clause = "Email = @Email";
+query.WhereClause = "Email = @Email";
 query.AddParameter("Email", userInput);
 
 // ✅ BETTER - Using expressions (type-safe)
@@ -1153,7 +1153,7 @@ var email = new GenericColumnExpression(1, "Email", "Email");
 query.AddWhereExpression(email == userInput);
 
 // ❌ BAD - SQL injection risk
-query.WhereClause.Clause = $"Email = '{userInput}'";
+query.WhereClause = $"Email = '{userInput}'";
 ```
 
 ### Code Quality
@@ -1170,7 +1170,7 @@ var revenue = quantity * unitPrice * (1 - discount);
 query.AddSelectExpression(revenue, "NetRevenue");
 
 // vs. error-prone string building
-query.SelectClause.Clause = "Quantity * UnitPrice * (1 - Discount) AS NetRevenue";
+query.SelectClause = "Quantity * UnitPrice * (1 - Discount) AS NetRevenue";
 ```
 
 **Comment Preservation**
@@ -1256,7 +1256,7 @@ else
 For unsupported scenarios, use direct string assignment:
 ```csharp
 // Complex window function - use string assignment
-query.SelectClause.Clause = @"
+query.SelectClause = @"
     ProductID,
     ROW_NUMBER() OVER (PARTITION BY Category ORDER BY Price DESC) AS RowNum";
 
@@ -1332,7 +1332,7 @@ Maintains backward compatibility while evolving to SqlClause objects:
 
 ```csharp
 // New: Direct SqlClause access
-query.SelectClause.Clause = "ID, Name";
+query.SelectClause = "ID, Name";
 query.SelectClause.Comment = "-- User columns";
 
 // Old: String interface (still works)
@@ -1378,11 +1378,8 @@ When contributing to this library:
 If you were directly assigning to clause properties:
 
 ```csharp
-// Old approach (still works via explicit interface)
-query.SelectClause.Clause = "ID, Name";
-
-// New approach (recommended)
-query.SelectClause.Clause = "ID, Name";
+// The text, and a comment when there is one
+query.SelectClause = "ID, Name";
 query.SelectClause.Comment = "-- Primary columns";
 
 // Or use expressions (preferred)
@@ -1398,8 +1395,8 @@ For new code, prefer expressions over strings:
 
 ```csharp
 // String-based (old)
-query.SelectClause.Clause = "Price * Quantity AS Revenue";
-query.WhereClause.Clause = "Price > 100 AND Category = 'Electronics'";
+query.SelectClause = "Price * Quantity AS Revenue";
+query.WhereClause = "Price > 100 AND Category = 'Electronics'";
 
 // Expression-based (new - type-safe)
 var price = new GenericColumnExpression(1, "Price", "Price");
