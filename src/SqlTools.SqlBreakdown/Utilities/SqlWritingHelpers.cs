@@ -40,6 +40,25 @@ public static partial class SqlUtils
         return text.EndsWith(';') ? text : $"{text};";
     }
 
+    /// <summary>
+    /// The SQL with its strings, quoted names and comments blanked out, so what's left is code at the same positions:
+    /// the <c>$9</c> in <c>'$9'</c> isn't a parameter (#240).
+    /// </summary>
+    /// <param name="sql">The SQL.</param>
+    /// <param name="rules">What the dialect's strings and comments have beyond standard SQL.</param>
+    /// <returns>The code, as long as <paramref name="sql"/>.</returns>
+    public static string CodeOnly(string sql, SqlTextRules rules = SqlTextRules.None)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        var code = new StringBuilder(sql);
+        foreach (var span in SqlTextSpans.Find(sql, rules))
+        {
+            code.Remove(span.Start, span.End - span.Start).Insert(span.Start, " ", span.End - span.Start);
+        }
+
+        return code.ToString();
+    }
+
     // Text that isn't marked as a comment stays on the line, where it's still part of the comment before it.
     private static bool NeedsLineBreak(string before, string next)
         => (next.StartsWith("--", StringComparison.Ordinal) || next.StartsWith("/*", StringComparison.Ordinal) || next.StartsWith('#'))

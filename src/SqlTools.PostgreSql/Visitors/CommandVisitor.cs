@@ -9,7 +9,21 @@ namespace SqlTools.Visitors.PostgreSql;
 /// </summary>
 public class CommandVisitor : SqlServerCommandVisitor
 {
+    private readonly Func<string, int>? _numberOf;
     private int _parameterIndex = 1;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="CommandVisitor"/> class that numbers parameters from 1 as they come.
+    /// </summary>
+    public CommandVisitor()
+    {
+    }
+
+    // For a query, which keeps the number of each of its parameters (#240).
+    internal CommandVisitor(Func<string, int> numberOf)
+    {
+        _numberOf = numberOf;
+    }
 
     /// <summary>
     /// Formats an identifier for PostgreSQL using double-quote quoting.
@@ -27,7 +41,7 @@ public class CommandVisitor : SqlServerCommandVisitor
     protected override string FormatParameterName(string parameterName)
     {
         // PostgreSQL uses positional parameters: $1, $2, $3, etc.
-        return $"${_parameterIndex++}";
+        return $"${_numberOf?.Invoke(parameterName) ?? _parameterIndex++}";
     }
 
     /// <summary>

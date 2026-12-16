@@ -13,7 +13,7 @@ namespace SqlTools.Breakdowns.BigQuery;
 public class InsertBreakdown : SqlServerInsertBreakdown
 {
     /// <inheritdoc/>
-    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+    protected override SqlTextRules TextRules => BigQueryText.Rules;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InsertBreakdown"/> class.

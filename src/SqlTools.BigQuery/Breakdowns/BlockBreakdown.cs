@@ -14,7 +14,7 @@ namespace SqlTools.Breakdowns.BigQuery;
 public class BlockBreakdown : SqlBreakdownBase
 {
     /// <inheritdoc/>
-    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+    protected override SqlTextRules TextRules => BigQueryText.Rules;
 
     /// <summary>
     /// Gets or sets the block's label; null when it has none.

@@ -14,9 +14,14 @@ internal static class SqlTextSpans
 
     // PostgreSQL's E'...' and $tag$...$tag$, and Oracle's q'[...]'. No other dialect has them, so they need no rule.
     private const string PrefixedStrings =
-        @"(?<![\w$])e'(?:[^'\\]|\\.)*(?:'|\\?\z)"
+        @"(?<![\w$])e'(?:[^'\\]|\\.|'')*(?:'|\\?\z)"
         + @"|(?<![\w$])n?q'(?:\[.*?\]|\(.*?\)|\{.*?\}|<.*?>|(?<mark>[^\s\[({<]).*?\k<mark>)'"
         + @"|(?<![\w$])(?<tag>\$(?:[a-z_]\w*)?\$).*?\k<tag>";
+
+    // GoogleSQL's. A backslash takes the next character with it in raw strings too.
+    private const string GoogleSqlStrings =
+        @"(?<![\w$])(?:r?b|br|r)?(?:""""""(?:\\.|[^\\])*?(?:""""""|\\?\z)|'''(?:\\.|[^\\])*?(?:'''|\\?\z)"
+        + @"|""(?:\\.|[^""\\])*(?:""|\\?\z)|'(?:\\.|[^'\\])*(?:'|\\?\z))";
 
     private const string PlainStrings = @"'[^']*(?:'|\z)|""[^""]*(?:""|\z)";
 
@@ -26,7 +31,24 @@ internal static class SqlTextSpans
     private const string QuotedNames = @"|`[^`]*(?:`|\z)|\[(?!\s*['""])[^\]\r\n]*\]";
 
     // One for each combination of the rules, which is its index.
-    private static readonly Regex[] Patterns = Enumerable.Range(0, 4).Select(rules => PatternFor((SqlTextRules)rules)).ToArray();
+    private static readonly Regex[] Patterns = Enumerable.Range(0, 8).Select(rules => PatternFor((SqlTextRules)rules)).ToArray();
+
+    private static readonly Regex PrefixedStringHere = new($@"\G(?:{PrefixedStrings})", Options, RegexDefaults.MatchTimeout);
+
+    // A name with dashes has a dot after it: my-project.sales.orders.
+    private static readonly Regex GoogleSqlTextHere = new(
+        $@"\G(?:{GoogleSqlStrings}|(?<![\w$])[a-z_]\w*(?:-\w+)+(?=\.))", Options, RegexDefaults.MatchTimeout);
+
+    /// <summary>
+    /// The end of the string at <paramref name="start"/> when it has a form that only some dialects have, such as
+    /// <c>E'…'</c>, <c>$$…$$</c> or <c>q'[…]'</c>, or of a GoogleSQL string or name with dashes when
+    /// <paramref name="rules"/> has those; -1 for anything else.
+    /// </summary>
+    internal static int EndOfDialectText(string sql, int start, SqlTextRules rules)
+    {
+        var match = rules.HasFlag(SqlTextRules.GoogleSql) ? GoogleSqlTextHere.Match(sql, start) : PrefixedStringHere.Match(sql, start);
+        return match.Success ? start + match.Length : -1;
+    }
 
     internal static IEnumerable<SqlTextSpan> Find(string sql, SqlTextRules rules)
         => Patterns[(int)rules].Matches(sql).Select(match =>
@@ -42,8 +64,9 @@ internal static class SqlTextSpans
     private static Regex PatternFor(SqlTextRules rules)
     {
         var line = rules.HasFlag(SqlTextRules.HashComments) ? "(?:--|#)" : "--";
-        var strings = rules.HasFlag(SqlTextRules.BackslashEscapes) ? StringsWithEscapes : PlainStrings;
+        var plain = rules.HasFlag(SqlTextRules.BackslashEscapes) ? StringsWithEscapes : PlainStrings;
+        var strings = rules.HasFlag(SqlTextRules.GoogleSql) ? GoogleSqlStrings : $"{PrefixedStrings}|{plain}";
         return new Regex(
-            $@"(?<line>{line}[^\r\n]*)|{BlockComment}|{PrefixedStrings}|{strings}{QuotedNames}", Options, RegexDefaults.MatchTimeout);
+            $@"(?<line>{line}[^\r\n]*)|{BlockComment}|{strings}{QuotedNames}", Options, RegexDefaults.MatchTimeout);
     }
 }

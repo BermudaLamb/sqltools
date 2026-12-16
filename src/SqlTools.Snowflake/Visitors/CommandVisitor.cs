@@ -32,11 +32,16 @@ public class CommandVisitor : SqlServerCommandVisitor
     protected override string FormatBooleanLiteral(bool value) => value.ToString().ToUpper();
 
     /// <summary>
-    /// Formats a string literal for Snowflake (no special escaping shown in original implementation).
+    /// Formats a string literal for Snowflake. A backslash escapes the next character there, so backslashes are
+    /// doubled along with quotes (#240).
     /// </summary>
     /// <param name="value">The string value to format.</param>
     /// <returns>A SQL string literal enclosed in single quotes.</returns>
-    protected override string FormatStringLiteral(string value) => $"'{value}'";
+    protected override string FormatStringLiteral(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return $"'{value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal)}'";
+    }
 
     /// <summary>
     /// Formats a case-insensitive LIKE expression for Snowflake using ILIKE keyword.

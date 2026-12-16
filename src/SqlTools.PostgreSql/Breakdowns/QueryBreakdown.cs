@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Utilities;
@@ -19,7 +20,9 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 {
     private const string ExpressionNullErrorMessage = "Expression cannot be null.";
     private static readonly StatementParser PostgreSqlParserInstance = new StatementParser();
-    private int _parameterIndex = 1;
+
+    // The number each named parameter has in this query, as in $1 (#240).
+    private Dictionary<string, int> _parameterNumbers = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="QueryBreakdown"/> class.
@@ -96,12 +99,38 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         base.AddParameter(cleanName, value);
 
         // Store with PostgreSQL position syntax for reference
-        Parameters[$"${_parameterIndex}"] = value;
+        Parameters[$"${NumberOf(cleanName)}"] = value;
         Parameters[cleanName] = value;
         Parameters[$"@{cleanName}"] = value;
-
-        _parameterIndex++;
     }
+
+    /// <summary>
+    /// Creates a deep clone of this query breakdown. New parameters in either don't take numbers in the other.
+    /// </summary>
+    /// <returns>A cloned instance.</returns>
+    public override object Clone()
+    {
+        var clone = (QueryBreakdown)base.Clone();
+        clone._parameterNumbers = new Dictionary<string, int>(_parameterNumbers, _parameterNumbers.Comparer);
+        return clone;
+    }
+
+    // The parameter's number: the one it has, the one its name gives ($2), or the next after all that the query uses.
+    private int NumberOf(string parameterName)
+    {
+        var name = parameterName.TrimStart('@', ':');
+        if (PositionOf(name) is { } position) return position;
+        if (_parameterNumbers.TryGetValue(name, out var number)) return number;
+
+        var used = new Dictionary<string, object>();
+        PostgreSqlParserInstance.ExtractParameters(used, GetSql(includeSetupFinish: false));
+        number = used.Keys.Concat(Parameters.Keys).Select(PositionOf).Concat(_parameterNumbers.Values.Cast<int?>()).Max().GetValueOrDefault() + 1;
+        _parameterNumbers[name] = number;
+        return number;
+    }
+
+    private static int? PositionOf(string name)
+        => name.StartsWith('$') && int.TryParse(name.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var position) ? position : null;
 
     /// <summary>
     /// Sets the value of a parameter using PostgreSQL's positional format.
@@ -130,7 +159,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         var visitor = isMicrosoftSql
             ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor();
+            : new CommandVisitor(NumberOf);
         var sql = expression.Accept(visitor);
 
         if (string.IsNullOrWhiteSpace(SelectClause.Clause))
@@ -165,7 +194,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         var visitor = isMicrosoftSql
             ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor();
+            : new CommandVisitor(NumberOf);
         var sql = expression.Accept(visitor);
 
         if (string.IsNullOrWhiteSpace(WhereClause.Clause))

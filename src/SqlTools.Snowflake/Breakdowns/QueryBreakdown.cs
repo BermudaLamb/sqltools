@@ -506,38 +506,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     /// <summary>
-    /// Creates a deep clone of this Snowflake query breakdown.
-    /// </summary>
-    /// <returns>A cloned SnowflakeQueryBreakdown instance.</returns>
-    public override object Clone()
-    {
-        // Use the base class clone method but return as SnowflakeQueryBreakdown
-        var baseClone = (SqlServerQueryBreakdown)base.Clone();
-
-        var clone = new QueryBreakdown
-        {
-            SelectClause = baseClone.SelectClause,
-            FromClause = baseClone.FromClause,
-            WhereClause = baseClone.WhereClause,
-            GroupByClause = baseClone.GroupByClause,
-            HavingClause = baseClone.HavingClause,
-            OrderByClause = baseClone.OrderByClause,
-            OffsetClause = baseClone.OffsetClause,
-            FetchClause = baseClone.FetchClause,
-            SetupClauses = new List<string>(baseClone.SetupClauses),
-            FinishClauses = new ArrayList(baseClone.FinishClauses)
-        };
-
-        // Copy parameters
-        foreach (var kvp in baseClone.Parameters)
-        {
-            clone.Parameters[kvp.Key] = kvp.Value;
-        }
-
-        return clone;
-    }
-
-    /// <summary>
     /// Adds a Common Table Expression (CTE) to the WITH clause using a raw SQL string.
     /// Parses the SQL using Snowflake SQL rules.
     /// </summary>

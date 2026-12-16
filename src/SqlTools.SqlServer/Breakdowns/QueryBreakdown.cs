@@ -20,6 +20,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     private const string ExpressionNullErrorMessage = "Expression cannot be null.";
     private List<IQueryParam> _parameterList;
     private List<IWithClause> _withClauses;
+    private Dictionary<string, object> _parameters = [];
     protected readonly StatementParser Parser;
 
     // Caching fields for GetClauses() performance optimization
@@ -120,7 +121,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// Gets the parameter dictionary containing parameter names and their values.
     /// Parameter values can be set/updated after parsing.
     /// </summary>
-    public Dictionary<string, object> Parameters { get; } = [];
+    public Dictionary<string, object> Parameters => _parameters;
 
     /// <summary>
     /// Gets the WITH clauses (Common Table Expressions) as an ordered list.
@@ -817,7 +818,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// </summary>
     /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>
     /// <returns>The formatted SQL.</returns>
-    public virtual string GetFormattedSql(bool includeSetupFinish = true) => SqlFormatter.Format(GetSql(includeSetupFinish));
+    public virtual string GetFormattedSql(bool includeSetupFinish = true) => SqlFormatter.Format(GetSql(includeSetupFinish), TextRules);
 
     /// <summary>
     /// Creates a deep clone of this query breakdown.
@@ -843,26 +844,31 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         clone._parameterList = new List<IQueryParam>(_parameterList.Select(p => new QueryParam(p.Name, p.Value)));
 
         // Deep copy with clauses (recursive cloning for nested queries)
-        clone._withClauses = new List<IWithClause>(
-            _withClauses.Select(w =>
-            {
-                // Clone the query if it implements ICloneable, otherwise use the original reference
-                var clonedQuery = w.Query is ICloneable cloneable
-                    ? (IQueryBreakdown)cloneable.Clone()
-                    : w.Query;
-                // Not Sql = w.Sql: Sql is read from the original's query, and setting it would put
-                // the original's clause objects into the cloned query, sharing them again (#138).
-                return new WithClause(w.TableName, clonedQuery!) { Clause = w.Clause, Comment = w.Comment };
-            }));
+        clone._withClauses = _withClauses.ConvertAll(CloneCte);
 
-        // Deep copy parameters dictionary
-        foreach (var kvp in Parameters)
-        {
-            clone.Parameters[kvp.Key] = kvp.Value;
-        }
+        // A dictionary of its own, so a change to the clone's parameters leaves the original's as they were (#240).
+        clone._parameters = new Dictionary<string, object>(_parameters, _parameters.Comparer);
 
         return clone;
     }
+
+    // Sql is only set for a CTE with no query: it's read from the query otherwise, and setting it would put the
+    // original's clause objects into the cloned query, sharing them again (#138).
+    private static IWithClause CloneCte(IWithClause cte) => new WithClause
+    {
+        TableName = cte.TableName,
+        Sql = cte.Query is null ? cte.Sql : null,
+        Query = CloneQuery(cte.Query),
+        Clause = cte.Clause,
+        Comment = cte.Comment,
+        IsRecursive = cte.IsRecursive,
+        RecursiveQuery = CloneQuery(cte.RecursiveQuery),
+        ColumnList = cte.ColumnList is null ? null : [.. cte.ColumnList],
+    };
+
+    // A query that can't be cloned is shared.
+    private static IQueryBreakdown? CloneQuery(IQueryBreakdown? query)
+        => query is ICloneable cloneable ? (IQueryBreakdown)cloneable.Clone() : query;
 
     /// <summary>
     /// Gets a LINQ to SQL query of the specified type based on this breakdown.

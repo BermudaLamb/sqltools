@@ -41,6 +41,17 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public List<string> MethodCallChain { get; set; } = [];
 
     /// <summary>
+    /// Creates a deep clone of this query breakdown, with a method call chain of its own.
+    /// </summary>
+    /// <returns>A cloned instance.</returns>
+    public override object Clone()
+    {
+        var clone = (LinqQueryBreakdown)base.Clone();
+        clone.MethodCallChain = [.. MethodCallChain];
+        return clone;
+    }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="LinqQueryBreakdown"/> class.
     /// </summary>
     public LinqQueryBreakdown() : base()

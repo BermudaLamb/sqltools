@@ -867,14 +867,15 @@ public class StatementParser
     }
 
     /// <summary>
-    /// Extracts parameters from SQL using the specified pattern.
+    /// Extracts parameters from SQL using the specified pattern. Text in strings, quoted names and comments is left out (#240).
     /// </summary>
     /// <param name="parameters">The parameter dictionary to populate.</param>
     /// <param name="sql">The SQL statement to extract parameters from.</param>
     /// <param name="paramPattern">The regex pattern to match parameter names.</param>
     protected virtual void ExtractParameters(Dictionary<string, object> parameters, string sql, string paramPattern)
     {
-        var matches = Regex.Matches(sql, paramPattern, RegexOptions.None, RegexDefaults.MatchTimeout);
+        var code = SqlUtils.CodeOnly(sql, HasBackslashEscapes ? SqlTextRules.BackslashEscapes : SqlTextRules.None);
+        var matches = Regex.Matches(code, paramPattern, RegexOptions.None, RegexDefaults.MatchTimeout);
 
         var paramNames = matches.Cast<Match>()
             .Select(match => match.Value)

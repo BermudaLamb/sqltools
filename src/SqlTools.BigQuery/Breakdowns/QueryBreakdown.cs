@@ -17,7 +17,7 @@ namespace SqlTools.Breakdowns.BigQuery;
 public class QueryBreakdown : SqlServerQueryBreakdown
 {
     /// <inheritdoc/>
-    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+    protected override SqlTextRules TextRules => BigQueryText.Rules;
 
     // An OFFSET needs a LIMIT: the most rows an INT64 can count.
     private const string AllRows = "9223372036854775807";

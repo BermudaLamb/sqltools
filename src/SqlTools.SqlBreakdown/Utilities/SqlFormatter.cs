@@ -30,18 +30,23 @@ public static class SqlFormatter
     /// <param name="sql">The SQL: one statement or several, in any dialect the library reads.</param>
     /// <param name="indent">The indent for one level.</param>
     /// <returns>The formatted SQL, its lines joined with <see cref="Environment.NewLine"/>; empty for blank SQL.</returns>
-    public static string Format(string? sql, string indent = DefaultIndent)
-    {
-        if (string.IsNullOrWhiteSpace(sql))
-        {
-            return string.Empty;
-        }
-
-        return new Layout(SqlFormatterTokenizer.Tokenize(sql), indent ?? DefaultIndent).Write();
-    }
+    public static string Format(string? sql, string indent = DefaultIndent) => Format(sql, SqlTextRules.None, indent);
 
     /// <summary>
-    /// Lays out MySQL as <see cref="Format"/> does, by its own rules (#214): <c>#</c> starts a comment, a backslash
+    /// Lays out <paramref name="sql"/> as the other overload does, reading its strings and comments by a dialect's
+    /// rules, so they're kept as written (#240).
+    /// </summary>
+    /// <param name="sql">The SQL: one statement or several.</param>
+    /// <param name="rules">What the dialect's strings and comments have beyond standard SQL.</param>
+    /// <param name="indent">The indent for one level.</param>
+    /// <returns>The formatted SQL, its lines joined with <see cref="Environment.NewLine"/>; empty for blank SQL.</returns>
+    public static string Format(string? sql, SqlTextRules rules, string indent = DefaultIndent)
+        => string.IsNullOrWhiteSpace(sql)
+            ? string.Empty
+            : new Layout(SqlFormatterTokenizer.Tokenize(sql, SqlFormatterTokenizer.ReaderFor(rules)), indent ?? DefaultIndent).Write();
+
+    /// <summary>
+    /// Lays out MySQL as <see cref="Format(string?, string)"/> does, by its own rules (#214): <c>#</c> starts a comment, a backslash
     /// escapes in <c>'…'</c> and <c>"…"</c>, and <c>&lt;=&gt;</c>, <c>:=</c>, <c>&amp;&amp;</c>, <c>&lt;&lt;</c> and
     /// <c>&gt;&gt;</c> are operators.
     /// </summary>
@@ -54,7 +59,7 @@ public static class SqlFormatter
             : new Layout(SqlFormatterTokenizer.Tokenize(sql, SqlFormatterTokenizer.ReadMySql), indent ?? DefaultIndent).Write();
 
     /// <summary>
-    /// Lays out SQLite as <see cref="Format"/> does, by its own rules (#225): <c>?1</c> and <c>$name</c> are
+    /// Lays out SQLite as <see cref="Format(string?, string)"/> does, by its own rules (#225): <c>?1</c> and <c>$name</c> are
     /// parameters, <c>==</c>, <c>&lt;&lt;</c> and <c>&gt;&gt;</c> are operators, <c>[…]</c> is always a name that ends
     /// at its first <c>]</c>, and a number can have <c>_</c> between its digits.
     /// </summary>
@@ -615,6 +620,32 @@ internal static class SqlFormatterTokenizer
 
         return tokens;
     }
+
+    // Strings in a form of a dialect's own, and what the rules say: # comments and backslashes in strings (#240).
+    public static DialectReader ReaderFor(SqlTextRules rules) => (string sql, ref int i) =>
+    {
+        var end = SqlTextSpans.EndOfDialectText(sql, i, rules);
+        if (end > i)
+        {
+            i = end;
+            return SqlTokenKind.Text;
+        }
+
+        if (sql[i] == '#' && rules.HasFlag(SqlTextRules.HashComments))
+        {
+            var lineEnd = sql.IndexOf('\n', i);
+            i = lineEnd < 0 ? sql.Length : lineEnd;
+            return SqlTokenKind.LineComment;
+        }
+
+        if (sql[i] == '\'' && rules.HasFlag(SqlTextRules.BackslashEscapes))
+        {
+            i = Quoted(sql, i, '\'', backslashes: true);
+            return SqlTokenKind.Text;
+        }
+
+        return null;
+    };
 
     // What MySQL reads its own way: # comments, strings, a -- that isn't a comment, and its operators; null for the rest.
     public static SqlTokenKind? ReadMySql(string sql, ref int i)

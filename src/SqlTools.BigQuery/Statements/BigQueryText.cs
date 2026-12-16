@@ -47,6 +47,9 @@ internal readonly record struct BigQueryToken(BigQueryTokenKind Kind, string Tex
 /// </summary>
 internal static class BigQueryText
 {
+    /// <summary>What GoogleSQL's strings, names and comments have beyond standard SQL.</summary>
+    internal const SqlTextRules Rules = SqlTextRules.BackslashEscapes | SqlTextRules.HashComments | SqlTextRules.GoogleSql;
+
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant;
 
     // A backslash always takes the next character with it, in raw strings too. Text that's never closed runs to the end.
@@ -176,7 +179,7 @@ internal static class BigQueryText
             marked.Replace('\r', CarriageReturnMark, token.Start, token.End - token.Start);
         }
 
-        return SqlUtils.IndentBlock(marked.ToString(), indent, SqlTextRules.BackslashEscapes | SqlTextRules.HashComments).Replace(LineFeedMark, '\n').Replace(CarriageReturnMark, '\r');
+        return SqlUtils.IndentBlock(marked.ToString(), indent, Rules).Replace(LineFeedMark, '\n').Replace(CarriageReturnMark, '\r');
     }
 
     /// <summary>

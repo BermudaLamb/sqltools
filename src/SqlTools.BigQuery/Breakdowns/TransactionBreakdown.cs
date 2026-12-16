@@ -11,7 +11,7 @@ namespace SqlTools.Breakdowns.BigQuery;
 public class TransactionBreakdown : SqlBreakdownBase
 {
     /// <inheritdoc/>
-    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+    protected override SqlTextRules TextRules => BigQueryText.Rules;
 
     /// <summary>
     /// Gets or sets the statement as written, such as <c>BEGIN TRANSACTION</c>, with its own comments.

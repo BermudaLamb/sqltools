@@ -34,6 +34,11 @@ public class SqlWritingHelpersTests
     public void TerminateStatement_AfterALineComment_GoesOnItsOwnLine(string sql, SqlTextRules rules)
         => Assert.That(SqlUtils.TerminateStatement(sql, rules), Is.EqualTo($"{sql}{NewLine};"));
 
+    [TestCase("a = '@x' AND b = @y -- @z", "a =      AND b = @y      ")]
+    [TestCase("[@a] + \"@b\" /* @c */ + @d", "     +               + @d")]
+    public void CodeOnly_BlanksStringsNamesAndComments(string sql, string expected)
+        => Assert.That(SqlUtils.CodeOnly(sql), Is.EqualTo(expected));
+
     [TestCase(@"'C:\'", SqlTextRules.None)]
     [TestCase(@"'it\'s'", SqlTextRules.BackslashEscapes)]
     [TestCase("[it's]", SqlTextRules.None)]

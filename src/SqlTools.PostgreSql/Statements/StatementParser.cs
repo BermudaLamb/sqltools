@@ -1,4 +1,5 @@
 using System.Text;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlClauses = SqlTools.SqlBreakdown.Classes.SqlClauses;
 using SqlExpressionClause = SqlTools.SqlBreakdown.Classes.SqlExpressionClause;
 using SqlServerStatementParser = SqlTools.Statements.SqlServer.StatementParser;
@@ -131,6 +132,8 @@ public class StatementParser : SqlServerStatementParser
     public override void ExtractParameters(Dictionary<string, object> parameters, string sql)
     {
         if (parameters == null || string.IsNullOrEmpty(sql)) { return; }
+
+        sql = SqlUtils.CodeOnly(sql);
 
         // Extract positional parameters: $1, $2, $3, etc.
         int index = 0;
