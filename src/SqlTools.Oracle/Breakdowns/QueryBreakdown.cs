@@ -3,6 +3,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Utilities;
 using CommandVisitor = SqlTools.Visitors.Oracle.CommandVisitor;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
@@ -74,59 +75,24 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name, with or without a leading : or @.</param>
     /// <param name="value">The parameter value.</param>
-    public new void AddParameter(string parameterName, object value)
+    public override void AddParameter(string parameterName, object value) => base.AddParameter(ParameterKey(parameterName), value);
+
+    /// <inheritdoc/>
+    protected override string ParameterKey(string parameterName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(parameterName);
-        var name = $":{parameterName.TrimStart('@', ':')}";
-
-        // The base adds the name to the list, replacing the parser's value-less placeholder, and keys the
-        // dictionary with an @ in front; Oracle's key is the bind parameter itself.
-        base.AddParameter(name, value);
-        Parameters.Remove($"@{name}");
-        Parameters[name] = value;
+        return $":{parameterName.TrimStart('@', ':')}";
     }
 
-    /// <summary>
-    /// Adds an expression to the SELECT clause, written with Oracle's quoting and bind parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public new void AddSelectExpression(Expression expression, string? comment = null)
-        => AppendListItem(SelectClause, ToOracleSql(expression), comment);
+    /// <inheritdoc/>
+    protected override IVisitor<string> CreateCommandVisitor() => new CommandVisitor();
 
-    /// <summary>
-    /// Adds an expression to the WHERE clause, written with Oracle's quoting and bind parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public new void AddWhereExpression(Expression expression, string? comment = null, string operation = "and")
-        => AppendToClause(WhereClause, ToOracleSql(expression), operation, comment);
+    /// <inheritdoc/>
+    protected override SqlTools.Statements.SqlServer.StatementParser DialectParser => OracleParserInstance;
 
-    /// <summary>
-    /// Adds an expression to the GROUP BY clause, written with Oracle's quoting and bind parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddGroupByExpression(Expression expression, string? comment = null)
-        => AppendListItem(GroupByClause, ToOracleSql(expression), comment);
-
-    /// <summary>
-    /// Adds an expression to the ORDER BY clause, written with Oracle's quoting and bind parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddOrderByExpression(Expression expression, string? comment = null)
-        => AppendListItem(OrderByClause, ToOracleSql(expression), comment);
-
-    /// <summary>
-    /// Adds an expression to the HAVING clause, written with Oracle's quoting and bind parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public override void AddHavingExpression(Expression expression, string? comment = null, string operation = "and")
-        => AppendToClause(HavingClause, ToOracleSql(expression), operation, comment);
+    /// <inheritdoc/>
+    protected override SqlServerQueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
+        => isMicrosoftSql ? SqlServerQueryBreakdown.Parse(sql) : Parse(sql);
 
     /// <summary>
     /// Parses an Oracle SELECT statement and populates the query breakdown.
@@ -251,17 +217,4 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         if (parts.Count > 0) AppendPagingLine(sb, string.Join(' ', parts));
     }
 
-    private static string ToOracleSql(Expression expression)
-    {
-        ArgumentNullException.ThrowIfNull(expression);
-        return expression.Accept(new CommandVisitor());
-    }
-
-    // Adds an item to a comma-separated clause, such as SELECT's columns, and its comment to the clause's.
-    private static void AppendListItem(ISqlClause clause, string sql, string? comment)
-    {
-        clause.Clause = string.IsNullOrWhiteSpace(clause.Clause) ? sql : $"{clause.Clause}, {sql}";
-        if (string.IsNullOrWhiteSpace(comment)) return;
-        clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
-    }
 }

@@ -26,4 +26,8 @@
     <ProjectReference Include="..\..\src\SqlTools.MySql\SqlTools.MySql.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\DialectContractTests.cs" Link="Shared\DialectContractTests.cs" />
+  </ItemGroup>
+
 </Project>

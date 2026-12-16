@@ -2,6 +2,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.Sqlite;
 using CommandVisitor = SqlTools.Visitors.Sqlite.CommandVisitor;
@@ -45,58 +46,21 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name. One without a prefix gets an @.</param>
     /// <param name="value">The parameter value.</param>
-    public new void AddParameter(string parameterName, object value)
-    {
-        var name = CommandVisitor.ParameterName(parameterName);
-        base.AddParameter(name, value);
-        if (name[0] == '@') return;
+    public override void AddParameter(string parameterName, object value) => base.AddParameter(ParameterKey(parameterName), value);
 
-        // The base keys every name with an @ in front.
-        Parameters.Remove($"@{name}");
-        Parameters[name] = value;
-    }
+    /// <inheritdoc/>
+    protected override string ParameterKey(string parameterName)
+        => CommandVisitor.ParameterName(parameterName);
 
-    /// <summary>
-    /// Adds an expression to the SELECT clause, written with SQLite's quoting and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public new void AddSelectExpression(Expression expression, string? comment = null)
-        => AddItem(SelectClause, expression, comment);
+    /// <inheritdoc/>
+    protected override IVisitor<string> CreateCommandVisitor() => new CommandVisitor();
 
-    /// <summary>
-    /// Adds an expression to the WHERE clause, written with SQLite's quoting and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public new void AddWhereExpression(Expression expression, string? comment = null, string operation = "and")
-        => AddCondition(WhereClause, expression, comment, operation);
+    /// <inheritdoc/>
+    protected override SqlTools.Statements.SqlServer.StatementParser DialectParser => SqliteParser;
 
-    /// <summary>
-    /// Adds an expression to the GROUP BY clause, written with SQLite's quoting and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddGroupByExpression(Expression expression, string? comment = null)
-        => AddItem(GroupByClause, expression, comment);
-
-    /// <summary>
-    /// Adds an expression to the ORDER BY clause, written with SQLite's quoting and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddOrderByExpression(Expression expression, string? comment = null)
-        => AddItem(OrderByClause, expression, comment);
-
-    /// <summary>
-    /// Adds an expression to the HAVING clause, written with SQLite's quoting and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public override void AddHavingExpression(Expression expression, string? comment = null, string operation = "and")
-        => AddCondition(HavingClause, expression, comment, operation);
+    /// <inheritdoc/>
+    protected override SqlServerQueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
+        => isMicrosoftSql ? SqlServerQueryBreakdown.Parse(sql) : Parse(sql);
 
     /// <summary>
     /// Parses a SQLite SELECT statement.
@@ -195,26 +159,10 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         return query;
     }
 
-    // Adds an item to a comma-separated clause, such as SELECT's columns.
-    private static void AddItem(ISqlClause clause, Expression expression, string? comment)
-    {
-        var sql = ToSql(expression);
-        clause.Clause = string.IsNullOrWhiteSpace(clause.Clause) ? sql : $"{clause.Clause}, {sql}";
-        AddComment(clause, comment);
-    }
-
-    private static void AddCondition(ISqlClause clause, Expression expression, string? comment, string operation)
-        => AppendToClause(clause, ToSql(expression), operation, comment);
-
     private static void AddComment(ISqlClause clause, string? comment)
     {
         if (string.IsNullOrWhiteSpace(comment)) return;
         clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
     }
 
-    private static string ToSql(Expression expression)
-    {
-        ArgumentNullException.ThrowIfNull(expression);
-        return expression.Accept(new CommandVisitor());
-    }
 }

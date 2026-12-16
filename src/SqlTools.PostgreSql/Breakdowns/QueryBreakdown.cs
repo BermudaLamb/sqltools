@@ -20,7 +20,6 @@ namespace SqlTools.Breakdowns.PostgreSql;
 /// </summary>
 public class QueryBreakdown : SqlServerQueryBreakdown
 {
-    private const string ExpressionNullErrorMessage = "Expression cannot be null.";
     private static readonly StatementParser PostgreSqlParserInstance = new StatementParser();
 
     // The number each named parameter has in this query, as in $1 (#240).
@@ -92,7 +91,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name (can be any name; PostgreSQL uses positions).</param>
     /// <param name="value">The parameter value.</param>
-    public new void AddParameter(string parameterName, object value)
+    public override void AddParameter(string parameterName, object value)
     {
         // For PostgreSQL, we track the parameter position and store by name
         var cleanName = parameterName.TrimStart('@', ':');
@@ -100,10 +99,35 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         // Use base class internal list
         base.AddParameter(cleanName, value);
 
-        // Store with PostgreSQL position syntax for reference
+        SetNames(cleanName, value);
+    }
+
+    /// <inheritdoc/>
+    protected override string ParameterKey(string parameterName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(parameterName);
+        return PositionOf(parameterName) is null ? base.ParameterKey(parameterName.TrimStart('@', ':')) : parameterName;
+    }
+
+    /// <inheritdoc/>
+    protected override IVisitor<string> CreateCommandVisitor() => new CommandVisitor(NumberOf);
+
+    /// <inheritdoc/>
+    protected override SqlTools.Statements.SqlServer.StatementParser DialectParser => PostgreSqlParserInstance;
+
+    /// <inheritdoc/>
+    protected override SqlServerQueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
+        => isMicrosoftSql ? SqlServerQueryBreakdown.Parse(sql) : Parse(sql);
+
+    // The parameter's value under its position, for reference, and under its name.
+    private void SetNames(string cleanName, object value)
+    {
         Parameters[$"${NumberOf(cleanName)}"] = value;
         Parameters[cleanName] = value;
-        Parameters[$"@{cleanName}"] = value;
+        Parameters[ParameterKey(cleanName)] = value;
+
+        // As the SQL that was parsed has it.
+        if (Parameters.ContainsKey($":{cleanName}")) Parameters[$":{cleanName}"] = value;
     }
 
     /// <summary>
@@ -139,11 +163,11 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name (can be any name; PostgreSQL uses positions).</param>
     /// <param name="value">The parameter value.</param>
-    public new void SetParameterValue(string parameterName, object value)
+    public override void SetParameterValue(string parameterName, object value)
     {
         var cleanName = parameterName.TrimStart('@', ':');
-        Parameters[cleanName] = value;
-        Parameters[$"@{cleanName}"] = value;
+        base.SetParameterValue(cleanName, value);
+        SetNames(cleanName, value);
     }
 
     /// <summary>
@@ -153,33 +177,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <param name="comment">Optional comment to add with the expression.</param>
     /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL formatting. If false, uses PostgreSQL formatting. Defaults to false.</param>
     public void AddSelectExpression(Expression expression, string? comment = null, bool isMicrosoftSql = false)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = isMicrosoftSql
-            ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor(NumberOf);
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(SelectClause.Clause))
-        {
-            SelectClause.Clause = sql;
-        }
-        else
-        {
-            SelectClause.Clause += ", " + sql;
-        }
-
-        if (!string.IsNullOrEmpty(comment))
-        {
-            SelectClause.Comment = string.IsNullOrEmpty(SelectClause.Comment)
-                ? comment
-                : SqlUtils.JoinComments([SelectClause.Comment, comment]);
-        }
-    }
+        => AddToList(SelectClause, ToSql(expression, isMicrosoftSql ? new SqlServerCommandVisitor() : CreateCommandVisitor()), comment);
 
     /// <summary>
     /// Adds an expression to the WHERE clause.
@@ -188,33 +186,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <param name="comment">Optional comment to add with the expression.</param>
     /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL formatting. If false, uses PostgreSQL formatting. Defaults to false.</param>
     public void AddWhereExpression(Expression expression, string? comment = null, bool isMicrosoftSql = false)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = isMicrosoftSql
-            ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor(NumberOf);
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(WhereClause.Clause))
-        {
-            WhereClause.Clause = sql;
-        }
-        else
-        {
-            WhereClause.Clause += " AND " + sql;
-        }
-
-        if (!string.IsNullOrEmpty(comment))
-        {
-            WhereClause.Comment = string.IsNullOrEmpty(WhereClause.Comment)
-                ? comment
-                : SqlUtils.JoinComments([WhereClause.Comment, comment]);
-        }
-    }
+        => AppendToClause(WhereClause, ToSql(expression, isMicrosoftSql ? new SqlServerCommandVisitor() : CreateCommandVisitor()), "and", comment);
 
     /// <summary>
     /// Parses a PostgreSQL SELECT statement and populates the query breakdown.

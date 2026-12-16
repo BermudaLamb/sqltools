@@ -111,6 +111,10 @@ public class QueryBreakdown : MySql.QueryBreakdown
         return result.TryReadStatement(sql, out errorMessage);
     }
 
+    /// <inheritdoc/>
+    protected override SqlServer.QueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
+        => isMicrosoftSql ? base.ParseQuery(sql, isMicrosoftSql) : Parse(sql);
+
     internal override MySqlStatementParser Dialect => MariaDbParsing.Parser;
 
     internal override string TakeOwnClauses(string main)

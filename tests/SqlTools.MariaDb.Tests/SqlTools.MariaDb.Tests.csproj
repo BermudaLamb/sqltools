@@ -26,4 +26,8 @@
     <ProjectReference Include="..\..\src\SqlTools.MariaDb\SqlTools.MariaDb.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\DialectContractTests.cs" Link="Shared\DialectContractTests.cs" />
+  </ItemGroup>
+
 </Project>

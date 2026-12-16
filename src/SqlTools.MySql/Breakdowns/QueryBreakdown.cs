@@ -2,6 +2,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Utilities;
 using CommandVisitor = SqlTools.Visitors.MySql.CommandVisitor;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
@@ -67,57 +68,29 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     /// <summary>
-    /// Adds a parameter with its value, as a MySQL user variable, <c>@name</c>.
+    /// Adds a parameter with its value, as a MySQL user variable, <c>@name</c>. A <c>?</c> stays one, and its value goes
+    /// to the first one without.
     /// </summary>
-    /// <param name="parameterName">The parameter name, with or without a leading @ or :.</param>
+    /// <param name="parameterName">The parameter name, with or without a leading @ or :, or <c>?</c>.</param>
     /// <param name="value">The parameter value.</param>
-    public new void AddParameter(string parameterName, object value)
+    public override void AddParameter(string parameterName, object value) => base.AddParameter(ParameterKey(parameterName), value);
+
+    /// <inheritdoc/>
+    protected override string ParameterKey(string parameterName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(parameterName);
-        base.AddParameter($"@{parameterName.TrimStart('@', ':')}", value);
+        return parameterName == StatementParser.Placeholder ? parameterName : $"@{parameterName.TrimStart('@', ':')}";
     }
 
-    /// <summary>
-    /// Adds an expression to the ORDER BY clause, written with MySQL's backtick names and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddOrderByExpression(Expression expression, string? comment = null)
-        => AddToList(OrderByClause, ToMySql(expression), comment);
+    /// <inheritdoc/>
+    protected override IVisitor<string> CreateCommandVisitor() => new CommandVisitor();
 
-    /// <summary>
-    /// Adds an expression to the GROUP BY clause, written with MySQL's backtick names and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddGroupByExpression(Expression expression, string? comment = null)
-        => AddToList(GroupByClause, ToMySql(expression), comment);
+    /// <inheritdoc/>
+    protected override SqlTools.Statements.SqlServer.StatementParser DialectParser => Dialect;
 
-    /// <summary>
-    /// Adds an expression to the SELECT clause, written with MySQL's backtick names and parameters.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public new void AddSelectExpression(Expression expression, string? comment = null)
-        => AddToList(SelectClause, ToMySql(expression), comment);
-
-    /// <summary>
-    /// Adds a condition to the HAVING clause, written with MySQL's backtick names and parameters.
-    /// </summary>
-    /// <param name="expression">The condition to add.</param>
-    /// <param name="comment">Optional comment to add with the condition.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public override void AddHavingExpression(Expression expression, string? comment = null, string operation = "and")
-        => AppendToClause(HavingClause, ToMySql(expression), operation, comment);
-
-    /// <summary>
-    /// Adds a condition to the WHERE clause, written with MySQL's backtick names and parameters.
-    /// </summary>
-    /// <param name="expression">The condition to add.</param>
-    /// <param name="comment">Optional comment to add with the condition.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public new void AddWhereExpression(Expression expression, string? comment = null, string operation = "and")
-        => AppendToClause(WhereClause, ToMySql(expression), operation, comment);
+    /// <inheritdoc/>
+    protected override SqlServerQueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
+        => isMicrosoftSql ? SqlServerQueryBreakdown.Parse(sql) : Parse(sql);
 
     /// <summary>
     /// Parses a MySQL SELECT statement.
@@ -271,9 +244,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             Parameters.TryAdd(name, null!);
             if (string.Equals(name, StatementParser.Placeholder, StringComparison.Ordinal))
             {
-                // The base keys this one @?; MySQL's key is ? itself.
-                base.AddParameter([new QueryParam(name, null!)]);
-                Parameters.Remove($"@{name}");
+                AddParameter(name, null!);
             }
             else
             {
@@ -282,19 +253,4 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         }
     }
 
-    private static string ToMySql(Expression expression)
-    {
-        ArgumentNullException.ThrowIfNull(expression);
-        return expression.Accept(new CommandVisitor());
-    }
-
-    // Adds an item to a comma-separated clause and its comment to the clause's.
-    private static void AddToList(ISqlClause clause, string item, string? comment)
-    {
-        clause.Clause = string.IsNullOrWhiteSpace(clause.Clause) ? item : $"{clause.Clause}, {item}";
-        if (!string.IsNullOrWhiteSpace(comment))
-        {
-            clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
-        }
-    }
 }

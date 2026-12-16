@@ -2,6 +2,7 @@ using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.SqlServer.Exceptions;
 using SqlTools.Statements.SqlServer;
@@ -19,6 +20,9 @@ namespace SqlTools.Breakdowns.SqlServer;
 public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 {
     private const string ExpressionNullErrorMessage = "Expression cannot be null.";
+
+    // A parameter with no name, only its place: ? in MySQL, MariaDB, SQLite and BigQuery.
+    private const string PositionalParameter = "?";
     private List<IQueryParam> _parameterList;
     private List<IWithClause> _withClauses;
     private Dictionary<string, object> _parameters = [];
@@ -299,20 +303,23 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name.</param>
     /// <param name="value">The parameter value.</param>
-    public void AddParameter(string parameterName, object value)
+    public virtual void AddParameter(string parameterName, object value)
     {
+        var parameter = new QueryParam(parameterName, value);
+        Parameters[ParameterKey(parameterName)] = value;
+
+        // Each ? is a parameter of its own: a value goes to the first one without.
+        if (parameterName == PositionalParameter)
+        {
+            var open = value is null ? -1 : _parameterList.FindIndex(p => p.Value is null && p.Name == PositionalParameter);
+            if (open < 0) _parameterList.Add(parameter);
+            else _parameterList[open] = parameter;
+            return;
+        }
+
         // A value for a parameter the parser found replaces its value-less placeholder.
-        _parameterList.RemoveAll(p => p.Value == null && p.Name == parameterName);
-        _parameterList.Add(new QueryParam(parameterName, value));
-        // Also add/update in dictionary
-        if (parameterName.StartsWith('@'))
-        {
-            Parameters[parameterName] = value;
-        }
-        else
-        {
-            Parameters[$"@{parameterName}"] = value;
-        }
+        _parameterList.RemoveAll(p => p.Value == null && IsSameParameter(p.Name, parameterName));
+        _parameterList.Add(parameter);
     }
 
     /// <summary>
@@ -321,12 +328,10 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <param name="queryParams">The query parameters to add.</param>
     public void AddParameter(IEnumerable<IQueryParam> queryParams)
     {
-        _parameterList.AddRange(queryParams);
-        // Also add/update in dictionary
+        ArgumentNullException.ThrowIfNull(queryParams);
         foreach (var param in queryParams)
         {
-            var name = param.Name.StartsWith('@') ? param.Name : $"@{param.Name}";
-            Parameters[name] = param.Value;
+            AddParameter(param.Name, param.Value);
         }
     }
 
@@ -352,18 +357,21 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name (with or without @).</param>
     /// <param name="value">The parameter value.</param>
-    public void SetParameterValue(string parameterName, object value)
+    public virtual void SetParameterValue(string parameterName, object value)
     {
-        var name = parameterName.StartsWith('@') ? parameterName : $"@{parameterName}";
-        Parameters[name] = value;
+        var key = ParameterKey(parameterName);
+        Parameters[key] = value;
 
         // Update or add to parameter list
-        var existingParam = _parameterList.FirstOrDefault(p => p.Name == name);
-        if (existingParam != null)
+        var index = _parameterList.FindIndex(p => IsSameParameter(p.Name, parameterName));
+        if (index < 0)
         {
-            _parameterList.Remove(existingParam);
+            _parameterList.Add(new QueryParam(key, value));
         }
-        _parameterList.Add(new QueryParam(name, value));
+        else
+        {
+            _parameterList[index] = new QueryParam(_parameterList[index].Name, value);
+        }
     }
 
     /// <summary>
@@ -373,9 +381,24 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <returns>The parameter value, or null if not found.</returns>
     public object? GetParameterValue(string parameterName)
     {
-        var name = parameterName.StartsWith('@') ? parameterName : $"@{parameterName}";
-        return Parameters.TryGetValue(name, out var value) ? value : null;
+        return Parameters.TryGetValue(ParameterKey(parameterName), out var value) ? value : null;
     }
+
+    /// <summary>
+    /// The name a parameter has in the Parameters dictionary (#244). Override it in a dialect that
+    /// doesn't write parameters as <c>@name</c>.
+    /// </summary>
+    /// <param name="parameterName">The parameter name, with or without its prefix.</param>
+    /// <returns>The key, such as <c>@name</c>.</returns>
+    protected virtual string ParameterKey(string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(parameterName);
+        return parameterName.StartsWith('@') || parameterName == PositionalParameter ? parameterName : $"@{parameterName}";
+    }
+
+    // x and @x are one parameter, however each was written.
+    private bool IsSameParameter(string first, string second)
+        => string.Equals(ParameterKey(first), ParameterKey(second), StringComparison.Ordinal);
 
     /// <summary>
     /// Adds or updates a parameter with value validation.
@@ -389,16 +412,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <exception cref="InvalidOperationException">Thrown when trying to set a parameter to a different type than its existing value.</exception>
     protected void AddOrUpdateParameter(string parameterName, object? value)
     {
-        // Normalize parameter name - keep : or @ prefix if present, otherwise add @
-        string name;
-        if (parameterName.StartsWith(':') || parameterName.StartsWith('@'))
-        {
-            name = parameterName;
-        }
-        else
-        {
-            name = $"@{parameterName}";
-        }
+        // Keep a : or @ prefix if present
+        var name = parameterName.StartsWith(':') || parameterName.StartsWith('@') ? parameterName : ParameterKey(parameterName);
 
         if (Parameters.TryGetValue(name, out var existingValue))
         {
@@ -444,7 +459,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
         // Create a temporary dictionary to extract parameters
         var tempParams = new Dictionary<string, object>();
-        Parser.ExtractParameters(tempParams, sql);
+        DialectParser.ExtractParameters(tempParams, sql);
 
         // Add each parameter using the managed add method
         foreach (var kvp in tempParams)
@@ -921,7 +936,9 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
         foreach (var param in query.ParameterList)
         {
-            AddParameter(param.Name, param.Value);
+            // A parameter that's only named in the other query keeps the value it has here.
+            if (param.Value is null && param.Name != PositionalParameter && GetParameterValue(param.Name) is not null) continue;
+            AddParameter(param.Name, param.Value!);
         }
     }
 
@@ -973,7 +990,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         }
 
         // Extract comments from the incoming SQL
-        var cleanSql = Parser.ExtractSqlComments(sql, out var comments);
+        var cleanSql = DialectParser.ExtractSqlComments(sql, out var comments);
         var commentText = SqlUtils.JoinComments(comments);
 
         AppendToClause(WhereClause, cleanSql.Trim(), operation, commentText);
@@ -983,41 +1000,60 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     }
 
     /// <summary>
-    /// Adds an expression to the SELECT clause.
+    /// Creates the visitor that writes expressions as this query's dialect does (#244).
     /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public void AddSelectExpression(Expression expression, string? comment = null)
+    /// <returns>The visitor.</returns>
+    protected virtual IVisitor<string> CreateCommandVisitor() => new CommandVisitor();
+
+    /// <summary>
+    /// Gets the parser that reads SQL text added to this query: its comments and its parameters (#244).
+    /// </summary>
+    protected virtual StatementParser DialectParser => Parser;
+
+    /// <summary>
+    /// Parses a query added as text, such as a CTE's (#244).
+    /// </summary>
+    /// <param name="sql">The SELECT statement.</param>
+    /// <param name="isMicrosoftSql">Whether to read it as T-SQL instead of this query's dialect.</param>
+    /// <returns>The query's breakdown.</returns>
+    protected virtual QueryBreakdown ParseQuery(string sql, bool isMicrosoftSql) => Parse(sql);
+
+    private string ToSql(Expression expression) => ToSql(expression, CreateCommandVisitor());
+
+    /// <summary>Writes an expression as SQL.</summary>
+    /// <param name="expression">The expression.</param>
+    /// <param name="visitor">The visitor for the dialect to write.</param>
+    /// <returns>The SQL.</returns>
+    protected static string ToSql(Expression expression, IVisitor<string> visitor)
     {
         if (expression is null)
         {
             throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
         }
 
-        var visitor = new CommandVisitor();
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(SelectClause.Clause))
-        {
-            SelectClause.Clause = sql;
-        }
-        else
-        {
-            SelectClause.Clause = $"{SelectClause.Clause}, {sql}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(comment))
-        {
-            if (string.IsNullOrWhiteSpace(SelectClause.Comment))
-            {
-                SelectClause.Comment = comment;
-            }
-            else
-            {
-                SelectClause.Comment = SqlUtils.JoinComments([SelectClause.Comment, comment]);
-            }
-        }
+        return expression.Accept(visitor);
     }
+
+    /// <summary>Adds an item to a comma-separated clause, such as SELECT, and its comment to the clause's.</summary>
+    /// <param name="clause">The clause.</param>
+    /// <param name="sql">The item.</param>
+    /// <param name="comment">The item's comment, or null.</param>
+    protected static void AddToList(ISqlClause clause, string sql, string? comment)
+    {
+        ArgumentNullException.ThrowIfNull(clause);
+        clause.Clause = string.IsNullOrWhiteSpace(clause.Clause) ? sql : $"{clause.Clause}, {sql}";
+        if (string.IsNullOrWhiteSpace(comment)) return;
+
+        clause.Comment = string.IsNullOrWhiteSpace(clause.Comment) ? comment : SqlUtils.JoinComments([clause.Comment, comment]);
+    }
+
+    /// <summary>
+    /// Adds an expression to the SELECT clause.
+    /// </summary>
+    /// <param name="expression">The expression to add.</param>
+    /// <param name="comment">Optional comment to add with the expression.</param>
+    public void AddSelectExpression(Expression expression, string? comment = null)
+        => AddToList(SelectClause, ToSql(expression), comment);
 
     /// <summary>
     /// Adds an expression to the WHERE clause.
@@ -1026,15 +1062,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <param name="comment">Optional comment to add with the expression.</param>
     /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
     public void AddWhereExpression(Expression expression, string? comment = null, string operation = "and")
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = new CommandVisitor();
-        AppendToClause(WhereClause, expression.Accept(visitor), operation, comment);
-    }
+        => AppendToClause(WhereClause, ToSql(expression), operation, comment);
 
     /// <summary>
     /// Adds an expression to the GROUP BY clause.
@@ -1042,36 +1070,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <param name="expression">The expression to add.</param>
     /// <param name="comment">Optional comment to add with the expression.</param>
     public virtual void AddGroupByExpression(Expression expression, string? comment = null)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = new CommandVisitor();
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(GroupByClause.Clause))
-        {
-            GroupByClause.Clause = sql;
-        }
-        else
-        {
-            GroupByClause.Clause = $"{GroupByClause.Clause}, {sql}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(comment))
-        {
-            if (string.IsNullOrWhiteSpace(GroupByClause.Comment))
-            {
-                GroupByClause.Comment = comment;
-            }
-            else
-            {
-                GroupByClause.Comment = SqlUtils.JoinComments([GroupByClause.Comment, comment]);
-            }
-        }
-    }
+        => AddToList(GroupByClause, ToSql(expression), comment);
 
     /// <summary>
     /// Adds an expression to the ORDER BY clause.
@@ -1079,36 +1078,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <param name="expression">The expression to add.</param>
     /// <param name="comment">Optional comment to add with the expression.</param>
     public virtual void AddOrderByExpression(Expression expression, string? comment = null)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = new CommandVisitor();
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(OrderByClause.Clause))
-        {
-            OrderByClause.Clause = sql;
-        }
-        else
-        {
-            OrderByClause.Clause = $"{OrderByClause.Clause}, {sql}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(comment))
-        {
-            if (string.IsNullOrWhiteSpace(OrderByClause.Comment))
-            {
-                OrderByClause.Comment = comment;
-            }
-            else
-            {
-                OrderByClause.Comment = SqlUtils.JoinComments([OrderByClause.Comment, comment]);
-            }
-        }
-    }
+        => AddToList(OrderByClause, ToSql(expression), comment);
 
     /// <summary>
     /// Adds an expression to the ORDER BY clause with a direction (#237), written as the dialect writes it.
@@ -1132,15 +1102,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// <param name="comment">Optional comment to add with the expression.</param>
     /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
     public virtual void AddHavingExpression(Expression expression, string? comment = null, string operation = "and")
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = new CommandVisitor();
-        AppendToClause(HavingClause, expression.Accept(visitor), operation, comment);
-    }
+        => AppendToClause(HavingClause, ToSql(expression), operation, comment);
 
     /// <summary>
     /// Adds a Common Table Expression (CTE) to the WITH clause.
@@ -1272,12 +1234,21 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     }
 
     /// <summary>
+    /// Adds a Common Table Expression (CTE) to the WITH clause from its SQL, read as this query's dialect (#244).
+    /// </summary>
+    /// <param name="withTableName">The table name for the WITH clause.</param>
+    /// <param name="withTableSql">The SQL query for the WITH table.</param>
+    /// <exception cref="CteValidationException">Thrown when CTE validation fails.</exception>
+    /// <exception cref="SqlParseException">Thrown when SQL parsing fails.</exception>
+    public void AddWithClause(string withTableName, string withTableSql) => AddWithClause(withTableName, withTableSql, isMicrosoftSql: false);
+
+    /// <summary>
     /// Adds a Common Table Expression (CTE) to the WITH clause using a raw SQL string.
     /// The SQL will be parsed into a QueryBreakdown object.
     /// </summary>
     /// <param name="withTableName">The table name for the WITH clause.</param>
     /// <param name="withTableSql">The SQL query for the WITH table.</param>
-    /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL parsing rules. Defaults to true.</param>
+    /// <param name="isMicrosoftSql">If true, reads the SQL as T-SQL; if false, as this query's dialect.</param>
     /// <exception cref="CteValidationException">Thrown when CTE validation fails.</exception>
     /// <exception cref="SqlParseException">Thrown when SQL parsing fails.</exception>
     /// <remarks>
@@ -1296,7 +1267,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// mainQuery.AddWithClause("active_users", "SELECT id, name FROM users WHERE active = 1");
     /// </code>
     /// </example>
-    public virtual void AddWithClause(string withTableName, string withTableSql, bool isMicrosoftSql = true)
+    public virtual void AddWithClause(string withTableName, string withTableSql, bool isMicrosoftSql)
     {
         // Validate table name
         if (string.IsNullOrWhiteSpace(withTableName))
@@ -1329,7 +1300,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         QueryBreakdown parsedQuery;
         try
         {
-            parsedQuery = QueryBreakdown.Parse(withTableSql);
+            parsedQuery = ParseQuery(withTableSql, isMicrosoftSql);
         }
         catch (Exception ex)
         {

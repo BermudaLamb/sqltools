@@ -2,6 +2,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.BigQuery;
 using CommandVisitor = SqlTools.Visitors.BigQuery.CommandVisitor;
@@ -61,44 +62,12 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     public SqlClause SetOperationClause { get; set; } = new();
 
-    /// <summary>
-    /// Adds an expression to the SELECT clause, written as GoogleSQL.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public new void AddSelectExpression(Expression expression, string? comment = null) => Add(SelectClause, expression, comment);
+    /// <inheritdoc/>
+    protected override IVisitor<string> CreateCommandVisitor() => new CommandVisitor();
 
-    /// <summary>
-    /// Adds an expression to the GROUP BY clause, written as GoogleSQL.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddGroupByExpression(Expression expression, string? comment = null) => Add(GroupByClause, expression, comment);
-
-    /// <summary>
-    /// Adds an expression to the ORDER BY clause, written as GoogleSQL.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddOrderByExpression(Expression expression, string? comment = null) => Add(OrderByClause, expression, comment);
-
-    /// <summary>
-    /// Adds a condition to the WHERE clause, written as GoogleSQL.
-    /// </summary>
-    /// <param name="expression">The condition to add.</param>
-    /// <param name="comment">Optional comment to add with the condition.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public new void AddWhereExpression(Expression expression, string? comment = null, string operation = "and")
-        => Add(WhereClause, expression, comment, operation);
-
-    /// <summary>
-    /// Adds a condition to the HAVING clause, written as GoogleSQL.
-    /// </summary>
-    /// <param name="expression">The condition to add.</param>
-    /// <param name="comment">Optional comment to add with the condition.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public override void AddHavingExpression(Expression expression, string? comment = null, string operation = "and")
-        => Add(HavingClause, expression, comment, operation);
+    /// <inheritdoc/>
+    protected override SqlServerQueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
+        => isMicrosoftSql ? SqlServerQueryBreakdown.Parse(sql) : Parse(sql);
 
     /// <summary>
     /// Adds a condition to the WHERE clause. Its comments go to the clause's comment, and its <c>@name</c>
@@ -116,15 +85,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             AddOrUpdateParameter(name, null);
         }
     }
-
-    /// <summary>
-    /// Adds a CTE from its SQL, read as GoogleSQL.
-    /// </summary>
-    /// <param name="withTableName">The CTE's name.</param>
-    /// <param name="withTableSql">The CTE's query.</param>
-    /// <param name="isMicrosoftSql">Not used: the query is always read as GoogleSQL.</param>
-    public override void AddWithClause(string withTableName, string withTableSql, bool isMicrosoftSql = true)
-        => AddWithClause(withTableName, Parse(withTableSql));
 
     /// <summary>
     /// Creates a deep clone of this query breakdown.
@@ -287,9 +247,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 continue;
             }
 
-            // The base puts an @ in front of its key.
-            AddParameter([new QueryParam(name, null!)]);
-            Parameters.Remove("@?");
+            AddParameter(name, null!);
         }
     }
 
@@ -298,17 +256,4 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             .Where(token => token.Kind == BigQueryTokenKind.Parameter)
             .Select(token => sql[token.Start..token.End]);
 
-    // Adds the expression after a comma, or after the operation when there is one.
-    private static void Add(ISqlClause clause, Expression expression, string? comment, string? operation = null)
-    {
-        ArgumentNullException.ThrowIfNull(expression);
-        var sql = expression.Accept(new CommandVisitor());
-        if (operation is null && !string.IsNullOrWhiteSpace(clause.Clause))
-        {
-            sql = $"{clause.Clause}, {sql}";
-            clause.Clause = string.Empty;
-        }
-
-        AppendToClause(clause, sql, operation ?? string.Empty, comment);
-    }
 }

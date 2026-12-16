@@ -24,7 +24,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <inheritdoc/>
     protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes;
 
-    private const string ExpressionNullErrorMessage = "Expression cannot be null.";
     private static readonly StatementParser SnowflakeParserInstance = new StatementParser();
 
     /// <summary>
@@ -88,7 +87,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name (with or without : or @).</param>
     /// <param name="value">The parameter value.</param>
-    public new void AddParameter(string parameterName, object value)
+    public override void AddParameter(string parameterName, object value)
     {
         // Convert to Snowflake format (: prefix)
         var colonName = NormalizeParameterName(parameterName);
@@ -98,7 +97,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         base.AddParameter(colonName.TrimStart(':', '@'), value);
 
         // Add both formats to dictionary for compatibility
-        Parameters.Remove($"@{colonName.TrimStart(':', '@')}");
         Parameters[colonName] = value;
         Parameters[atName] = value;
     }
@@ -109,14 +107,27 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="parameterName">The parameter name (with or without : or @).</param>
     /// <param name="value">The parameter value.</param>
-    public new void SetParameterValue(string parameterName, object value)
+    public override void SetParameterValue(string parameterName, object value)
     {
         var colonName = NormalizeParameterName(parameterName);
-        var atName = "@" + colonName.TrimStart(':', '@');
-
-        Parameters[colonName] = value;
-        Parameters[atName] = value;
+        base.SetParameterValue(colonName, value);
+        Parameters["@" + colonName.TrimStart(':', '@')] = value;
     }
+
+    /// <inheritdoc/>
+    protected override string ParameterKey(string parameterName) => NormalizeParameterName(parameterName);
+
+    /// <inheritdoc/>
+    protected override IVisitor<string> CreateCommandVisitor() => new CommandVisitor();
+
+    /// <inheritdoc/>
+    protected override SqlTools.Statements.SqlServer.StatementParser DialectParser => SnowflakeParserInstance;
+
+    /// <inheritdoc/>
+    protected override SqlServerQueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
+        => Parse(sql, isMicrosoftSql);
+
+    private IVisitor<string> VisitorFor(bool isMicrosoftSql) => isMicrosoftSql ? new SqlServerCommandVisitor() : CreateCommandVisitor();
 
     /// <summary>
     /// Normalizes parameter name to Snowflake format (:param).
@@ -179,38 +190,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <param name="comment">Optional comment to add with the expression.</param>
     /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL formatting. If false, uses Snowflake formatting. Defaults to false.</param>
     public void AddSelectExpression(Expression expression, string? comment = null, bool isMicrosoftSql = false)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = isMicrosoftSql
-            ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor();
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(SelectClause.Clause))
-        {
-            SelectClause.Clause = sql;
-        }
-        else
-        {
-            SelectClause.Clause = $"{SelectClause.Clause}, {sql}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(comment))
-        {
-            if (string.IsNullOrWhiteSpace(SelectClause.Comment))
-            {
-                SelectClause.Comment = comment;
-            }
-            else
-            {
-                SelectClause.Comment = SqlUtils.JoinComments([SelectClause.Comment, comment]);
-            }
-        }
-    }
+        => AddToList(SelectClause, ToSql(expression, VisitorFor(isMicrosoftSql)), comment);
 
     /// <summary>
     /// Adds an expression to the WHERE clause.
@@ -220,17 +200,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
     /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL formatting. If false, uses Snowflake formatting. Defaults to false.</param>
     public void AddWhereExpression(Expression expression, string? comment = null, string operation = "and", bool isMicrosoftSql = false)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = isMicrosoftSql
-            ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor();
-        AppendToClause(WhereClause, expression.Accept(visitor), operation, comment);
-    }
+        => AppendToClause(WhereClause, ToSql(expression, VisitorFor(isMicrosoftSql)), operation, comment);
 
     /// <summary>
     /// Adds a WHERE clause condition. Defaults to "and" operation.
@@ -310,60 +280,9 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     /// <param name="expression">The expression to add.</param>
     /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddGroupByExpression(Expression expression, string? comment = null)
-    {
-        AddGroupByExpression(expression, comment, isMicrosoftSql: false);
-    }
-
-    /// <summary>
-    /// Adds an expression to the GROUP BY clause.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
     /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL formatting. If false, uses Snowflake formatting. Defaults to false.</param>
     public void AddGroupByExpression(Expression expression, string? comment, bool isMicrosoftSql)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = isMicrosoftSql
-            ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor();
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(GroupByClause.Clause))
-        {
-            GroupByClause.Clause = sql;
-        }
-        else
-        {
-            GroupByClause.Clause = $"{GroupByClause.Clause}, {sql}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(comment))
-        {
-            if (string.IsNullOrWhiteSpace(GroupByClause.Comment))
-            {
-                GroupByClause.Comment = comment;
-            }
-            else
-            {
-                GroupByClause.Comment = SqlUtils.JoinComments([GroupByClause.Comment, comment]);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Adds an expression to the ORDER BY clause.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    public override void AddOrderByExpression(Expression expression, string? comment = null)
-    {
-        AddOrderByExpression(expression, comment, isMicrosoftSql: false);
-    }
+        => AddToList(GroupByClause, ToSql(expression, VisitorFor(isMicrosoftSql)), comment);
 
     /// <summary>
     /// Adds an expression to the ORDER BY clause.
@@ -372,49 +291,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <param name="comment">Optional comment to add with the expression.</param>
     /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL formatting. If false, uses Snowflake formatting. Defaults to false.</param>
     public void AddOrderByExpression(Expression expression, string? comment, bool isMicrosoftSql)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = isMicrosoftSql
-            ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor();
-        var sql = expression.Accept(visitor);
-
-        if (string.IsNullOrWhiteSpace(OrderByClause.Clause))
-        {
-            OrderByClause.Clause = sql;
-        }
-        else
-        {
-            OrderByClause.Clause = $"{OrderByClause.Clause}, {sql}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(comment))
-        {
-            if (string.IsNullOrWhiteSpace(OrderByClause.Comment))
-            {
-                OrderByClause.Comment = comment;
-            }
-            else
-            {
-                OrderByClause.Comment = SqlUtils.JoinComments([OrderByClause.Comment, comment]);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Adds an expression to the HAVING clause.
-    /// </summary>
-    /// <param name="expression">The expression to add.</param>
-    /// <param name="comment">Optional comment to add with the expression.</param>
-    /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
-    public override void AddHavingExpression(Expression expression, string? comment = null, string operation = "and")
-    {
-        AddHavingExpression(expression, comment, operation, isMicrosoftSql: false);
-    }
+        => AddToList(OrderByClause, ToSql(expression, VisitorFor(isMicrosoftSql)), comment);
 
     /// <summary>
     /// Adds an expression to the HAVING clause.
@@ -424,17 +301,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <param name="operation">The logical operation ("and" or "or"). Defaults to "and".</param>
     /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL formatting. If false, uses Snowflake formatting. Defaults to false.</param>
     public void AddHavingExpression(Expression expression, string? comment, string operation, bool isMicrosoftSql)
-    {
-        if (expression is null)
-        {
-            throw new ArgumentNullException(nameof(expression), ExpressionNullErrorMessage);
-        }
-
-        var visitor = isMicrosoftSql
-            ? (IVisitor<string>)new SqlServerCommandVisitor()
-            : new CommandVisitor();
-        AppendToClause(HavingClause, expression.Accept(visitor), operation, comment);
-    }
+        => AppendToClause(HavingClause, ToSql(expression, VisitorFor(isMicrosoftSql)), operation, comment);
 
     /// <summary>
     /// Gets the complete Snowflake SQL query string with proper formatting.
@@ -503,32 +370,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         }
 
         sb.AppendLine(SqlUtils.IndentBlock(clause.Clause, indent, TextRules));
-    }
-
-    /// <summary>
-    /// Adds a Common Table Expression (CTE) to the WITH clause using a raw SQL string.
-    /// Parses the SQL using Snowflake SQL rules.
-    /// </summary>
-    /// <param name="withTableName">The table name for the WITH clause.</param>
-    /// <param name="withTableSql">The SQL query for the WITH table.</param>
-    /// <param name="isMicrosoftSql">If true, uses Microsoft T-SQL parsing rules instead of Snowflake rules. Defaults to true.</param>
-    public override void AddWithClause(string withTableName, string withTableSql, bool isMicrosoftSql = true)
-    {
-        if (string.IsNullOrWhiteSpace(withTableName))
-        {
-            throw new ArgumentNullException(nameof(withTableName), "WITH table name cannot be null or empty.");
-        }
-
-        if (string.IsNullOrWhiteSpace(withTableSql))
-        {
-            throw new ArgumentNullException(nameof(withTableSql), "WITH table SQL cannot be null or empty.");
-        }
-
-        // Parse the SQL string into a SnowflakeQueryBreakdown object using specified parsing rules
-        var parsedQuery = QueryBreakdown.Parse(withTableSql, isMicrosoftSql);
-
-        // Delegate to the IQueryBreakdown overload
-        AddWithClause(withTableName, parsedQuery);
     }
 
     /// <summary>

@@ -945,7 +945,8 @@ For backward compatibility, explicit interface implementation provides string ac
 - `void AddWhereClause(string sql)` - Add WHERE condition with AND (automatically extracts parameters)
 - `void AddWhereClause(string sql, string operation)` - Add WHERE with AND/OR (automatically extracts parameters)
 - `void AddWithClause(string name, IQueryBreakdown query)` - Add CTE from QueryBreakdown
-- `virtual void AddWithClause(string name, string sql, bool isMicrosoftSql = true)` - Add CTE from SQL string
+- `void AddWithClause(string name, string sql)` - Add CTE from SQL, read as the query's own dialect
+- `virtual void AddWithClause(string name, string sql, bool isMicrosoftSql)` - Add CTE from SQL, read as T-SQL or as the query's own dialect
 - `void MergeWith(IQueryBreakdown query)` - Merge another query
 - `object Clone()` - Create deep clone
 - `string ToString()` - Get SQL string
@@ -975,7 +976,6 @@ Inherits all members from `QueryBreakdown` with Snowflake-specific overrides.
 
 #### Additional/Overridden Methods
 - `override string GetSql(bool includeSetupFinish = true)` - Snowflake formatting (4-space indent)
-- `override void AddWithClause(string name, string sql, bool isMicrosoftSql = false)` - Snowflake parsing by default
 - `void AddSelectExpression(Expression expression, string? comment, bool isMicrosoftSql = false)` - Snowflake expression formatting
 - `void AddWhereExpression(Expression expression, string? comment, string operation, bool isMicrosoftSql = false)` - Snowflake WHERE expressions
 - `void AddGroupByExpression(Expression expression, string? comment, bool isMicrosoftSql = false)` - Snowflake GROUP BY expressions
