@@ -1,0 +1,61 @@
+using SqlTools.SqlBreakdown.Enums.SQL;
+using SqlTools.SqlBreakdown.Expressions;
+
+namespace SqlTools.DialectTests;
+
+/// <summary>Each ORDER BY column has its own direction, ascending when none is given (#237).</summary>
+/// <typeparam name="TDialect">The dialect tested.</typeparam>
+public abstract class SortDirectionTests<TDialect> : DialectFixture<TDialect>
+    where TDialect : Dialect, new()
+{
+    [Test]
+    public void Add_Columns_AreOrderedAsGiven()
+    {
+        var query = SelectIdFromT();
+        query.OrderByClause.Add("a");
+        query.OrderByClause.Add(" b ", SortDirection.Descending);
+        query.OrderByClause.Add("c", SortDirection.Ascending);
+
+        Assert.That(OneLine(query.GetSql()), Does.Contain("ORDER BY a, b DESC, c"));
+    }
+
+    [Test]
+    public void Add_AfterText_FollowsIt()
+    {
+        var query = SelectIdFromT();
+        query.OrderByClause.Clause = "a DESC";
+        query.OrderByClause.Add("b");
+
+        Assert.That(query.OrderByClause.Clause, Is.EqualTo("a DESC, b"));
+    }
+
+    [Test]
+    public void Add_ToAParsedQuery_FollowsItsColumns()
+    {
+        var query = Dialect.Parse("SELECT id FROM t ORDER BY a");
+        query.OrderByClause.Add("b", SortDirection.Descending);
+
+        Assert.That(OneLine(query.GetSql()), Does.Contain("ORDER BY a, b DESC"));
+    }
+
+    [Test]
+    public void Add_Blank_IsRefused() =>
+        Assert.That(() => SelectIdFromT().OrderByClause.Add(" "), Throws.ArgumentException);
+
+    [Test]
+    public void AddOrderByExpression_Descending_AddsDescToThatColumnOnly()
+    {
+        var column = new GenericColumnExpression("id", "t");
+        var plain = SelectIdFromT();
+        plain.AddOrderByExpression(column);
+        var query = SelectIdFromT();
+        query.AddOrderByExpression(column, SortDirection.Descending, "newest first");
+        query.AddOrderByExpression(column, SortDirection.Ascending);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(query.OrderByClause.Clause, Is.EqualTo($"{plain.OrderByClause.Clause} DESC, {plain.OrderByClause.Clause}"));
+            Assert.That(query.OrderByClause.Comment, Does.Contain("newest first"));
+        }
+    }
+}

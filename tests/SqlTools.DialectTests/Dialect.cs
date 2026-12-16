@@ -1,0 +1,37 @@
+using SqlTools.Breakdowns.SqlServer;
+
+namespace SqlTools.DialectTests;
+
+/// <summary>
+/// What the shared tests need to know about a dialect (#248): how to make its query, and the SQL that differs from one
+/// dialect to the next.
+/// </summary>
+public abstract class Dialect
+{
+    /// <summary>A new, empty query.</summary>
+    public abstract QueryBreakdown Create();
+
+    /// <summary>Parses a query.</summary>
+    public abstract QueryBreakdown Parse(string sql);
+
+    /// <summary>The column id of table t, as the dialect writes it.</summary>
+    public abstract string Column { get; }
+
+    /// <summary>The parameter since, as the dialect writes it in SQL.</summary>
+    public abstract string Parameter { get; }
+
+    /// <summary>The parameter's key, when it isn't what the SQL has.</summary>
+    public virtual string Key => Parameter;
+
+    /// <summary>A page of five rows, as the dialect writes it.</summary>
+    public virtual string FiveRows => "LIMIT 5";
+
+    /// <summary>Ten rows after the first twenty, as the dialect writes it.</summary>
+    public virtual string TenRowsAfterTwenty => "LIMIT 10 OFFSET 20";
+
+    /// <summary>Strings and quoted names on one line, with spaces that formatting has to keep.</summary>
+    public abstract IEnumerable<string> Strings { get; }
+
+    /// <summary>Strings in the dialect's own forms over several lines. Every dialect is also tested with plain ones.</summary>
+    public abstract IEnumerable<string> LongStrings { get; }
+}
