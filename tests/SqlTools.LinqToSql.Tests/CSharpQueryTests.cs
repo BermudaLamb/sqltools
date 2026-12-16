@@ -270,6 +270,36 @@ public class CSharpQueryTests
         });
     }
 
+    [TestCase("20", "10", "20", "10")]
+    [TestCase("0", "3000000000", "0", "3000000000")]
+    public void Reads_whole_numbers_for_offset_and_fetch(string offset, string fetch, string skipped, string returned)
+    {
+        // #236
+        var query = QueryBreakdownCode.Parse($"var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OffsetClause = {offset};\nq.FetchClause = {fetch};");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.OffsetClause.Clause, Is.EqualTo(skipped));
+            Assert.That(query.FetchClause.Clause, Is.EqualTo(returned));
+        });
+    }
+
+    [Test]
+    public void Reads_text_for_offset_and_fetch()
+    {
+        var query = QueryBreakdownCode.Parse("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OffsetClause.Clause = \"@skip\";\nq.FetchClause.Clause = \"10\";");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.OffsetClause.Clause, Is.EqualTo("@skip"));
+            Assert.That(query.FetchClause.Clause, Is.EqualTo("10"));
+        });
+    }
+
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.OffsetClause = -1;", "OffsetClause should be a whole number, zero or more")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.FetchClause = \"10\";", "FetchClause should be a whole number, zero or more")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.FetchClause = 1.5;", "FetchClause should be a whole number, zero or more")]
+    [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nother.FetchClause = 10;", "other isn't the QueryBreakdown")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.Execute();", "Line 2: q.Execute isn't allowed here.")]
     [TestCase("var q = new QueryBreakdown(Load(), \"Customers\");", "selectClause should be text in quotes")]
     [TestCase("var q = new QueryBreakdown(\"Name\", \"Customers\");\nq.WhereClause.Clause = File.ReadAllText(\"w.sql\");", "WhereClause.Clause should be text")]

@@ -177,8 +177,8 @@ public class QueryBreakdown : MySql.QueryBreakdown
             return false;
         }
 
-        OffsetClause = new SqlClause { Clause = offset, Comment = SqlUtils.JoinComments(comments) };
-        FetchClause = new SqlClause { Clause = count };
+        OffsetClause = new RowCountClause { Clause = offset, Comment = SqlUtils.JoinComments(comments) };
+        FetchClause = new RowCountClause { Clause = count };
         IsOffsetFetchPaging = true;
         IsWithTies = withTies;
         return true;

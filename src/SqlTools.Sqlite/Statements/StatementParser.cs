@@ -88,11 +88,11 @@ public class StatementParser : SqlServerStatementParser
         var (take, skip, _) = SplitLimit(text);
         if (!NoLimit.IsMatch(take))
         {
-            clauses.FetchClause = new SqlClause { Clause = take, Comment = comment };
+            clauses.FetchClause = new RowCountClause { Clause = take, Comment = comment };
             comment = null;
         }
 
-        if (skip is not null) clauses.OffsetClause = new SqlClause { Clause = skip, Comment = comment };
+        if (skip is not null) clauses.OffsetClause = new RowCountClause { Clause = skip, Comment = comment };
     }
 
     /// <summary>

@@ -27,8 +27,15 @@ public static class QueryBreakdownCode
         ["FetchClause"] = q => q.FetchClause,
     };
 
+    // #236: query.OffsetClause = 20;
+    private static readonly Dictionary<string, Action<SqlServerQueryBreakdown, RowCountClause>> RowCountProperties = new(StringComparer.Ordinal)
+    {
+        ["OffsetClause"] = (q, rows) => q.OffsetClause = rows,
+        ["FetchClause"] = (q, rows) => q.FetchClause = rows,
+    };
+
     private const string WhatIsRead =
-        "Only new QueryBreakdown(…), lines setting its clauses such as query.WhereClause.Clause = \"…\", query.AddWhereClause(\"…\"), query.AddWithClause(\"Name\", \"…\") and query.AddParameter(\"@name\", value) can be read.";
+        "Only new QueryBreakdown(…), lines setting its clauses such as query.WhereClause.Clause = \"…\" or query.OffsetClause = 20, query.AddWhereClause(\"…\"), query.AddWithClause(\"Name\", \"…\") and query.AddParameter(\"@name\", value) can be read.";
 
     /// <summary>
     /// Reads C# that builds a <c>QueryBreakdown</c>: <c>new QueryBreakdown(…)</c> with text for its
@@ -38,6 +45,7 @@ public static class QueryBreakdownCode
     /// The constructor's arguments can be given in order or by name (<c>selectClause</c>,
     /// <c>fromClause</c>, <c>whereClause</c>, <c>orderByClause</c>). Each clause is text: a string
     /// literal of any kind, including a raw <c>"""</c> string, or literals joined with <c>+</c>.
+    /// <c>OffsetClause</c> and <c>FetchClause</c> also take a whole number: <c>query.OffsetClause = 20;</c>.
     /// <c>AddWhereClause("…")</c> adds a condition with AND, and <c>AddParameter("@name", value)</c> sets a
     /// parameter's value. Using lines and comments are skipped. Anything else is refused with its line.
     /// </remarks>
@@ -166,6 +174,16 @@ public static class QueryBreakdownCode
 
     private static void Assign(SqlServerQueryBreakdown query, AssignmentExpressionSyntax assignment, string? name)
     {
+        // query.OffsetClause = 20
+        if (assignment.Left is MemberAccessExpressionSyntax rowCount
+            && RowCountProperties.TryGetValue(rowCount.Name.Identifier.ValueText, out var setRows))
+        {
+            CheckTarget(rowCount.Expression, name);
+            setRows(query, Rows(assignment.Right)
+                ?? throw Problem(assignment.Right, $"{rowCount.Name.Identifier.ValueText} should be a whole number, zero or more, such as 20. For anything else, set {rowCount.Name.Identifier.ValueText}.Clause to text in quotes."));
+            return;
+        }
+
         // query.WhereClause.Clause = "…"
         if (assignment.Left is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Clause", Expression: MemberAccessExpressionSyntax property }
             || !ClauseProperties.TryGetValue(property.Name.Identifier.ValueText, out var clause))
@@ -178,6 +196,16 @@ public static class QueryBreakdownCode
             ?? throw Problem(assignment.Right, $"{property.Name.Identifier.ValueText}.Clause should be text in quotes.");
         clause(query).Clause = text.Trim();
     }
+
+    // A whole number, zero or more, or null when the C# isn't one.
+    private static long? Rows(ExpressionSyntax expression) =>
+        TryValue(expression, out var value) ? value switch
+        {
+            int i and >= 0 => i,
+            uint u => u,
+            long l and >= 0 => l,
+            _ => null,
+        } : null;
 
     private static void Invoke(SqlServerQueryBreakdown query, InvocationExpressionSyntax call, string? name)
     {

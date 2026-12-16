@@ -426,8 +426,8 @@ public class QueryCSharpTests
         Assert.Multiple(() =>
         {
             Assert.That(code, Does.Contain("query.OrderByClause.Clause = \"o.OrderDate DESC\";"));
-            Assert.That(code, Does.Contain("query.OffsetClause.Clause = \"20\";"));
-            Assert.That(code, Does.Contain("query.FetchClause.Clause = \"10\";"));
+            Assert.That(code, Does.Contain("query.OffsetClause = 20;"));
+            Assert.That(code, Does.Contain("query.FetchClause = 10;"));
             Assert.That(read.OrderByClause.Clause, Is.EqualTo("o.OrderDate DESC"));
             Assert.That(read.OffsetClause.Clause, Is.EqualTo("20"));
             Assert.That(read.FetchClause.Clause, Is.EqualTo("10"));
@@ -463,8 +463,8 @@ public class QueryCSharpTests
         {
             Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.Oracle;\n"));
             Assert.That(code, Does.Contain("query.OrderByClause.Clause = \"e.name\";"));
-            Assert.That(code, Does.Contain("query.OffsetClause.Clause = \"10\";"));
-            Assert.That(code, Does.Contain("query.FetchClause.Clause = \"5\";"));
+            Assert.That(code, Does.Contain("query.OffsetClause = 10;"));
+            Assert.That(code, Does.Contain("query.FetchClause = 5;"));
             Assert.That(code, Does.Contain("query.AddParameter(\":dept\", 20);"));
             Assert.That(linq.Code, Does.Contain("var dept = 20;\n"));
             Assert.That(linq.Code, Does.Contain("e.dept_id == dept"));

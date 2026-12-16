@@ -257,6 +257,19 @@ public static class QueryBreakdownExtensions
         return query;
     }
 
+    /// <summary>Sets the OFFSET clause to a number of rows to skip, and returns the query for method chaining (#236).</summary>
+    /// <param name="query">The query to configure.</param>
+    /// <param name="rows">The number of rows, zero or more.</param>
+    /// <returns>The same query object for method chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when query is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when rows is negative.</exception>
+    public static QueryBreakdown Offset(this QueryBreakdown query, long rows)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.OffsetClause = rows;
+        return query;
+    }
+
     /// <summary>
     /// Sets the FETCH clause, the number of rows to return, and returns the query for method chaining (#191).
     /// PostgreSQL and Snowflake write it as LIMIT.
@@ -269,6 +282,19 @@ public static class QueryBreakdownExtensions
     {
         ArgumentNullException.ThrowIfNull(query);
         query.FetchClause.Clause = fetchClause;
+        return query;
+    }
+
+    /// <summary>Sets the FETCH clause to a number of rows to return, and returns the query for method chaining (#236).</summary>
+    /// <param name="query">The query to configure.</param>
+    /// <param name="rows">The number of rows, zero or more.</param>
+    /// <returns>The same query object for method chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when query is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when rows is negative.</exception>
+    public static QueryBreakdown Fetch(this QueryBreakdown query, long rows)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.FetchClause = rows;
         return query;
     }
 

@@ -4,6 +4,7 @@ using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Utilities;
 using CommandVisitor = SqlTools.Visitors.PostgreSql.CommandVisitor;
+using RowCountClause = SqlTools.SqlBreakdown.Classes.RowCountClause;
 using SqlClause = SqlTools.SqlBreakdown.Classes.SqlClause;
 using SqlExpressionClause = SqlTools.SqlBreakdown.Classes.SqlExpressionClause;
 using SqlServerCommandVisitor = SqlTools.Visitors.SqlServer.CommandVisitor;
@@ -277,8 +278,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 GroupByClause = clauses?.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
                 HavingClause = clauses?.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
                 OrderByClause = clauses?.OrderByClause ?? new SqlExpressionClause(splitOnComma: true),
-                OffsetClause = clauses?.OffsetClause ?? new SqlClause(),
-                FetchClause = clauses?.FetchClause ?? new SqlClause(),
+                OffsetClause = clauses?.OffsetClause ?? new RowCountClause(),
+                FetchClause = clauses?.FetchClause ?? new RowCountClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses,
                 RawSql = sql

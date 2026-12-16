@@ -666,8 +666,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 GroupByClause = clauses.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
                 HavingClause = clauses.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
                 OrderByClause = clauses.OrderByClause ?? new SqlExpressionClause(splitOnComma: true),
-                OffsetClause = clauses.OffsetClause ?? new SqlClause(),
-                FetchClause = clauses.FetchClause ?? new SqlClause(),
+                OffsetClause = clauses.OffsetClause ?? new RowCountClause(),
+                FetchClause = clauses.FetchClause ?? new RowCountClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses
             };

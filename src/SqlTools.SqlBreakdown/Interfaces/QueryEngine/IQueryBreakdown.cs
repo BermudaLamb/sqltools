@@ -92,7 +92,7 @@ public interface IQueryBreakdown
     /// <summary>
     /// Gets or sets the OFFSET clause: the number of rows to skip, without the OFFSET and ROWS keywords (#190).
     /// </summary>
-    ISqlClause OffsetClause { get; set; }
+    RowCountClause OffsetClause { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the query uses an OFFSET clause.
@@ -103,7 +103,7 @@ public interface IQueryBreakdown
     /// Gets or sets the FETCH clause: the number of rows to return, without the FETCH NEXT … ROWS ONLY (or LIMIT)
     /// keywords (#191).
     /// </summary>
-    ISqlClause FetchClause { get; set; }
+    RowCountClause FetchClause { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the query uses a FETCH clause.

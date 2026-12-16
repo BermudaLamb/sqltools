@@ -54,7 +54,7 @@ foreach (var parameter in query.ParameterList)
 
 ```csharp
 var query = new QueryBreakdown("id, name", "employees", "dept_id = :dept", "name");
-query.FetchClause.Clause = "10";
+query.FetchClause = 10;
 query.AddParameter("dept", 20);   // listed as :dept
 
 Console.WriteLine(query.GetSql());

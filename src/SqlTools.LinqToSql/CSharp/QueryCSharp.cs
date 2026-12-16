@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
@@ -135,11 +136,24 @@ public static class QueryCSharp
             if (!string.IsNullOrWhiteSpace(clause)) lines.Add($"query.{property}.Clause = {CsText.Clause(clause, string.Empty)};");
         }
 
+        // #236: a whole number as one, and anything else, such as @skip, as text.
+        void SetRows(string property, string? clause)
+        {
+            if (long.TryParse(clause, NumberStyles.None, CultureInfo.InvariantCulture, out var rows))
+            {
+                lines.Add(string.Create(CultureInfo.InvariantCulture, $"query.{property} = {rows};"));
+            }
+            else
+            {
+                Set(property, clause);
+            }
+        }
+
         Set("GroupByClause", query.GroupByClause.Clause);
         Set("HavingClause", query.HavingClause.Clause);
         Set("OrderByClause", query.OrderByClause.Clause);
-        Set("OffsetClause", query.OffsetClause.Clause);
-        Set("FetchClause", query.FetchClause.Clause);
+        SetRows("OffsetClause", query.OffsetClause.Clause);
+        SetRows("FetchClause", query.FetchClause.Clause);
 
         // CTEs added in code, or a parsed query's, read from its WITH text.
         foreach (var cte in LinqWriter.Ctes(query))

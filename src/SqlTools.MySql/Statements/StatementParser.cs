@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Utilities;
-using SqlClause = SqlTools.SqlBreakdown.Classes.SqlClause;
+using RowCountClause = SqlTools.SqlBreakdown.Classes.RowCountClause;
 using SqlClauses = SqlTools.SqlBreakdown.Classes.SqlClauses;
 using SqlServerStatementParser = SqlTools.Statements.SqlServer.StatementParser;
 using TokenType = SqlTools.SqlBreakdown.Enums.SQL.TokenType;
@@ -205,14 +205,14 @@ public class StatementParser : SqlServerStatementParser
         var comment = SqlUtils.JoinComments(comments);
         if (paging.Groups["offset"] is { Success: true } offset)
         {
-            clauses.OffsetClause = new SqlClause { Clause = offset.Value, Comment = comment };
+            clauses.OffsetClause = new RowCountClause { Clause = offset.Value, Comment = comment };
             comment = null;
         }
 
         var count = paging.Groups["count"].Value;
         if (!string.Equals(count, AllRows, StringComparison.Ordinal))
         {
-            clauses.FetchClause = new SqlClause { Clause = count, Comment = comment };
+            clauses.FetchClause = new RowCountClause { Clause = count, Comment = comment };
         }
     }
 

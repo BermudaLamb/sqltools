@@ -35,8 +35,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     private ISqlExpressionClause _groupByClause = new SqlExpressionClause();
     private ISqlExpressionClause _havingClause = new SqlExpressionClause();
     private ISqlExpressionClause _orderByClause = new SqlExpressionClause();
-    private ISqlClause _offsetClause = new SqlClause();
-    private ISqlClause _fetchClause = new SqlClause();
+    private RowCountClause _offsetClause = new RowCountClause();
+    private RowCountClause _fetchClause = new RowCountClause();
 #pragma warning restore S3604
 
     /// <summary>
@@ -237,7 +237,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// Gets or sets the OFFSET clause: the number of rows to skip, such as <c>10</c> or <c>@skip</c>, without the
     /// OFFSET and ROWS keywords (#190).
     /// </summary>
-    public ISqlClause OffsetClause
+    public RowCountClause OffsetClause
     {
         get => _offsetClause;
         set
@@ -256,7 +256,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// Gets or sets the FETCH clause: the number of rows to return, such as <c>20</c>, without the
     /// FETCH NEXT … ROWS ONLY keywords (#191). PostgreSQL and Snowflake write it as LIMIT.
     /// </summary>
-    public ISqlClause FetchClause
+    public RowCountClause FetchClause
     {
         get => _fetchClause;
         set
@@ -836,8 +836,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         clone.GroupByClause = new SqlExpressionClause(splitOnComma: true) { Clause = GroupByClause.Clause, Comment = GroupByClause.Comment };
         clone.HavingClause = new SqlExpressionClause(splitOnComma: false) { Clause = HavingClause.Clause, Comment = HavingClause.Comment };
         clone.OrderByClause = new SqlExpressionClause(splitOnComma: true) { Clause = OrderByClause.Clause, Comment = OrderByClause.Comment };
-        clone.OffsetClause = new SqlClause { Clause = OffsetClause.Clause, Comment = OffsetClause.Comment };
-        clone.FetchClause = new SqlClause { Clause = FetchClause.Clause, Comment = FetchClause.Comment };
+        clone.OffsetClause = new RowCountClause { Clause = OffsetClause.Clause, Comment = OffsetClause.Comment };
+        clone.FetchClause = new RowCountClause { Clause = FetchClause.Clause, Comment = FetchClause.Comment };
         clone.WithClause = WithClause;
 
         // Deep copy parameter list
@@ -1480,8 +1480,8 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 GroupByClause = clauses.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
                 HavingClause = clauses.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
                 OrderByClause = clauses.OrderByClause ?? new SqlExpressionClause(splitOnComma: true),
-                OffsetClause = clauses.OffsetClause ?? new SqlClause(),
-                FetchClause = clauses.FetchClause ?? new SqlClause(),
+                OffsetClause = clauses.OffsetClause ?? new RowCountClause(),
+                FetchClause = clauses.FetchClause ?? new RowCountClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses
             };

@@ -38,13 +38,13 @@ public sealed class SqlClauses
     /// <summary>
     /// Gets or sets the OFFSET clause: the number of rows to skip, such as <c>10</c> or <c>@skip</c> (#190).
     /// </summary>
-    public ISqlClause? OffsetClause { get; set; }
+    public RowCountClause? OffsetClause { get; set; }
 
     /// <summary>
     /// Gets or sets the FETCH clause: the number of rows to return, such as <c>20</c>; LIMIT's in PostgreSQL and
     /// Snowflake (#191).
     /// </summary>
-    public ISqlClause? FetchClause { get; set; }
+    public RowCountClause? FetchClause { get; set; }
 
     /// <summary>
     /// Creates a copy of this SqlClauses object.

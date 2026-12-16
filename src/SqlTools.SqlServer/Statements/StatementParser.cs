@@ -758,13 +758,13 @@ public class StatementParser
         if (comment is not null) orderBy.Comment = null;
         if (offset is not null)
         {
-            clauses.OffsetClause = new SqlClause { Clause = offset, Comment = comment };
+            clauses.OffsetClause = new RowCountClause { Clause = offset, Comment = comment };
             comment = null;
         }
 
         if (fetch is not null)
         {
-            clauses.FetchClause = new SqlClause { Clause = fetch, Comment = comment };
+            clauses.FetchClause = new RowCountClause { Clause = fetch, Comment = comment };
         }
     }
 

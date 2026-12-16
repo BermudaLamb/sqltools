@@ -54,8 +54,8 @@ Console.WriteLine($"Limit: {queryBreakdown.LimitClause.Clause}");
 var query = new QueryBreakdown("id, name, email", "users");
 query.WhereClause.Clause = "status = $1 AND created_at > $2";
 query.OrderByClause.Clause = "created_at DESC";
-query.FetchClause.Clause = "50";   // written as LIMIT 50
-query.OffsetClause.Clause = "0";
+query.FetchClause = 50;   // written as LIMIT 50
+query.OffsetClause = 0;
 
 // Add parameters by name (automatically converted to positional $1, $2, etc.)
 query.AddParameter("status", "active");
@@ -144,8 +144,8 @@ LIMIT and OFFSET are their own clauses, not part of ORDER BY. `FetchClause` hold
 ```csharp
 var query = new QueryBreakdown("id, name", "users");
 query.OrderByClause.Clause = "id ASC";
-query.FetchClause.Clause = "25";
-query.OffsetClause.Clause = "100";
+query.FetchClause = 25;
+query.OffsetClause = 100;
 
 var sql = query.GetSql();
 // Ends with: LIMIT 25 OFFSET 100
