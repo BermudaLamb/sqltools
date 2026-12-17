@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
+using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 using static SqlTools.Breakdowns.LinqToSql.CSharpCode;
 
@@ -54,7 +55,8 @@ public static class QueryBreakdownCode
     /// <c>OrderByClause.Add("…", SortDirection.Descending)</c> adds a column to the ORDER BY, ascending with no direction.
     /// <c>AddWhereClause("…")</c> adds a condition with AND, and <c>AddParameter("@name", value)</c> sets a
     /// parameter's value. With <c>using SqlTools.Breakdowns.MariaDb;</c> the breakdown is MariaDB's (#179), whose own
-    /// clauses can be set too, and <c>query.IsWithTies = true;</c> and the like. Other using lines and comments are skipped. Anything else is refused with its line.
+    /// clauses can be set too, and <c>query.IsWithTies = true;</c> and the like. With <c>using SqlTools.Breakdowns.MySql;</c>
+    /// it's MySQL's, and <c>query.IsOffsetFirst = true;</c> is read (#251). Other using lines and comments are skipped. Anything else is refused with its line.
     /// </remarks>
     /// <param name="csharp">The C#.</param>
     /// <returns>The breakdown the C# builds.</returns>
@@ -63,7 +65,7 @@ public static class QueryBreakdownCode
     public static SqlServerQueryBreakdown Parse(string csharp)
     {
         var statements = ReadStatements(csharp);
-        var query = IsMariaDb(statements[0].Node) ? new MariaDbBreakdown() : new SqlServerQueryBreakdown();
+        var query = NewBreakdown(statements[0].Node);
         string? name = null;
         var created = false;
 
@@ -135,8 +137,13 @@ public static class QueryBreakdownCode
         }
     }
 
-    private static bool IsMariaDb(SyntaxNode node) =>
-        ((CompilationUnitSyntax)node.SyntaxTree.GetRoot()).Usings.Any(u => u.Name?.ToString() == typeof(MariaDbBreakdown).Namespace);
+    // An empty breakdown of the dialect whose using line the C# has: MariaDB's or MySQL's (#251), or SQL Server's for any other.
+    private static SqlServerQueryBreakdown NewBreakdown(SyntaxNode node)
+    {
+        var usings = ((CompilationUnitSyntax)node.SyntaxTree.GetRoot()).Usings.Select(u => u.Name?.ToString()).ToList();
+        if (usings.Contains(typeof(MariaDbBreakdown).Namespace)) return new MariaDbBreakdown();
+        return usings.Contains(typeof(MySqlBreakdown).Namespace) ? new MySqlBreakdown() : new SqlServerQueryBreakdown();
+    }
 
     private static bool IsQueryBreakdown(BaseObjectCreationExpressionSyntax creation) =>
         creation is ObjectCreationExpressionSyntax named && RightName(named.Type) is "QueryBreakdown" or "LinqQueryBreakdown";
@@ -188,10 +195,10 @@ public static class QueryBreakdownCode
         var target = assignment.Left as MemberAccessExpressionSyntax;
         var isLong = target is { Name.Identifier.ValueText: "Clause", Expression: MemberAccessExpressionSyntax };
         var property = isLong ? (MemberAccessExpressionSyntax)target!.Expression : target;
-        if (target is not null && query is MariaDbBreakdown mariaDb && MariaDbQuery.Switches.TryGetValue(target.Name.Identifier.ValueText, out var option))
+        if (target is not null && SwitchOf(query, target.Name.Identifier.ValueText) is { } set)
         {
             CheckTarget(target.Expression, name);
-            option.Set(mariaDb, TryValue(assignment.Right, out var on) && on is bool isOn
+            set(TryValue(assignment.Right, out var on) && on is bool isOn
                 ? isOn
                 : throw Problem(assignment.Right, $"{target.Name.Identifier.ValueText} should be true or false."));
             return;
@@ -219,6 +226,14 @@ public static class QueryBreakdownCode
         setRows(query, Rows(assignment.Right)
             ?? throw Problem(assignment.Right, $"{clauseName} should be a whole number, zero or more, such as 20, or text in quotes, such as \"@skip\"."));
     }
+
+    // Sets the query's true or false property of that name, or null when it has none.
+    private static Action<bool>? SwitchOf(SqlServerQueryBreakdown query, string name) => query switch
+    {
+        MySqlBreakdown mySql when name == nameof(MySqlBreakdown.IsOffsetFirst) => on => mySql.IsOffsetFirst = on,
+        MariaDbBreakdown mariaDb when MariaDbQuery.Switches.TryGetValue(name, out var option) => on => option.Set(mariaDb, on),
+        _ => null,
+    };
 
     // The query's clause of that name, or null when it has none.
     private static ISqlClause? ClauseOf(SqlServerQueryBreakdown query, string name)

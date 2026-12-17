@@ -563,7 +563,37 @@ public class QueryCSharpTests
             Assert.That(code, Does.Contain("query.AddParameter(\"@name\", \"Ann\");"));
             Assert.That(code, Does.Contain("// Each ? takes its value, in order, when the SQL runs."));
             Assert.That(code, Does.Not.Contain("AddParameter(\"?\""));
-            Assert.That(read.WhereClause.Clause, Is.EqualTo(mySql.WhereClause.Clause));
+            Assert.That(code, Does.Contain("query.IsOffsetFirst = true;"));
+            Assert.That(read, Is.TypeOf<SqlTools.Breakdowns.MySql.QueryBreakdown>());
+            Assert.That(OneLine(read.GetSql()), Is.EqualTo(OneLine(mySql.GetSql())), code);
+        });
+    }
+
+    // #251: each ? takes its value in the order it's written, so the offset has to stay first only where it was.
+    [TestCase("SELECT id FROM t LIMIT ?, ?", "LIMIT ?, ?")]
+    [TestCase("SELECT id FROM t LIMIT ? OFFSET ?", "LIMIT ? OFFSET ?")]
+    [TestCase("SELECT id FROM t ORDER BY id LIMIT 20, 10", "LIMIT 10 OFFSET 20")]
+    public void A_MySQL_LIMIT_keeps_its_order_in_QueryBreakdown_code(string sql, string limit)
+    {
+        var code = SqlTools.Breakdowns.MySql.QueryBreakdown.Parse(sql).ToQueryBreakdownCode();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code.Contains("IsOffsetFirst", StringComparison.Ordinal), Is.EqualTo(limit == "LIMIT ?, ?"), code);
+            Assert.That(OneLine(QueryBreakdownCode.Parse(code).GetSql()), Does.EndWith(limit), code);
+        });
+    }
+
+    [Test]
+    public void IsOffsetFirst_is_read_only_for_MySQL_and_MariaDB()
+    {
+        const string code = "var query = new QueryBreakdown(\"a\", \"t\");\nquery.IsOffsetFirst = true;";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => QueryBreakdownCode.Parse(code), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(() => QueryBreakdownCode.Parse($"using SqlTools.Breakdowns.MySql;\n{code}"), Throws.Nothing);
+            Assert.That(() => QueryBreakdownCode.Parse($"using SqlTools.Breakdowns.MariaDb;\n{code}"), Throws.Nothing);
         });
     }
 

@@ -18,13 +18,12 @@ internal static class MariaDbQuery
             ["LockClause"] = q => q.LockClause,
         };
 
-    /// <summary>How its paging is written, by the properties' names in C#.</summary>
+    /// <summary>How its paging is written, by the properties' names in C#. MySQL's IsOffsetFirst is there too (#251).</summary>
     internal static readonly IReadOnlyDictionary<string, Switch> Switches =
         new Dictionary<string, Switch>(StringComparer.Ordinal)
         {
             ["IsOffsetFetchPaging"] = new(q => q.IsOffsetFetchPaging, (q, on) => q.IsOffsetFetchPaging = on),
             ["IsWithTies"] = new(q => q.IsWithTies, (q, on) => q.IsWithTies = on),
-            ["IsOffsetFirst"] = new(q => q.IsOffsetFirst, (q, on) => q.IsOffsetFirst = on),
         };
 
     /// <summary>

@@ -171,6 +171,12 @@ public static class QueryCSharp
             lines.AddRange(MariaDbQuery.Switches.Where(s => s.Value.Get(mariaDb)).Select(s => $"query.{s.Key} = true;"));
         }
 
+        // #251: LIMIT ?, ? takes the offset first, so its values are given in that order.
+        if (query is MySqlBreakdown { IsOffsetFirst: true })
+        {
+            lines.Add("query.IsOffsetFirst = true;");
+        }
+
         if (orderBy is null)
         {
             Set("OrderByClause", query.OrderByClause.Clause);
