@@ -46,6 +46,7 @@
     <ProjectReference Include="..\SqlTools.Snowflake\SqlTools.Snowflake.csproj" />
     <ProjectReference Include="..\SqlTools.Oracle\SqlTools.Oracle.csproj" />
     <ProjectReference Include="..\SqlTools.MySql\SqlTools.MySql.csproj" />
+    <ProjectReference Include="..\SqlTools.MariaDb\SqlTools.MariaDb.csproj" />
     <ProjectReference Include="..\SqlTools.Sqlite\SqlTools.Sqlite.csproj" />
   </ItemGroup>
 

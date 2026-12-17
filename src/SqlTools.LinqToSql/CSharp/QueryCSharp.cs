@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Utilities;
+using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
@@ -80,7 +81,7 @@ public static class QueryCSharp
     public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return LinqWriter.Write(StandardQuery.Of(query), syntax, joins);
+        return LinqWriter.Write(StandardQuery.Of(query), syntax, joins, query is MariaDbBreakdown mariaDb ? MariaDbQuery.NotInLinq(mariaDb) : []);
     }
 
     /// <summary>
@@ -121,7 +122,7 @@ public static class QueryCSharp
     {
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
-        // #75, #170, #178, #180: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
+        // #75, #170, #178, #179, #180: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
         var orderBy = OrderByText.Columns(query.OrderByClause.Clause ?? string.Empty, TextRules(query));
         var usings = $"using {query.GetType().Namespace};\n";
         if (orderBy?.Exists(c => c.Direction == SortDirection.Descending) == true)
@@ -162,6 +163,14 @@ public static class QueryCSharp
 
         Set("GroupByClause", query.GroupByClause.Clause);
         Set("HavingClause", query.HavingClause.Clause);
+
+        // #179: what only MariaDB's breakdown has.
+        if (query is MariaDbBreakdown mariaDb)
+        {
+            foreach (var (property, clause) in MariaDbQuery.Clauses) Set(property, clause(mariaDb).Clause);
+            lines.AddRange(MariaDbQuery.Switches.Where(s => s.Value.Get(mariaDb)).Select(s => $"query.{s.Key} = true;"));
+        }
+
         if (orderBy is null)
         {
             Set("OrderByClause", query.OrderByClause.Clause);

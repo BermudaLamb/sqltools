@@ -187,7 +187,7 @@ public static partial class SqlDialectConverter
             {
                 Keep($"{sql[start..t.End]} is kept as written, but \\ is an escape there in {Name(from)} and only itself in SQLite.");
             }
-            else if (from is SqlDialect.PostgreSql or SqlDialect.MySql && previous is { } like && (like.Is("LIKE") || like.Is("ILIKE"))
+            else if (Source is SqlDialect.PostgreSql or SqlDialect.MySql && previous is { } like && (like.Is("LIKE") || like.Is("ILIKE"))
                 && !(next is { } escape && escape.Is("ESCAPE")))
             {
                 edits.Add(new Edit(t.End, t.End, " ESCAPE '\\'"));
@@ -237,7 +237,7 @@ public static partial class SqlDialectConverter
                 return last;
             }
 
-            var written = to switch
+            var written = Target switch
             {
                 SqlDialect.Sqlite => equal ? "IS" : "IS NOT",
                 SqlDialect.MySql => "<=>",
@@ -353,7 +353,7 @@ public static partial class SqlDialectConverter
                     && DropMain(t, tokens[i + 1], edits);
             }
 
-            if (SqliteTime.Read(tokens, i, to) is { } now) return ReplaceWord(t, now.Text, edits);
+            if (SqliteTime.Read(tokens, i, Target) is { } now) return ReplaceWord(t, now.Text, edits);
 
             switch (word)
             {
@@ -420,11 +420,11 @@ public static partial class SqlDialectConverter
                     return BytesInSqlite(tokens, i, close, edits);
                 case "STRING_AGG" or "LISTAGG" or "GROUP_CONCAT":
                     return GroupConcatToSqlite(sql, tokens, i, close, edits);
-                case "GREATEST" or "LEAST" when arguments.Count > 1 && from is SqlDialect.MySql or SqlDialect.Snowflake or SqlDialect.Oracle:
+                case "GREATEST" or "LEAST" when arguments.Count > 1 && Source is SqlDialect.MySql or SqlDialect.Snowflake or SqlDialect.Oracle:
                     return RenameCall(tokens, i, name == "GREATEST" ? "MAX" : "MIN", edits);
                 case "RANDOM" when from == SqlDialect.PostgreSql:
                     return KeepCall(sql, tokens, i);
-                case "CONCAT" when arguments.Count > 0 && from is SqlDialect.MySql or SqlDialect.Snowflake:
+                case "CONCAT" when arguments.Count > 0 && Source is SqlDialect.MySql or SqlDialect.Snowflake:
                     return ConcatToSqlite(sql, tokens, i, arguments, edits);
                 case "CONCAT" or "CONCAT_WS":
                     Keep($"{SqlText.Between(sql, tokens, i, close)} is kept as written, but SQLite has {name} only from 3.44. Earlier versions would use a || b, which is NULL when either is.");
@@ -642,7 +642,7 @@ public static partial class SqlDialectConverter
             var close = SqlQueryModel.Close(tokens, i + 1);
             if (!tokens[close].IsSymbol(")")) return -1;
 
-            if (SqliteTime.Read(tokens, i, to) is { } now)
+            if (SqliteTime.Read(tokens, i, Target) is { } now)
             {
                 edits.Add(new Edit(tokens[i].Start, tokens[close].End, now.Text));
                 Change($"{SqlText.Between(sql, tokens, i, close)} → {now.Text}");
@@ -689,7 +689,7 @@ public static partial class SqlDialectConverter
         private void KeepNullConcat(string sql, List<SqlToken> tokens, int i) =>
             Keep($"{SqlText.Between(sql, tokens, i, SqlQueryModel.Close(tokens, i + 1))} is kept as written, but it is NULL in {Name(to)} when any value is, and SQLite leaves NULLs out.");
 
-        private int IfFromSqlite(string sql, List<SqlToken> tokens, int i, int close, List<Edit> edits) => to switch
+        private int IfFromSqlite(string sql, List<SqlToken> tokens, int i, int close, List<Edit> edits) => Target switch
         {
             SqlDialect.SqlServer => RenameCall(tokens, i, "IIF", edits),
             SqlDialect.Snowflake => RenameCall(tokens, i, "IFF", edits),
@@ -740,7 +740,7 @@ public static partial class SqlDialectConverter
             if (CastAs(tokens, i, close) != close - 2) return i + 1;
 
             var type = tokens[close - 1];
-            if (TypesFromSqlite.TryGetValue((to, type.Value.ToUpperInvariant()), out var written))
+            if (TypesFromSqlite.TryGetValue((Target, type.Value.ToUpperInvariant()), out var written))
             {
                 ReplaceWord(type, written, edits);
             }

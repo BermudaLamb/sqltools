@@ -3,7 +3,8 @@ using MySqlStatementParser = SqlTools.Statements.MySql.StatementParser;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
-// MySQL's rules (#178). They're for 8.0 with its default SQL mode, where "text" is a string and || means OR.
+// MySQL's rules (#178). They're for 8.0 with its default SQL mode, where "text" is a string and || means OR. MariaDB
+// shares them (#179), and SqlDialectConverter.MariaDb.cs has what it adds.
 public static partial class SqlDialectConverter
 {
     private sealed partial class Run
@@ -85,11 +86,11 @@ public static partial class SqlDialectConverter
                 return written;
             }
 
-            var source = new MySqlSource(Placeholder, Change, escapes: to == SqlDialect.Snowflake);
+            var source = new MySqlSource(Placeholder, Change, escapes: to == SqlDialect.Snowflake, mariaDb: FromMariaDb);
             var text = source.Read(sql);
             if (source.HasVersionComment)
             {
-                Keep($"MySQL runs what is in /*! … */, but it is only a comment in {Name(to)}. It is kept as written.");
+                Keep($"{Name(from)} runs what is in {(FromMariaDb ? "/*! … */ and /*M! … */" : "/*! … */")}, but it is only a comment in {Name(to)}. It is kept as written.");
             }
 
             return text;
@@ -105,7 +106,7 @@ public static partial class SqlDialectConverter
             foreach (var at in comments.Where(at => ToMySql && sql[at] == '-' && at + 2 < sql.Length && !char.IsWhiteSpace(sql[at + 2])))
             {
                 edits.Add(new Edit(at + 2, at + 2, " "));
-                Change("--comment → -- comment, as MySQL needs the space");
+                Change($"--comment → -- comment, as {Name(to)} needs the space");
             }
 
             for (var i = 0; i < tokens.Count; i++)
@@ -141,7 +142,7 @@ public static partial class SqlDialectConverter
             if (!inOrder && ToMySql)
             {
                 var names = string.Join(", ", found.Select(t => AsWritten(t.Value)).Distinct());
-                Keep($"MySQL's ? takes its values in order, once each, and these aren't, so they are kept as written: {names}.");
+                Keep($"{Name(to)}'s ? takes its values in order, once each, and these aren't, so they are kept as written: {names}.");
                 return Apply(sql, found.Select(t => new Edit(t.Start, t.End, AsWritten(t.Value))).ToList());
             }
 
@@ -357,7 +358,7 @@ public static partial class SqlDialectConverter
         // A || or + that Concat left, because it isn't clear what it joins.
         private void KeepJoin(SqlToken t)
         {
-            var means = t.Value == "+" ? $"adds numbers in {Name(to)}" : "means OR in MySQL by default";
+            var means = t.Value == "+" ? $"adds numbers in {Name(to)}" : $"means OR in {Name(to)} by default";
             var use = ToSqlite ? "a || b" : "CONCAT(a, b)";
             Keep($"{t.Value} {means}, and it isn't clear here what it joins, so it is kept as written. {Name(to)} would use {use}.");
         }
@@ -369,7 +370,7 @@ public static partial class SqlDialectConverter
         {
             if (ToMySql && t.Value[0] == '#')
             {
-                KeepTemporaryTable(t, "# starts a comment in MySQL");
+                KeepTemporaryTable(t, $"# starts a comment in {Name(to)}");
                 return true;
             }
 
@@ -423,7 +424,7 @@ public static partial class SqlDialectConverter
                 case "CURDATE" when !ToSqlServer:
                     return NoBrackets(tokens, i, close, "CURRENT_DATE", edits);
                 case "ISNULL" when arguments == 1:
-                    Keep($"{SqlText.Between(sql, tokens, i, close)} asks whether it IS NULL in MySQL, so it is kept as written. {Name(to)} would use value IS NULL.");
+                    Keep($"{SqlText.Between(sql, tokens, i, close)} asks whether it IS NULL in {Name(from)}, so it is kept as written. {Name(to)} would use value IS NULL.");
                     return i + 1;
                 case "IF" when ToSqlServer:
                     return RenameCall(tokens, i, "IIF", edits);
@@ -504,7 +505,14 @@ public static partial class SqlDialectConverter
         {
             if (IsExpression(tokens, tail))
             {
-                return KeepPaging(sql, tokens, i, "MySQL's LIMIT takes a number or a ?, not an expression.");
+                return KeepPaging(sql, tokens, i, $"{Name(to)}'s LIMIT takes a number or a ?, not an expression.");
+            }
+
+            // MariaDB reads OFFSET … FETCH as it is (#179).
+            if (ToMariaDb && IsOffsetFetch(tokens, i, tail))
+            {
+                CheckFetch(tail);
+                return i + 1;
             }
 
             var offset = Bound(tail.Offset);
@@ -554,15 +562,15 @@ public static partial class SqlDialectConverter
             return at;
         }
 
-        // MySQL's LIMIT can't read a user variable: SELECT … LIMIT @take is an error.
-        private void CheckLimit(string? count)
+        // MySQL's LIMIT can't read a user variable: SELECT … LIMIT @take is an error. Nor can MariaDB's OFFSET and FETCH.
+        private void CheckLimit(string? count, string clause = "LIMIT")
         {
             if (count is null || count == "?" || count.All(char.IsDigit) || IsPositional(count))
             {
                 return;
             }
 
-            Keep($"LIMIT is given {count}, but MySQL's takes only a number or a ?, so write the number in or bind it.");
+            Keep($"{clause} is given {count}, but {Name(to)}'s takes only a number or a ?, so write the number in or bind it.");
         }
     }
 }

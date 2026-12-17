@@ -5,6 +5,7 @@ using SqlTools.Converters.LinqToSql;
 using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
+using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 
@@ -531,6 +532,72 @@ public class ReverseConverterTests
 
         Assert.Throws<ArgumentNullException>(() => mySql.ToLinqQueryBreakdown());
         Assert.Throws<ArgumentNullException>(() => mySql.ConvertToDialect("sqlserver"));
+    }
+
+    #endregion
+
+    #region MariaDB Conversion Tests (#179)
+
+    [Test]
+    public void ConvertToDialect_FromMariaDb_ReachesEveryDialect()
+    {
+        var mariaDb = MariaDbBreakdown.Parse("SELECT id FROM employees WHERE dept_id = @dept ORDER BY name OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY");
+        var linq = mariaDb.ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(linq.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(mariaDb.ConvertToDialect("sqlserver"), Is.TypeOf<QueryBreakdown>());
+            Assert.That(mariaDb.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(mariaDb.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(mariaDb.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(mariaDb.ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(mariaDb.ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(mariaDb.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(mariaDb.ConvertToDialect("MariaDB"), Is.SameAs(mariaDb));
+        });
+        Assert.Throws<ArgumentException>(() => mariaDb.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_FromMariaDb_KeepsItsSetOperations()
+    {
+        var mariaDb = MariaDbBreakdown.Parse("SELECT id FROM a WHERE id > 1 UNION ALL SELECT id FROM b ORDER BY id");
+
+        var sql = ((PostgreSqlBreakdown)mariaDb.ConvertToDialect("postgresql")).GetSql();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(SqlOnOneLine(sql), Is.EqualTo("SELECT id FROM a WHERE id > 1 UNION ALL SELECT id FROM b ORDER BY id"));
+            Assert.That(mariaDb.SetOperationClause.Clause, Is.EqualTo("UNION ALL SELECT id FROM b"));
+        });
+    }
+
+    private static string SqlOnOneLine(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    [Test]
+    public void ConvertToDialect_ToMariaDb_FromEveryDialect()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(new QueryBreakdown("Id", "Users").ConvertToDialect("MARIADB"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(PostgreSqlBreakdown.Parse("SELECT id FROM users").ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(SnowflakeBreakdown.Parse("SELECT ID FROM USERS", false).ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(MySqlPage().ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(SqliteBreakdown.Parse("SELECT id FROM users").ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+        });
+    }
+
+    [Test]
+    public void MariaDbConversions_WithNull_ThrowArgumentNullException()
+    {
+        MariaDbBreakdown mariaDb = null!;
+
+        Assert.Throws<ArgumentNullException>(() => mariaDb.ToLinqQueryBreakdown());
+        Assert.Throws<ArgumentNullException>(() => mariaDb.ConvertToDialect("sqlserver"));
     }
 
     #endregion

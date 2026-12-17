@@ -24,6 +24,9 @@ public enum SqlDialect
 
     /// <summary>SQLite (3.3.5 and later) (#180).</summary>
     Sqlite,
+
+    /// <summary>MariaDB (10.6 and later) (#179).</summary>
+    MariaDb,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -35,7 +38,8 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 /// <summary>
 /// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
 /// OFFSET), quoted names, parameters, the default schema and common functions, with Oracle's DUAL and
-/// SYSDATE (#170), MySQL's strings, CONCAT and ? (#178), and SQLite's parameters, UTC times and CASE (#180).
+/// SYSDATE (#170), MySQL's strings, CONCAT and ? (#178), SQLite's parameters, UTC times and CASE (#180),
+/// and MariaDB's sequences and OFFSET … FETCH (#179).
 /// It rewrites only the tokens that differ, so comments and layout are kept. Anything with no direct form in the
 /// target dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
@@ -66,6 +70,7 @@ public static partial class SqlDialectConverter
         SqlDialect.Oracle => "Oracle",
         SqlDialect.MySql => "MySQL",
         SqlDialect.Sqlite => "SQLite",
+        SqlDialect.MariaDb => "MariaDB",
         _ => "Snowflake",
     };
 
@@ -91,9 +96,19 @@ public static partial class SqlDialectConverter
 
         private bool ToOracle => to == SqlDialect.Oracle;
 
-        private bool ToMySql => to == SqlDialect.MySql;
+        // MySQL or MariaDB, which share MySQL's rules (#179).
+        private bool ToMySql => to is SqlDialect.MySql or SqlDialect.MariaDb;
 
-        private bool FromMySql => from == SqlDialect.MySql;
+        private bool FromMySql => from is SqlDialect.MySql or SqlDialect.MariaDb;
+
+        private bool ToMariaDb => to == SqlDialect.MariaDb;
+
+        private bool FromMariaDb => from == SqlDialect.MariaDb;
+
+        // The dialects whose rules are used: MySQL's for MariaDB.
+        private SqlDialect Target => ToMySql ? SqlDialect.MySql : to;
+
+        private SqlDialect Source => FromMySql ? SqlDialect.MySql : from;
 
         private bool ToSqlite => to == SqlDialect.Sqlite;
 
@@ -124,12 +139,18 @@ public static partial class SqlDialectConverter
             public bool HasLimit { get; set; }
         }
 
-        private readonly record struct Edit(int Start, int End, string Text);
+        // IsSuffix: the text belongs to the value before it, so it comes before any other added at the same place.
+        private readonly record struct Edit(int Start, int End, string Text, bool IsSuffix = false);
 
-        /// <summary>The whole conversion: MySQL's and SQLite's own text is read first and written last (#178, #180).</summary>
+        /// <summary>
+        /// The whole conversion: MySQL's and SQLite's own text is read first and written last (#178, #180). Between
+        /// MySQL and MariaDB only what differs is rewritten (#179).
+        /// </summary>
         public string Convert(string sql)
         {
-            var text = from switch
+            if (FromMySql && ToMySql) return BetweenMySqlAndMariaDb(sql);
+
+            var text = Source switch
             {
                 SqlDialect.MySql => ReadMySql(sql),
                 SqlDialect.Sqlite => ReadSqlite(sql),
@@ -275,7 +296,7 @@ public static partial class SqlDialectConverter
         private static string Apply(string sql, List<Edit> edits)
         {
             var text = new StringBuilder(sql);
-            foreach (var edit in edits.OrderByDescending(e => e.Start).ThenByDescending(e => e.End))
+            foreach (var edit in edits.OrderByDescending(e => e.Start).ThenByDescending(e => e.End).ThenBy(e => e.IsSuffix))
             {
                 text.Remove(edit.Start, edit.End - edit.Start).Insert(edit.Start, edit.Text);
             }
@@ -436,7 +457,8 @@ public static partial class SqlDialectConverter
                 return;
             }
 
-            if ((ToSqlite && ToSqliteWord(tokens, i, edits)) || (FromSqlite && FromSqliteWord(tokens, i, edits)))
+            if ((ToSqlite && ToSqliteWord(tokens, i, edits)) || (FromSqlite && FromSqliteWord(tokens, i, edits))
+                || (ToMariaDb && ToMariaDbWord(tokens, i, edits)) || (FromMariaDb && FromMariaDbWord(tokens, i, edits)))
             {
                 return;
             }
@@ -470,9 +492,9 @@ public static partial class SqlDialectConverter
             if (none && first && (dbo || isPublic))
             {
                 edits.Add(new Edit(t.Start, tokens[i + 1].End, string.Empty));
-                Change(to switch
+                Change(Target switch
                 {
-                    SqlDialect.MySql => $"{t.Value}. dropped: a MySQL table is in the database you're connected to",
+                    SqlDialect.MySql => $"{t.Value}. dropped: a {Name(to)} table is in the database you're connected to",
                     SqlDialect.Sqlite => $"{t.Value}. dropped: a SQLite database has no schemas",
                     _ => $"{t.Value}. dropped: Oracle's default schema is the user's own",
                 });
@@ -500,7 +522,7 @@ public static partial class SqlDialectConverter
         // Oracle's SYSDATE and SYSTIMESTAMP, written without brackets, as the target's current time (#170).
         private void SysDate(SqlToken t, List<Edit> edits)
         {
-            var now = to switch
+            var now = Target switch
             {
                 SqlDialect.SqlServer => "GETDATE()",
                 SqlDialect.PostgreSql or SqlDialect.MySql => "NOW()",
@@ -538,9 +560,11 @@ public static partial class SqlDialectConverter
         private int Function(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var done = ToSqlite ? ToSqliteFunction(sql, tokens, i, edits) : -1;
+            if (done < 0 && FromMariaDb) done = FromMariaDbFunction(sql, tokens, i, edits);
             if (done < 0 && FromMySql) done = FromMySqlFunction(sql, tokens, i, edits);
             if (done < 0 && FromSqlite) done = FromSqliteFunction(sql, tokens, i, edits);
             if (done < 0 && ToOracle) done = OracleFunction(sql, tokens, i, edits);
+            if (done < 0 && ToMariaDb) done = ToMariaDbFunction(sql, tokens, i, edits);
             if (done < 0 && ToMySql) done = ToMySqlFunction(sql, tokens, i, edits);
             return done >= 0 ? done : CommonFunction(sql, tokens, i, edits);
         }
@@ -602,7 +626,7 @@ public static partial class SqlDialectConverter
                 case "GETDATE" or "GETUTCDATE" or "SYSDATETIME" when !ToSqlServer:
                     Rename(to == SqlDialect.PostgreSql ? "NOW" : "CURRENT_TIMESTAMP");
                     return i + 1;
-                case "NOW" when to is not (SqlDialect.PostgreSql or SqlDialect.MySql):
+                case "NOW" when Target is not (SqlDialect.PostgreSql or SqlDialect.MySql):
                     Rename(ToSqlServer ? "GETDATE" : "CURRENT_TIMESTAMP");
                     return i + 1;
                 case "ISNULL" when !ToSqlServer:
@@ -696,6 +720,10 @@ public static partial class SqlDialectConverter
                 return at + 1;
             }
 
+            // MariaDB has WITH TIES on FETCH (#179).
+            var ties = ToMariaDb && IsAny(tokens, last + 1, "WITH") && IsAny(tokens, last + 2, "TIES");
+            if (ties) last += 2;
+
             var following = last + 1 < tokens.Count ? tokens[last + 1] : (SqlToken?)null;
             if (following is { } percent && (percent.Is("PERCENT") || percent.Is("WITH")))
             {
@@ -707,15 +735,25 @@ public static partial class SqlDialectConverter
             edits.Add(new Edit(tokens[at].Start, end, string.Empty));
             var original = SqlText.Between(sql, tokens, at, last);
             // #170: Oracle 12c pages with FETCH FIRST, after ORDER BY as LIMIT is.
-            scope.Limit = ToOracle ? $"FETCH FIRST {count} ROWS ONLY" : $"LIMIT {count}";
+            scope.Limit = (ToOracle, ties) switch
+            {
+                (_, true) => $"FETCH FIRST {count} ROWS WITH TIES",
+                (true, _) => $"FETCH FIRST {count} ROWS ONLY",
+                _ => $"LIMIT {count}",
+            };
             Change($"{original} → {scope.Limit}");
-            if (ToMySql) CheckLimit(count);
+            if (ToMySql) CheckLimit(count, ties ? "FETCH" : "LIMIT");
             return last + 1;
         }
 
         /// <summary>OFFSET … FETCH ↔ LIMIT … OFFSET, at the end of a SELECT.</summary>
         private int Paging(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
+            if (FromMariaDb && HasRowsExamined(tokens, i))
+            {
+                return KeepPaging(sql, tokens, i, "only MariaDB's LIMIT has ROWS EXAMINED, which stops the query after reading that many rows.");
+            }
+
             var tail = ReadPaging(tokens, i);
 
             // A word with nothing after it isn't paging yet.
@@ -734,6 +772,11 @@ public static partial class SqlDialectConverter
             }
 
             var original = SqlText.Between(sql, tokens, i, tail.Last);
+            if (tail.WithTies || tail.Percent)
+            {
+                return PagingWithTies(sql, tokens, i, tail, scope, edits);
+            }
+
             if (ToMySql)
             {
                 return PagingToMySql(sql, tokens, i, tail, edits);
@@ -768,6 +811,11 @@ public static partial class SqlDialectConverter
             // A row count that means no limit: MySQL's highest, or SQLite's negative one.
             public bool NoLimitCount { get; set; }
 
+            // FETCH … WITH TIES, and Oracle's FETCH FIRST n PERCENT (#179).
+            public bool WithTies { get; set; }
+
+            public bool Percent { get; set; }
+
             public int Last { get; set; }
         }
 
@@ -800,10 +848,15 @@ public static partial class SqlDialectConverter
 
             if (tokens[at].Is("FETCH") && at + 2 < tokens.Count)
             {
-                tail.Limit = tokens[at + 2].Value;
-                at += 3;
+                // FETCH FIRST ROW ONLY is one row.
+                var counted = !IsAny(tokens, at + 2, "ROWS", "ROW");
+                tail.Limit = counted ? tokens[at + 2].Value : "1";
+                at += counted ? 3 : 2;
+                tail.Percent = IsAny(tokens, at, "PERCENT");
+                if (tail.Percent) at++;
                 while (IsAny(tokens, at, "ROWS", "ROW", "ONLY")) at++;
-                return at;
+                tail.WithTies = IsAny(tokens, at, "WITH") && IsAny(tokens, at + 1, "TIES");
+                return tail.WithTies ? at + 2 : at;
             }
 
             if (tokens[at].Is("LIMIT") && at + 1 < tokens.Count)
@@ -834,7 +887,32 @@ public static partial class SqlDialectConverter
         }
 
         private static bool IsAny(List<SqlToken> tokens, int at, params string[] words) =>
-            at < tokens.Count && words.Any(w => tokens[at].Is(w));
+            at >= 0 && at < tokens.Count && words.Any(w => tokens[at].Is(w));
+
+        // WITH TIES, or a share of the rows (#179). SQL Server has them in TOP, with no offset; MariaDB, Oracle and
+        // PostgreSQL have WITH TIES in FETCH, where it's left as it is. Returns where to go on.
+        private int PagingWithTies(string sql, List<SqlToken> tokens, int i, PagingTail tail, Scope scope, List<Edit> edits)
+        {
+            if (ToSqlServer && tail.Offset is null && scope.AfterSelect is { } select)
+            {
+                var count = tail.Limit![0] is ':' or '$' ? Renamed(tail.Limit) : tail.Limit;
+                var top = $"TOP ({count}){(tail.Percent ? " PERCENT" : string.Empty)}{(tail.WithTies ? " WITH TIES" : string.Empty)}";
+                edits.Add(new Edit(i > 0 ? tokens[i - 1].End : tokens[i].Start, tokens[tail.Last].End, string.Empty));
+                edits.Add(new Edit(select, select, $" {top}"));
+                Change($"{SqlText.Between(sql, tokens, i, tail.Last)} → {top}");
+                return tail.Last + 1;
+            }
+
+            if (!tail.Percent && (ToMariaDb || ToOracle || to == SqlDialect.PostgreSql))
+            {
+                if (ToMariaDb) CheckFetch(tail);
+                return i + 1;
+            }
+
+            return KeepPaging(sql, tokens, i, ToSqlServer
+                ? "SQL Server has WITH TIES and PERCENT only in TOP, which has no offset."
+                : $"{Name(to)} has no {(tail.Percent ? "PERCENT" : "WITH TIES")} in its paging.");
+        }
 
         // To PostgreSQL or Snowflake: LIMIT m OFFSET n, unless it was already a plain LIMIT.
         private void PagingToLimit(List<SqlToken> tokens, int i, PagingTail tail, string original, List<Edit> edits)

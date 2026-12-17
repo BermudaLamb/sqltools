@@ -12,9 +12,14 @@ namespace SqlTools.Breakdowns.LinqToSql;
 /// <param name="placeholder">Writes the next <c>?</c>.</param>
 /// <param name="changed">Told what is rewritten, if anybody asks.</param>
 /// <param name="escapes">True when the SQL is for a dialect that reads backslash escapes too.</param>
-internal sealed class MySqlSource(Func<string> placeholder, Action<string>? changed = null, bool escapes = false) : DialectSource(changed)
+/// <param name="mariaDb">True when the text is MariaDB's (#179).</param>
+internal sealed class MySqlSource(Func<string> placeholder, Action<string>? changed = null, bool escapes = false, bool mariaDb = false)
+    : DialectSource(changed)
 {
-    /// <summary>True when the text has a <c>/*! … */</c> comment, which MySQL runs and the others skip.</summary>
+    /// <summary>
+    /// True when the text has a <c>/*! … */</c> comment, which MySQL runs and the others skip, or MariaDB's
+    /// <c>/*M! … */</c>.
+    /// </summary>
     internal bool HasVersionComment { get; private set; }
 
     /// <summary>
@@ -63,7 +68,7 @@ internal sealed class MySqlSource(Func<string> placeholder, Action<string>? chan
                 Change("# comments → -- comments");
                 break;
             default:
-                HasVersionComment |= piece.StartsWith("/*!", StringComparison.Ordinal);
+                HasVersionComment |= piece.StartsWith("/*!", StringComparison.Ordinal) || (mariaDb && piece.StartsWith("/*M!", StringComparison.Ordinal));
                 Written.Append(piece);
                 break;
         }
@@ -120,7 +125,7 @@ internal sealed class MySqlSource(Func<string> placeholder, Action<string>? chan
         if (Written.Length > 0 && !char.IsWhiteSpace(Written[^1])) Written.Append(' ');
         Written.Append(word);
         if (i + 2 < sql.Length && !char.IsWhiteSpace(sql[i + 2])) Written.Append(' ');
-        Change($"{sql.Substring(i, 2)} → {word}, as MySQL reads it by default");
+        Change($"{sql.Substring(i, 2)} → {word}, as {(mariaDb ? "MariaDB" : "MySQL")} reads it by default");
     }
 
     // What a MySQL string holds: a doubled quote is one, and a backslash escape is the character it stands for.

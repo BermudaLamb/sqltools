@@ -88,15 +88,15 @@ Console.WriteLine(sql);
 
 ### Other Dialects
 
-A breakdown can be written in SQL Server, PostgreSQL, Snowflake, Oracle (#170), MySQL (#178) or SQLite (#180) SQL, and converted between them:
+A breakdown can be written in SQL Server, PostgreSQL, Snowflake, Oracle (#170), MySQL (#178), MariaDB (#179) or SQLite (#180) SQL, and converted between them:
 
 ```csharp
 using SqlTools.Converters.LinqToSql;
 
-string oracle = breakdown.ToOracleSql();            // also ToSqlServerSql, ToPostgreSqlSql, ToSnowflakeSql, ToMySqlSql, ToSqliteSql
+string oracle = breakdown.ToOracleSql();            // also ToSqlServerSql, ToPostgreSqlSql, ToSnowflakeSql, ToMySqlSql, ToMariaDbSql, ToSqliteSql
 var postgres = breakdown.ConvertToPostgreSqlBreakdown();
 
-// Any dialect's QueryBreakdown to another: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "sqlite" or "linq"
+// Any dialect's QueryBreakdown to another: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "mariadb", "sqlite" or "linq"
 var query = SqlTools.Breakdowns.Oracle.QueryBreakdown.Parse("SELECT id FROM employees WHERE dept_id = :dept FETCH FIRST 5 ROWS ONLY");
 var sqlServer = query.ConvertToDialect("sqlserver");
 ```
@@ -105,9 +105,11 @@ var sqlServer = query.ConvertToDialect("sqlserver");
 
 For MySQL (8.0, in its default SQL mode) it writes backtick names, `@name` and `?` parameters, `IFNULL`, `NOW()`, `CHAR_LENGTH`, `DATE_ADD`, `CONCAT(a, b)` for text joined with `||` or `+`, and `LIMIT n OFFSET m`, and drops `dbo.` and `public.`. Going from MySQL, `"text"` is a string, `||` means OR, `LIMIT m, n` has its offset first, and each `?` is numbered (`$1`, `:1` or `@p1`) except for Snowflake, which has `?` too. What has no exact form, such as `ISNULL(x)`, `DATE_FORMAT` or an expression in LIMIT, is kept as written and listed in `KeptAsWritten` with why.
 
+For MariaDB (10.6 and later) it follows MySQL's rules, with MariaDB's own forms where it has them: `OFFSET n ROWS FETCH NEXT n ROWS ONLY` is left as it is, `TOP (n) WITH TIES` becomes `FETCH FIRST n ROWS WITH TIES`, and a sequence's next value is `NEXT VALUE FOR s` or `NEXTVAL(s)`, converted to and from `nextval('s')` and `s.NEXTVAL`. Between MySQL and MariaDB only what differs is rewritten: `a->'$.b'` becomes `JSON_EXTRACT(a, '$.b')`, `FOR SHARE` becomes `LOCK IN SHARE MODE`, and `OFFSET … FETCH` becomes `LIMIT`. What only one of them has, such as `ANY_VALUE`, `LATERAL`, `RETURNING` or `LIMIT … ROWS EXAMINED`, is kept as written and listed in `KeptAsWritten`.
+
 For SQLite (3.3.5 and later) it writes `"name"` quotes, `?1` and named parameters, `IFNULL`, `LENGTH`, `SUBSTR`, `INSTR`, `CASE WHEN` for `IIF`, `||` for text joined with `+` or `CONCAT`, `GROUP_CONCAT`, `DATETIME(x, '1 day')` for `DATEADD`, and `LIMIT n OFFSET m` (`LIMIT -1` for an offset alone), and drops `dbo.`, `public.` and `FROM DUAL`. SQLite's `CURRENT_TIMESTAMP` is UTC, so `GETDATE()` and `NOW()` become `DATETIME('now', 'localtime')`, and `CURRENT_TIMESTAMP` becomes `GETUTCDATE()` and the like. Going from SQLite, `[names]` and backticks are read, `==` is `=`, `a IS b` compares NULLs too, and `LIMIT m, n` has its offset first. What has no exact form, such as `strftime`, `GLOB` or `date('now', '-30 days')`, is kept as written and listed in `KeptAsWritten` with why, and so is what SQLite has only from a later version, such as `RIGHT JOIN` (3.39).
 
-The C# writers (`ToLinq`, `ToEntityCode`, `ToQueryBreakdownCode`) take any dialect's query. A MySQL or SQLite `?` has no name, so LINQ calls them `p1`, `p2` and so on, and `skip` and `take` in LIMIT.
+The C# writers (`ToLinq`, `ToEntityCode`, `ToQueryBreakdownCode`) take any dialect's query. A MySQL, MariaDB or SQLite `?` has no name, so LINQ calls them `p1`, `p2` and so on, and `skip` and `take` in LIMIT. MariaDB's `WITH TIES`, `ROWS EXAMINED` and locks have no LINQ, so they're listed in `NotInLinq`; `ToQueryBreakdownCode` writes them, and `QueryBreakdownCode.Parse` reads them back with `using SqlTools.Breakdowns.MariaDb;`. `ConvertToDialect` leaves those three out.
 
 ## Architecture
 
@@ -153,7 +155,7 @@ string mermaidDiagram = generator.GenerateMermaidDiagram(breakdown, "User Query"
 
 - [SqlTools](../SqlTools/README.md) - Core SQL utilities
 - [SqlTools.SqlServer](../SqlTools.SqlServer/README.md) - SQL Server support
-- [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md), [SqlTools.Oracle](../SqlTools.Oracle/README.md), [SqlTools.MySql](../SqlTools.MySql/README.md) and [SqlTools.Sqlite](../SqlTools.Sqlite/README.md) - PostgreSQL, Oracle, MySQL and SQLite support
+- [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md), [SqlTools.Oracle](../SqlTools.Oracle/README.md), [SqlTools.MySql](../SqlTools.MySql/README.md), [SqlTools.MariaDb](../SqlTools.MariaDb/README.md) and [SqlTools.Sqlite](../SqlTools.Sqlite/README.md) - PostgreSQL, Oracle, MySQL, MariaDB and SQLite support
 - [SqlTools.Markdown](../SqlTools.Markdown/README.md) - Markdown generation
 
 ## License

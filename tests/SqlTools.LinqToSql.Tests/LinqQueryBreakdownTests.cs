@@ -995,6 +995,25 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToMariaDbBreakdown_CopiesClausesAndWritesMariaDbsPaging()
+    {
+        // #179: LIMIT, as MySQL's.
+        var page = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        page.OffsetClause.Clause = "10";
+        page.FetchClause.Clause = "5";
+
+        var mariaDb = page.ConvertToMariaDbBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mariaDb, Is.TypeOf<SqlTools.Breakdowns.MariaDb.QueryBreakdown>());
+            Assert.That(mariaDb.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(page.ToMariaDbSql(), Does.Contain("LIMIT 5 OFFSET 10"));
+            Assert.That(page.ToMariaDbSql(), Does.Not.Contain("ORDER BY"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqliteBreakdown_CopiesClausesAndWritesSqlitesPaging()
     {
         // #180: LIMIT needs no ORDER BY, and an offset alone gets LIMIT -1, which is no limit.

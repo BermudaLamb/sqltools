@@ -30,7 +30,7 @@ internal sealed class LinqWriter
         _relationships = relationships;
     }
 
-    internal static LinqCode Write(SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins)
+    internal static LinqCode Write(SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins, List<string> notInLinq)
     {
         // #122: with no relationships to walk, every join is written by its keys.
         var relationships = joins == LinqJoins.Navigation ? EntityWriter.Relationships(query) : [];
@@ -41,7 +41,8 @@ internal sealed class LinqWriter
             blocks.Add(writer.WriteCte(cte));
         }
 
-        blocks.Add(writer.Statement("query", query, null, []));
+        writer._notes.AddRange(notInLinq);
+        blocks.Add(writer.Statement("query", query, null, [.. notInLinq]));
         return new LinqCode(writer.Header() + string.Join("\n\n", blocks), syntax, writer._notes);
     }
 

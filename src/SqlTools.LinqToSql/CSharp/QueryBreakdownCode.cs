@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Enums.SQL;
+using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 using static SqlTools.Breakdowns.LinqToSql.CSharpCode;
 
@@ -52,7 +53,8 @@ public static class QueryBreakdownCode
     /// The longer <c>query.GroupByClause.Clause = "c.Name";</c> is read too.
     /// <c>OrderByClause.Add("…", SortDirection.Descending)</c> adds a column to the ORDER BY, ascending with no direction.
     /// <c>AddWhereClause("…")</c> adds a condition with AND, and <c>AddParameter("@name", value)</c> sets a
-    /// parameter's value. Using lines and comments are skipped. Anything else is refused with its line.
+    /// parameter's value. With <c>using SqlTools.Breakdowns.MariaDb;</c> the breakdown is MariaDB's (#179), whose own
+    /// clauses can be set too, and <c>query.IsWithTies = true;</c> and the like. Other using lines and comments are skipped. Anything else is refused with its line.
     /// </remarks>
     /// <param name="csharp">The C#.</param>
     /// <returns>The breakdown the C# builds.</returns>
@@ -61,7 +63,7 @@ public static class QueryBreakdownCode
     public static SqlServerQueryBreakdown Parse(string csharp)
     {
         var statements = ReadStatements(csharp);
-        var query = new SqlServerQueryBreakdown();
+        var query = IsMariaDb(statements[0].Node) ? new MariaDbBreakdown() : new SqlServerQueryBreakdown();
         string? name = null;
         var created = false;
 
@@ -133,6 +135,9 @@ public static class QueryBreakdownCode
         }
     }
 
+    private static bool IsMariaDb(SyntaxNode node) =>
+        ((CompilationUnitSyntax)node.SyntaxTree.GetRoot()).Usings.Any(u => u.Name?.ToString() == typeof(MariaDbBreakdown).Namespace);
+
     private static bool IsQueryBreakdown(BaseObjectCreationExpressionSyntax creation) =>
         creation is ObjectCreationExpressionSyntax named && RightName(named.Type) is "QueryBreakdown" or "LinqQueryBreakdown";
 
@@ -183,7 +188,16 @@ public static class QueryBreakdownCode
         var target = assignment.Left as MemberAccessExpressionSyntax;
         var isLong = target is { Name.Identifier.ValueText: "Clause", Expression: MemberAccessExpressionSyntax };
         var property = isLong ? (MemberAccessExpressionSyntax)target!.Expression : target;
-        if (property is null || !ClauseProperties.TryGetValue(property.Name.Identifier.ValueText, out var clause))
+        if (target is not null && query is MariaDbBreakdown mariaDb && MariaDbQuery.Switches.TryGetValue(target.Name.Identifier.ValueText, out var option))
+        {
+            CheckTarget(target.Expression, name);
+            option.Set(mariaDb, TryValue(assignment.Right, out var on) && on is bool isOn
+                ? isOn
+                : throw Problem(assignment.Right, $"{target.Name.Identifier.ValueText} should be true or false."));
+            return;
+        }
+
+        if (property is null || ClauseOf(query, property.Name.Identifier.ValueText) is not { } clause)
         {
             throw Problem(assignment, $"Only a clause can be set, such as {name ?? "query"}.WhereClause = \"…\". The clauses are {string.Join(", ", ClauseProperties.Keys)}.");
         }
@@ -192,7 +206,7 @@ public static class QueryBreakdownCode
         var clauseName = property.Name.Identifier.ValueText;
         if (Text(assignment.Right) is { } text)
         {
-            clause(query).Clause = text.Trim();
+            clause.Clause = text.Trim();
             return;
         }
 
@@ -204,6 +218,13 @@ public static class QueryBreakdownCode
 
         setRows(query, Rows(assignment.Right)
             ?? throw Problem(assignment.Right, $"{clauseName} should be a whole number, zero or more, such as 20, or text in quotes, such as \"@skip\"."));
+    }
+
+    // The query's clause of that name, or null when it has none.
+    private static ISqlClause? ClauseOf(SqlServerQueryBreakdown query, string name)
+    {
+        if (query is MariaDbBreakdown mariaDb && MariaDbQuery.Clauses.TryGetValue(name, out var own)) return own(mariaDb);
+        return ClauseProperties.TryGetValue(name, out var clause) ? clause(query) : null;
     }
 
     // A whole number, zero or more, or null when the C# isn't one.

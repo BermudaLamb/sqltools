@@ -1,16 +1,18 @@
 using SqlTools.SqlBreakdown.Classes;
+using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
-/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #180).</summary>
+/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #179, #180).</summary>
 internal static class StandardQuery
 {
-    /// <summary>A copy of a MySQL or SQLite query in plain SQL. Any other dialect's query is given back as it is.</summary>
+    /// <summary>A copy of a MySQL, MariaDB or SQLite query in plain SQL. Any other dialect's query is given back as it is.</summary>
     internal static SqlServerQueryBreakdown Of(SqlServerQueryBreakdown query) => query switch
     {
+        MariaDbBreakdown mariaDb => MySqlQuery.AsStandard(MariaDbQuery.ForLinq(mariaDb)),
         MySqlBreakdown => MySqlQuery.AsStandard(query),
         SqliteBreakdown => SqliteQuery.AsStandard(query),
         _ => query,

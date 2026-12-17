@@ -613,6 +613,92 @@ public class QueryCSharpTests
         });
     }
 
+    private static SqlTools.Breakdowns.MariaDb.QueryBreakdown MariaDb(string sql) => SqlTools.Breakdowns.MariaDb.QueryBreakdown.Parse(sql);
+
+    [Test]
+    public void A_MariaDB_query_is_written_as_LINQ()
+    {
+        // #179: read as MySQL's, with OFFSET … FETCH.
+        var linq = MariaDb(
+            "SELECT e.id FROM `employees` e WHERE e.dept_id = ? AND e.note = \"it\\'s\" ORDER BY e.name OFFSET ? ROWS FETCH NEXT ? ROWS ONLY").ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.Code, Does.Contain("e.dept_id == p1 && e.note == \"it's\""), linq.Code);
+            Assert.That(linq.Code, Does.EndWith("\n    .Skip(skip)\n    .Take(take);"), linq.Code);
+            Assert.That(linq.NotInLinq, Is.Empty, linq.Code);
+        });
+    }
+
+    [Test]
+    public void What_LINQ_lacks_of_MariaDBs_own_clauses_is_noted()
+    {
+        var ties = MariaDb("SELECT e.id FROM employees e ORDER BY e.id FETCH FIRST 5 ROWS WITH TIES FOR UPDATE SKIP LOCKED").ToLinq();
+        var examined = MariaDb("SELECT e.id FROM employees e WHERE e.id > 1 UNION SELECT b.id FROM b LIMIT 5 ROWS EXAMINED 100").ToLinq();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ties.NotInLinq, Is.EqualTo(new[]
+            {
+                "FETCH FIRST 5 ROWS WITH TIES (LINQ's Take counts rows)",
+                "FOR UPDATE SKIP LOCKED (LINQ can't lock rows)",
+            }));
+            Assert.That(ties.Code, Does.Contain("// Not in LINQ: FOR UPDATE SKIP LOCKED (LINQ can't lock rows)\n"));
+            Assert.That(ties.Code, Does.Not.Contain("Take(5)"));
+            Assert.That(examined.NotInLinq, Has.Some.StartsWith("ROWS EXAMINED 100"));
+            Assert.That(examined.NotInLinq, Has.Some.Contains("UNION SELECT b.id FROM b (it has UNION, EXCEPT or INTERSECT)"));
+        });
+    }
+
+    [TestCase("SELECT id FROM a INTERSECT SELECT id FROM b ORDER BY id OFFSET 10 ROWS FETCH FIRST 5 ROWS WITH TIES FOR UPDATE WAIT 3")]
+    [TestCase("SELECT id FROM a WHERE x = ? LIMIT ?, ? ROWS EXAMINED 100")]
+    [TestCase("WITH r AS (SELECT id FROM t WHERE y = 1) SELECT id FROM r FETCH FIRST 5 ROWS ONLY")]
+    public void A_MariaDB_query_writes_QueryBreakdown_code_that_reads_back(string sql)
+    {
+        var query = MariaDb(sql);
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.MariaDb;\n"));
+            Assert.That(read, Is.TypeOf<SqlTools.Breakdowns.MariaDb.QueryBreakdown>());
+            Assert.That(OneLine(read.GetSql()), Is.EqualTo(OneLine(query.GetSql())), code);
+        });
+    }
+
+    // The SQL on one line, without the spaces inside brackets: a CTE added in code goes on lines of its own.
+    private static string OneLine(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        .Replace("( ", "(", StringComparison.Ordinal).Replace(" )", ")", StringComparison.Ordinal);
+
+    [Test]
+    public void MariaDBs_own_clauses_are_read_only_for_MariaDB()
+    {
+        const string code = "var query = new QueryBreakdown(\"a\", \"t\");\n";
+        const string mariaDb = "using SqlTools.Breakdowns.MariaDb;\n" + code;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => QueryBreakdownCode.Parse(code + "query.LockClause = \"FOR UPDATE\";"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(() => QueryBreakdownCode.Parse(code + "query.IsWithTies = true;"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(() => QueryBreakdownCode.Parse(mariaDb + "query.IsWithTies = 1;"), Throws.TypeOf<CSharpQueryException>().With.Message.Contains("IsWithTies should be true or false."));
+            Assert.That(QueryBreakdownCode.Parse(mariaDb + "query.LockClause.Clause = \"FOR UPDATE\";").GetSql(), Does.Contain("FOR UPDATE"));
+        });
+    }
+
+    [Test]
+    public void A_MariaDB_query_writes_its_entities()
+    {
+        var mariaDb = MariaDb("SELECT e.id FROM `employees` e WHERE e.name = \"Ann\" FOR UPDATE");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mariaDb.ToEntityCode(), Does.Contain("public partial class Employee\n"));
+            Assert.That(mariaDb.ToDbContextCode(), Does.Contain("employees"));
+        });
+    }
+
     [Test]
     public void A_SQLite_query_names_its_positional_parameters_in_LINQ()
     {

@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using PostgreSqlBreakdown = SqlTools.Breakdowns.PostgreSql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
+using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
@@ -471,6 +472,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     }
 
     /// <summary>
+    /// Converts this LINQ breakdown to a MariaDB QueryBreakdown (#179).
+    /// </summary>
+    /// <returns>A MariaDB QueryBreakdown with the same clauses as this breakdown.</returns>
+    public MariaDbBreakdown ConvertToMariaDbBreakdown()
+    {
+        return CopyClausesTo(new MariaDbBreakdown());
+    }
+
+    /// <summary>
     /// Converts this LINQ breakdown to a SQLite QueryBreakdown (#180).
     /// </summary>
     /// <returns>A SQLite QueryBreakdown with the same clauses as this breakdown.</returns>
@@ -544,6 +554,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToMySqlSql()
     {
         return ConvertToMySqlBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates MariaDB SQL from this breakdown (#179).
+    /// </summary>
+    /// <returns>MariaDB formatted SQL statement.</returns>
+    public string ToMariaDbSql()
+    {
+        return ConvertToMariaDbBreakdown().GetSql();
     }
 
     /// <summary>
