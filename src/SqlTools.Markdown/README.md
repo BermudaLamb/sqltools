@@ -144,6 +144,10 @@ script.ParseScript("SELECT name FROM employees WHERE dept_id = @dept; SELECT NOW
 string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
 ```
 
+### MariaDb Folder - MariaDB Support
+
+`SqlTools.Markdown.MariaDb` has the same generators for MariaDB 10.6 and later. Its flowchart also shows UNION, INTERSECT and EXCEPT, `ROWS EXAMINED` and the lock, which are clauses of their own in a MariaDB breakdown.
+
 ### Sqlite Folder - SQLite Support
 
 `SqlTools.Markdown.Sqlite` has the same generators for SQLite: `QueryBreakdownGenerator`, `SqlStatementGenerator` and `QueryBreakdownCollectionGenerator`. Parameters are shown as written: `?1`, `:name`, `@name` or `$name`. A bare `?` has no name, so it's shown by its number.
@@ -269,6 +273,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools.Snowflake - Snowflake specific implementations
 - SqlTools.Oracle - Oracle specific implementations
 - SqlTools.MySql - MySQL specific implementations
+- SqlTools.MariaDb - MariaDB specific implementations
 - SqlTools.Sqlite - SQLite specific implementations
 - .NET 9.0 or later
 

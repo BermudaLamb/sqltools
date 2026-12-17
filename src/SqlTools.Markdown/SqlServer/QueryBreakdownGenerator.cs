@@ -18,6 +18,16 @@ public static class QueryBreakdownGenerator
     /// <param name="title">Optional title for the diagram.</param>
     /// <returns>A string containing the Mermaid markdown diagram.</returns>
     public static string GenerateMermaidDiagram(QueryBreakdown queryBreakdown, string? title = null)
+        => GenerateMermaidDiagram(queryBreakdown, title, beforeOrderBy: [], afterPaging: []);
+
+    /// <summary>
+    /// As above, with the clauses a dialect has of its own (#254): each a label and its text, which is null or empty for none.
+    /// </summary>
+    internal static string GenerateMermaidDiagram(
+        QueryBreakdown queryBreakdown,
+        string? title,
+        IReadOnlyList<(string Label, string? Text)> beforeOrderBy,
+        IReadOnlyList<(string Label, string? Text)> afterPaging)
     {
         var sb = new StringBuilder();
 
@@ -78,11 +88,13 @@ public static class QueryBreakdownGenerator
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingGroupByClause, queryBreakdown.GroupByClause?.Clause, "GROUP BY");
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingHavingClause, queryBreakdown.HavingClause?.Clause, "HAVING", decision: true);
 
+        AppendOwnClauses(sb, ref nodeId, beforeOrderBy);
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOrderByClause, queryBreakdown.OrderByClause?.Clause, "ORDER BY");
 
-        // #190, #191: paging is its own step after the ordering; FETCH is LIMIT in PostgreSQL, Snowflake, MySQL and SQLite.
+        // #190, #191: paging is its own step after the ordering; FETCH is LIMIT in PostgreSQL, Snowflake, MySQL, MariaDB and SQLite.
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingOffsetClause, queryBreakdown.OffsetClause?.Clause, "OFFSET");
         AppendClauseNode(sb, ref nodeId, queryBreakdown.IsUsingFetchClause, queryBreakdown.FetchClause?.Clause, "FETCH");
+        AppendOwnClauses(sb, ref nodeId, afterPaging);
 
         // End node
         sb.AppendLine($"    Node{nodeId - 1} --> End([Query End])");
@@ -91,6 +103,14 @@ public static class QueryBreakdownGenerator
         sb.AppendLine("```");
 
         return sb.ToString();
+    }
+
+    private static void AppendOwnClauses(StringBuilder sb, ref int nodeId, IReadOnlyList<(string Label, string? Text)> clauses)
+    {
+        foreach (var (label, text) in clauses)
+        {
+            AppendClauseNode(sb, ref nodeId, !string.IsNullOrWhiteSpace(text), text, label);
+        }
     }
 
     /// <summary>
