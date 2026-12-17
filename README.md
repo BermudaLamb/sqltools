@@ -2,7 +2,32 @@
 
 
 ## General Information
-This library provides SQL utilities for parsing, analyzing, and manipulating SQL queries programmatically. It includes:
+SQL QueryBreakdown reads a SQL query and splits it into its parts: what it selects, which tables it joins, which rows it keeps, how it groups and sorts them, and which values it needs. You can then read, explain, check, change or convert it a part at a time. It only reads the text; it never runs the query or connects to a database.
+
+* **QueryBreakdown** is one query, split into its parts. Everything else is built on it.
+* **SqlTools** is the set of .NET libraries in this repository that make breakdowns and work with them.
+* **SQL Playground** is a web page for trying the libraries on your own queries. Its **About SQL QueryBreakdown** page (`/about`) shows what they can do, with an example.
+
+With the libraries you can write a query up as Markdown with diagrams, convert it between dialects, turn it into LINQ and C# and back, check it against rules, and analyse a whole script:
+
+```csharp
+using SqlTools.Breakdowns.LinqToSql;
+using SqlTools.Breakdowns.SqlServer;
+using SqlTools.Markdown.SqlServer;
+
+var query = QueryBreakdown.Parse(sql);
+
+// Read one part
+Console.WriteLine(query.WhereClause);
+
+// Write it up, with a diagram
+string markdown = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Top customers");
+
+// Convert it, and see what couldn't be converted
+var result = SqlDialectConverter.Convert(sql, SqlDialect.SqlServer, SqlDialect.PostgreSql);
+Console.WriteLine(result.Sql);
+foreach (var note in result.KeptAsWritten) Console.WriteLine(note);
+```
 
 ### Core Features
 * **QueryBreakdown**: Deep parsing of SELECT statements into component parts (SELECT, FROM, WHERE, GROUP BY, HAVING, ORDER BY)
@@ -72,12 +97,12 @@ See the [documentation index](docs/README.md) for a complete list.
 
 Build the solution:
 ```bash
-dotnet build SqlTools.sln
+dotnet build SqlTools.QueryBreakdown.sln
 ```
 
 Run tests:
 ```bash
-dotnet test SqlTools.sln
+dotnet test SqlTools.QueryBreakdown.sln
 ```
 
 ### TestContainer Integration Tests
@@ -123,10 +148,7 @@ dotnet test testContainers/SqlTools.PostgreSql.TestContainers
 
 ### NuGet Packages
 
-This solution produces the following NuGet packages:
-* **SqlTools** - Core SQL parsing and expression library
-* **SqlTools.SqlServer** - SQL Server (T-SQL) specific implementations
-* **SqlTools.Snowflake** - Snowflake SQL specific implementations
+Every library listed above is set up as a NuGet package with the same name. The core library's project is `src/SqlTools.SqlBreakdown`, and its package is `SqlTools`. `SqlTools.Query`, which builds SQL from a description of the rows, values and filters you want, is a package too.
 
 ### Package Features
 
@@ -138,7 +160,7 @@ This solution produces the following NuGet packages:
 - README included in package
 
 **Code Quality:**
-- .NET 9.0 target framework
+- .NET 8.0 target framework
 - Nullable reference types enabled
 - .NET Analyzers and code style enforcement
 - Full XML documentation on public APIs
@@ -148,14 +170,14 @@ This solution produces the following NuGet packages:
 
 Build and create packages:
 ```bash
-dotnet pack SqlTools.sln -c Release
+dotnet pack SqlTools.QueryBreakdown.sln -c Release
 ```
 
 Packages will be output to the `bin/Release` folders of each project.
 
 Create a specific package:
 ```bash
-dotnet pack src/SqlTools/SqlTools.csproj -c Release -o ./nupkg
+dotnet pack src/SqlTools.SqlBreakdown/SqlTools.SqlBreakdown.csproj -c Release -o ./nupkg
 ```
 
 ### Publishing to NuGet
@@ -185,7 +207,7 @@ Before publishing to NuGet.org:
 ## Development
 
 ### Prerequisites
-- .NET 9.0 SDK or later
+- .NET 8.0 SDK or later
 - Visual Studio 2022 or VS Code with C# extension
 
 ### Code Quality Tools
