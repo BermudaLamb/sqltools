@@ -95,7 +95,7 @@ public class StatementParser
 
     private static string SpaceOrLineBreaks(string space)
     {
-        var lineBreaks = space.Count(c => c is '\r' or '\n');
+        var lineBreaks = SqlUtils.CountLineBreaks(space);
         return lineBreaks > 0 ? new string('\n', lineBreaks) : " ";
     }
 

@@ -55,6 +55,31 @@ public static partial class SqlUtils
             .Replace(CarriageReturnMark, '\r');
     }
 
+    /// <summary>
+    /// Counts the line breaks in a run of text, such as the whitespace between two words of a query.
+    /// </summary>
+    /// <remarks>
+    /// <c>\r\n</c>, <c>\n</c> and a <c>\r</c> on its own each count as one, so a query with Windows line
+    /// breaks has the same lines as one with Unix line breaks (#224).
+    /// </remarks>
+    /// <param name="text">The text to look through.</param>
+    /// <returns>How many line breaks <paramref name="text"/> holds.</returns>
+    public static int CountLineBreaks(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        var count = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n' || (text[i] == '\r' && (i + 1 == text.Length || text[i + 1] != '\n')))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     private static string MarkQuotedLineBreaks(string text, SqlTextRules rules)
     {
         var marked = new StringBuilder(text);

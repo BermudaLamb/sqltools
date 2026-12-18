@@ -268,7 +268,7 @@ public class StatementParser : SqlServerStatementParser
             else if (char.IsWhiteSpace(sql[i]))
             {
                 while (end < sql.Length && char.IsWhiteSpace(sql[end])) end++;
-                var lineBreaks = keepLineBreaks ? sql[i..end].Count(c => c is '\r' or '\n') : 0;
+                var lineBreaks = keepLineBreaks ? SqlUtils.CountLineBreaks(sql[i..end]) : 0;
                 text.Append(lineBreaks > 0 ? '\n' : ' ', Math.Max(lineBreaks, 1));
             }
             else

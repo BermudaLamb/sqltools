@@ -47,6 +47,17 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
     }
 
     [Test]
+    public void GetSql_WindowsLineBreaks_WrittenAsUnixLineBreaksAre()
+    {
+        const string sql = "SELECT c.id,\n       c.name,\n       COUNT(o.id) AS orders\nFROM customers c\nINNER JOIN orders o ON o.customer_id = c.id\nWHERE c.active = 1\n  AND o.total > 10\nGROUP BY c.id, c.name";
+
+        var unix = Dialect.Parse(sql).GetSql().Replace("\r\n", "\n");
+        var windows = Dialect.Parse(sql.Replace("\n", "\r\n")).GetSql().Replace("\r\n", "\n");
+
+        Assert.That(windows, Is.EqualTo(unix));
+    }
+
+    [Test]
     public void GetSql_NothingAfterTheQuery_AddsNoSemicolon()
         => Assert.That(Dialect.Parse("SELECT id FROM t").GetSql(), Does.Not.Contain(";"));
 }
