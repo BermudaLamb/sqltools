@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.SqlBreakdown.Classes;
 
@@ -116,6 +117,14 @@ public class SqlExpressionClause : SqlClause, ISqlExpressionClause
         for (int i = 0; i < clause.Length; i++)
         {
             var ch = clause[i];
+
+            // #234: a comma or an apostrophe in $$...$$ or q'[...]' is text.
+            if (!state.InsideDelimiter && SqlTextSpans.EndOfPrefixedString(clause, i) is var end && end > i)
+            {
+                current.Append(clause, i, end - i);
+                i = end - 1;
+                continue;
+            }
 
             // Handle escape sequences
             if (i < clause.Length - 1 && ch == '\\')

@@ -24,6 +24,27 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
         Assert.That(query.GetSql().Split(value), Has.Length.EqualTo(4), query.GetSql());
     }
 
+    /// <summary>The dialect's strings with marks of their own.</summary>
+    public static IEnumerable<string> PrefixedStrings => Dialect.PrefixedStrings;
+
+    [TestCase("'it''s (FROM, x -- y'")]
+    [TestCaseSource(nameof(PrefixedStrings))]
+    public void Parse_StringWithAnApostropheABracketAndAKeyword_IsReadWhole(string value)
+    {
+        var query = Dialect.Parse($"WITH c AS (SELECT {value} AS v FROM t WHERE x = {value}) SELECT id, {value} AS w FROM c WHERE a = {value} GROUP BY id HAVING MAX(b) = {value} ORDER BY id");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(query.SelectClause.Clause, Is.EqualTo($"id, {value} AS w"));
+            Assert.That(query.FromClause.Clause, Is.EqualTo("c"));
+            Assert.That(query.WhereClause.Clause, Is.EqualTo($"a = {value}"));
+            Assert.That(query.GroupByClause.Clause, Is.EqualTo("id"));
+            Assert.That(query.HavingClause.Clause, Is.EqualTo($"MAX(b) = {value}"));
+            Assert.That(query.OrderByClause.Clause, Is.EqualTo("id"));
+            Assert.That(query.GetSql().Split(value), Has.Length.EqualTo(6), query.GetSql());
+        }
+    }
+
     [TestCase("-- one\n", "/* two\nthree */", TestName = "{m}(line, then block)")]
     [TestCase("-- one\n", "-- two\n", TestName = "{m}(line, then line)")]
     [TestCase("/* one */", "-- two\n", TestName = "{m}(block, then line)")]

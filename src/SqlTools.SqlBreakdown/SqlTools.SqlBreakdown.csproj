@@ -46,4 +46,11 @@
     <None Remove="SqlTools\**" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- #234: the parsers find $$...$$ and q'[...]' with SqlTextSpans, as the formatter does. -->
+    <InternalsVisibleTo Include="SqlTools.SqlServer" />
+    <InternalsVisibleTo Include="SqlTools.PostgreSql" />
+    <InternalsVisibleTo Include="SqlTools.Oracle" />
+  </ItemGroup>
+
 </Project>

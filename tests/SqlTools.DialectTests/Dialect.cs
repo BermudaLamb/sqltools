@@ -32,6 +32,12 @@ public abstract class Dialect
     /// <summary>Strings and quoted names on one line, with spaces that formatting has to keep.</summary>
     public abstract IEnumerable<string> Strings { get; }
 
+    /// <summary>
+    /// Strings in forms that only some dialects have, where an apostrophe, a bracket, a comma or a clause's name is
+    /// text (#234). None for a dialect without them.
+    /// </summary>
+    public virtual IEnumerable<string> PrefixedStrings => [];
+
     /// <summary>Strings in the dialect's own forms over several lines. Every dialect is also tested with plain ones.</summary>
     public abstract IEnumerable<string> LongStrings { get; }
 }

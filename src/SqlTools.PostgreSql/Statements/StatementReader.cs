@@ -2,6 +2,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Exceptions;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlServerStatementReader = SqlTools.Statements.SqlServer.StatementReader;
 
 namespace SqlTools.Statements.PostgreSql;
@@ -34,6 +35,9 @@ public class StatementReader : SqlServerStatementReader
             case '\'':
                 // PostgreSQL uses single quotes for string literals
                 ReadQuoted('\'', TokenType.String, GrabStringLiteral, "single quote");
+                return true;
+            case '$' when SqlTextSpans.EndOfPrefixedString(_sqlStatement, Position) is var end && end > Position:
+                ReadDollarQuoted(end);
                 return true;
             case '$':
                 ReadPositionalParameter();
@@ -75,6 +79,17 @@ public class StatementReader : SqlServerStatementReader
         }
 
         MovePosition();
+    }
+
+    // $$it's$$ or $tag$it's$tag$ (#234): the text between its marks, as it is.
+    private void ReadDollarQuoted(int end)
+    {
+        var markLength = _sqlStatement.IndexOf('$', Position + 1) + 1 - Position;
+        _currentToken = new Token(TokenType.String, _sqlStatement[(Position + markLength)..(end - markLength)]);
+        while (Position < end)
+        {
+            MovePosition();
+        }
     }
 
     // PostgreSQL positional parameters: $1, $2, etc.

@@ -13,7 +13,7 @@ internal static class SqlTextSpans
     private const string BlockComment = @"(?<block>/\*.*?(?:\*/|\z))";
 
     // PostgreSQL's E'...' and $tag$...$tag$, and Oracle's q'[...]'. No other dialect has them, so they need no rule.
-    private const string PrefixedStrings =
+    internal const string PrefixedStrings =
         @"(?<![\w$])e'(?:[^'\\]|\\.|'')*(?:'|\\?\z)"
         + @"|(?<![\w$])n?q'(?:\[.*?\]|\(.*?\)|\{.*?\}|<.*?>|(?<mark>[^\s\[({<]).*?\k<mark>)'"
         + @"|(?<![\w$])(?<tag>\$(?:[a-z_]\w*)?\$).*?\k<tag>";
@@ -49,6 +49,13 @@ internal static class SqlTextSpans
         var match = rules.HasFlag(SqlTextRules.GoogleSql) ? GoogleSqlTextHere.Match(sql, start) : PrefixedStringHere.Match(sql, start);
         return match.Success ? start + match.Length : -1;
     }
+
+    /// <summary>
+    /// The end of the <c>E'…'</c>, <c>$$…$$</c>, <c>$tag$…$tag$</c> or <c>q'[…]'</c> that starts at
+    /// <paramref name="start"/> (#234); -1 for anything else. An apostrophe inside one isn't the start of a string.
+    /// </summary>
+    internal static int EndOfPrefixedString(string sql, int start)
+        => sql[start] is '$' or 'e' or 'E' or 'q' or 'Q' or 'n' or 'N' ? EndOfDialectText(sql, start, SqlTextRules.None) : -1;
 
     internal static IEnumerable<SqlTextSpan> Find(string sql, SqlTextRules rules)
         => Patterns[(int)rules].Matches(sql).Select(match =>

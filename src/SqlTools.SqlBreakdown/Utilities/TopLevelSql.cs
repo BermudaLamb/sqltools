@@ -120,6 +120,10 @@ public static class TopLevelSql
     /// </summary>
     private static int SkipQuotedOrComment(string sql, int i)
     {
+        // #234: $$...$$ and q'[...]', where an apostrophe is text.
+        var prefixedEnd = SqlTextSpans.EndOfPrefixedString(sql, i);
+        if (prefixedEnd > i) return prefixedEnd;
+
         char c = sql[i];
         char next = i + 1 < sql.Length ? sql[i + 1] : '\0';
         return c switch

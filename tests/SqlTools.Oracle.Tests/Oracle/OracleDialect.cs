@@ -24,6 +24,16 @@ public class OracleDialect : Dialect
         @"q'!it's  x!'",
     ];
 
+    public override IEnumerable<string> PrefixedStrings =>
+    [
+        "q'[it's  (FROM, x -- y]'",
+        "q'{it's  (FROM, x}'",
+        "q'(it's  FROM, x)'",
+        "q'<it's  (FROM, x>'",
+        "Q'!it's  (FROM, x!'",
+        "nq'[it's  (FROM, x]'",
+    ];
+
     public override IEnumerable<string> LongStrings =>
     [
         "'it''s\n   -- y'",

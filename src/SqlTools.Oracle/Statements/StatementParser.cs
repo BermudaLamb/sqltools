@@ -20,9 +20,6 @@ public class StatementParser : SqlServerStatementParser
     public const string KeywordOffset = "OFFSET";
     public const string KeywordFetch = "FETCH";
 
-    // A string literal or quoted name, whose text holds no parameters: '10:30' or "a:b".
-    private static readonly Regex QuotedText = new(@"'(?:[^']|'')*'|""[^""]*""", RegexOptions.None, RegexDefaults.MatchTimeout);
-
     #endregion
 
     #region Clause Extraction Methods
@@ -162,10 +159,8 @@ public class StatementParser : SqlServerStatementParser
     {
         if (parameters is null || string.IsNullOrEmpty(sql)) return;
 
-        var code = QuotedText.Replace(sql, " ");
-
         // Not preceded by : or a word character, so a::b and the like aren't parameters.
-        ExtractParameters(parameters, code, @"(?<![:\w]):(?:[a-zA-Z_][\w$#]*|\d+)");
+        ExtractParameters(parameters, sql, @"(?<![:\w]):(?:[a-zA-Z_][\w$#]*|\d+)");
     }
 
     #endregion

@@ -13,6 +13,8 @@ public class TopLevelSqlTests
     [TestCase("SELECT \"FROM\" FROM t", "FROM", 14)]
     [TestCase("SELECT [FROM] FROM t", "FROM", 14)]
     [TestCase("SELECT 'it''s FROM' FROM t", "FROM", 20)]
+    [TestCase("SELECT $$it's FROM$$ FROM t", "FROM", 21)]
+    [TestCase("SELECT q'[it's FROM]' FROM t", "FROM", 22)]
     [TestCase("SELECT a -- FROM x\nFROM t", "FROM", 19)]
     [TestCase("SELECT a /* FROM x */ FROM t", "FROM", 22)]
     [TestCase("SELECT FromDate FROM t", "FROM", 16)]

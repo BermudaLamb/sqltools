@@ -337,8 +337,8 @@ public class QueryBreakdownTests
     [Test]
     public void TryParse_ClausesOutOfOrder_FailsWithTheError()
     {
-        // The SELECT after FROM can't be read, and the error is caught.
-        var parsed = QueryBreakdown.TryParse("WITH a AS (SELECT ')') FROM t SELECT 1", out _, out var error);
+        // The FROM after WHERE can't be read, and the error is caught.
+        var parsed = QueryBreakdown.TryParse("SELECT 1 WHERE a = 1 FROM t", out _, out var error);
 
         Assert.Multiple(() =>
         {

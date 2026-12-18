@@ -104,7 +104,11 @@ internal static class PagingText
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
-            if (c is '\'' or '"' or '[')
+            if (SqlTextSpans.EndOfPrefixedString(text, i) is var end && end > i)
+            {
+                i = end - 1;
+            }
+            else if (c is '\'' or '"' or '[')
             {
                 i = Close(text, i, c == '[' ? ']' : c);
             }

@@ -24,6 +24,13 @@ public class PostgreSqlDialect : Dialect
         @"$q$it's  $$  x$q$",
     ];
 
+    public override IEnumerable<string> PrefixedStrings =>
+    [
+        "$$it's  (FROM, x -- y$$",
+        "$tag$it's  $$ (FROM, x$tag$",
+        @"E'it\'s  (FROM, x'",
+    ];
+
     public override IEnumerable<string> LongStrings =>
     [
         "'it''s\n   -- y'",

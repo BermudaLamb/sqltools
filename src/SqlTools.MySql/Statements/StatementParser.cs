@@ -48,6 +48,9 @@ public class StatementParser : SqlServerStatementParser
     protected override bool IsWholeStatement(string sql) => StoredProgram.IsMatch(sql);
 
     /// <inheritdoc/>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
+    /// <inheritdoc/>
     protected override int EndOfComment(string sql, int start) => MySqlText.CommentEnd(sql, start, ReadsMariaDbComments);
 
     /// <summary>

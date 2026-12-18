@@ -20,6 +20,11 @@ public class SnowflakeDialect : Dialect
         @"$$it's  x$$",
     ];
 
+    public override IEnumerable<string> PrefixedStrings =>
+    [
+        "$$it's  (FROM, x -- y$$",
+    ];
+
     public override IEnumerable<string> LongStrings =>
     [
         @"'it\'s

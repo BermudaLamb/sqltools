@@ -54,6 +54,18 @@ public class DmlBreakdownTests
     }
 
     [Test]
+    public void Update_Parse_ReadsAQuoteDelimitedStringWhole()
+    {
+        var update = UpdateBreakdown.Parse("UPDATE employees SET note = q'[it's WHERE (x]', bonus = 1 WHERE id = :id");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(update.SetClause.Clause, Is.EqualTo("note = q'[it's WHERE (x]', bonus = 1"));
+            Assert.That(update.WhereClause.Clause, Is.EqualTo("id = :id"));
+        }
+    }
+
+    [Test]
     public void Update_GetSql_WritesUpdateSetWhere()
     {
         var update = UpdateBreakdown.Parse("UPDATE employees SET bonus = 100 WHERE dept_id = :dept;");

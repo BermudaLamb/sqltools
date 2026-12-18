@@ -2,6 +2,7 @@ using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Exceptions;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlServerStatementReader = SqlTools.Statements.SqlServer.StatementReader;
 
 namespace SqlTools.Statements.Oracle;
@@ -33,6 +34,9 @@ public class StatementReader : SqlServerStatementReader
                 return true;
             case '\'':
                 ReadQuoted('\'', TokenType.String, GrabStringLiteral, "single quote");
+                return true;
+            case 'q' or 'Q' or 'n' or 'N' when SqlTextSpans.EndOfPrefixedString(_sqlStatement, Position) is var end && end > Position:
+                ReadQuoteDelimited(end);
                 return true;
             case ':':
                 ReadBindParameter();
@@ -72,6 +76,17 @@ public class StatementReader : SqlServerStatementReader
         }
 
         MovePosition();
+    }
+
+    // q'[it's]' or nq'[it's]' (#234): the text between its marks, as it is.
+    private void ReadQuoteDelimited(int end)
+    {
+        var textStart = _sqlStatement.IndexOf('\'', Position) + 2;
+        _currentToken = new Token(TokenType.String, _sqlStatement[textStart..(end - 2)]);
+        while (Position < end)
+        {
+            MovePosition();
+        }
     }
 
     // A bind parameter: :name or :1.

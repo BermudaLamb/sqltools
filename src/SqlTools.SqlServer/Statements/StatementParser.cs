@@ -30,10 +30,14 @@ public class StatementParser
     private const string CommentOrSpace = @"|(?<comment>--[^\r\n]*|/\*.*?\*/)|(?<space>\s+)";
 
     private static readonly Regex NormalizePattern = new(
-        $"(?<quoted>{QuotedText}){CommentOrSpace}", RegexOptions.Singleline, RegexDefaults.MatchTimeout);
+        $"(?<quoted>(?i:{SqlTextSpans.PrefixedStrings})|{QuotedText}){CommentOrSpace}", RegexOptions.Singleline, RegexDefaults.MatchTimeout);
 
     private static readonly Regex NormalizePatternWithEscapes = new(
-        $"(?<quoted>{QuotedTextWithEscapes}){CommentOrSpace}", RegexOptions.Singleline, RegexDefaults.MatchTimeout);
+        $"(?<quoted>(?i:{SqlTextSpans.PrefixedStrings})|{QuotedTextWithEscapes}){CommentOrSpace}", RegexOptions.Singleline, RegexDefaults.MatchTimeout);
+
+    // A bracket, or the SELECT that can start the main query after its CTEs.
+    private static readonly Regex BracketOrSelect = new(
+        @"[()]|(?<![\w@$#.])SELECT\b", RegexOptions.IgnoreCase, RegexDefaults.MatchTimeout);
 
     private static readonly Regex LeadingSemicolons = new(@"^[\s;]+", RegexOptions.None, RegexDefaults.MatchTimeout);
 
@@ -50,6 +54,11 @@ public class StatementParser
     /// Whether a backslash escapes the next character in a string, as in <c>'it\'s'</c>. False in T-SQL.
     /// </summary>
     protected virtual bool HasBackslashEscapes => false;
+
+    /// <summary>
+    /// What the dialect's strings and comments have beyond standard SQL.
+    /// </summary>
+    protected virtual SqlTextRules TextRules => HasBackslashEscapes ? SqlTextRules.BackslashEscapes : SqlTextRules.None;
 
     /// <summary>
     /// Normalizes SQL by removing comments and extra whitespace. Text in quotes is left as it is (#210).
@@ -148,6 +157,14 @@ public class StatementParser
                 {
                     comments?.Add(sql[i..end]);
                     i = end - 1;
+                    continue;
+                }
+
+                var stringEnd = SqlTextSpans.EndOfPrefixedString(sql, i);
+                if (stringEnd > i)
+                {
+                    result.Append(sql, i, stringEnd - i);
+                    i = stringEnd - 1;
                     continue;
                 }
             }
@@ -356,42 +373,25 @@ public class StatementParser
             return false;
         }
 
-        // Find the main SELECT that follows the WITH clause
-        // We need to find the top-level SELECT (not one inside a CTE)
-        int depth = 0;
-        int withStart = withMatch.Index + withMatch.Length;
-        int selectIndex = -1;
-
-        for (int i = withStart; i < sql.Length; i++)
+        // The main SELECT that follows the CTEs: the first outside brackets. Text in strings and comments is left out (#234).
+        var depth = 0;
+        var withStart = withMatch.Index + withMatch.Length;
+        foreach (Match match in BracketOrSelect.Matches(SqlUtils.CodeOnly(sql, TextRules), withStart))
         {
-            if (sql[i] == '(')
+            if (match.Value == "(")
             {
                 depth++;
             }
-            else if (sql[i] == ')')
+            else if (match.Value == ")")
             {
                 depth--;
             }
-            else if (depth == 0 && i + 6 <= sql.Length)
+            else if (depth == 0)
             {
-                // Check if we're at a SELECT keyword at top level
-                var selectMatch = Regex.Match(
-                    sql.Substring(i), @"^\s*SELECT\b",
-                    RegexOptions.IgnoreCase, RegexDefaults.MatchTimeout);
-
-                if (selectMatch.Success && IsTopLevelKeyword(sql, i + selectMatch.Index))
-                {
-                    selectIndex = i + selectMatch.Index;
-                    break;
-                }
+                withClause = sql[withStart..match.Index].Trim();
+                mainQuery = sql[match.Index..].Trim();
+                return true;
             }
-        }
-
-        if (selectIndex > withStart)
-        {
-            withClause = sql.Substring(withStart, selectIndex - withStart).Trim();
-            mainQuery = sql.Substring(selectIndex).Trim();
-            return true;
         }
 
         return false;
@@ -535,6 +535,12 @@ public class StatementParser
     // The token at i, or none for operators, commas and other characters; and where the next starts.
     private ((TokenType type, string value, int position)? token, int next) ReadToken(string sql, int i)
     {
+        var stringEnd = SqlTextSpans.EndOfPrefixedString(sql, i);
+        if (stringEnd > i)
+        {
+            return ((TokenType.String, sql[i..stringEnd], i), stringEnd);
+        }
+
         var c = sql[i];
         switch (c)
         {
@@ -942,7 +948,7 @@ public class StatementParser
     /// <param name="paramPattern">The regex pattern to match parameter names.</param>
     protected virtual void ExtractParameters(Dictionary<string, object> parameters, string sql, string paramPattern)
     {
-        var code = SqlUtils.CodeOnly(sql, HasBackslashEscapes ? SqlTextRules.BackslashEscapes : SqlTextRules.None);
+        var code = SqlUtils.CodeOnly(sql, TextRules);
         var matches = Regex.Matches(code, paramPattern, RegexOptions.None, RegexDefaults.MatchTimeout);
 
         var paramNames = matches.Cast<Match>()
@@ -963,40 +969,12 @@ public class StatementParser
 
     public virtual bool IsTopLevelKeyword(string sql, int position)
     {
-        // Check if the keyword at 'position' is at the top level (not in a subquery or string)
-        int parenthesisDepth = 0;
-        bool inString = false;
-        char stringChar = '\0';
+        ArgumentNullException.ThrowIfNull(sql);
 
-        for (int i = 0; i < position; i++)
-        {
-            // A character after a backslash counts for nothing.
-            if (i > 0 && sql[i - 1] == '\\')
-            {
-                continue;
-            }
-
-            var c = sql[i];
-            if (inString)
-            {
-                inString = c != stringChar;
-            }
-            else if (c == '(')
-            {
-                parenthesisDepth++;
-            }
-            else if (c == ')')
-            {
-                parenthesisDepth--;
-            }
-            else if (c is '\'' or '"')
-            {
-                inString = true;
-                stringChar = c;
-            }
-        }
-
-        return parenthesisDepth == 0 && !inString;
+        // Not in a subquery, a string, a quoted name or a comment.
+        var code = SqlUtils.CodeOnly(sql, TextRules);
+        return code[position] == sql[position]
+            && code.Take(position).Count(c => c == '(') == code.Take(position).Count(c => c == ')');
     }
 
     #endregion

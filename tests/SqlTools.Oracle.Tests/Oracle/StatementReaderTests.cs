@@ -22,6 +22,18 @@ public class StatementReaderTests
         return tokens;
     }
 
+    [TestCase("q'[it's, x]'", "it's, x")]
+    [TestCase("nq'!it's!'", "it's")]
+    public void Read_QuoteDelimitedString_IsOneToken(string sql, string text)
+        => Assert.That(ReadAll($"a = {sql} || q"), Is.EqualTo(new[]
+        {
+            (TokenType.String, "a"),
+            (TokenType.Operator, "="),
+            (TokenType.String, text),
+            (TokenType.Operator, "||"),
+            (TokenType.String, "q"),
+        }));
+
     [Test]
     public void Read_OracleTokens()
     {

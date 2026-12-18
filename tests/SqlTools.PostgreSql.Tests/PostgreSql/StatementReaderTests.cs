@@ -31,6 +31,26 @@ public class StatementReaderTests
         });
     }
 
+    [TestCase("$$it's, x$$", "it's, x")]
+    [TestCase("$tag$it's $$$tag$", "it's $$")]
+    public void StatementReader_DollarQuotedString_IsOneToken(string sql, string text)
+    {
+        var sqlReader = new StatementReader($"{sql} || $1");
+        var tokens = new List<(TokenType Type, string Value)>();
+
+        while (sqlReader.Read())
+        {
+            tokens.Add((sqlReader.TokenType, sqlReader.TokenValue));
+        }
+
+        Assert.That(tokens, Is.EqualTo(new[]
+        {
+            (TokenType.String, text),
+            (TokenType.Operator, "||"),
+            (TokenType.Parameter, "$1"),
+        }));
+    }
+
     [Test]
     public void StatementReader_ParsesDoubleQuotedIdentifiers()
     {
