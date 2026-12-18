@@ -163,14 +163,15 @@ public class QueryBreakdownTests
     }
 
     [Test]
-    public void Parse_Comments_GoWithTheSelect()
+    public void Parse_Comments_AreKept()
     {
         var query = QueryBreakdown.Parse("-- people\nSELECT id /* key */ FROM users");
 
         Assert.Multiple(() =>
         {
             Assert.That(query.SelectClause.Clause, Is.EqualTo("id"));
-            Assert.That(query.SelectClause.Comment, Is.EqualTo("/* key */ -- people"));
+            Assert.That(query.SelectClause.Comment, Is.EqualTo("/* key */"));
+            Assert.That(query.Comment, Is.EqualTo("-- people"));
         });
     }
 

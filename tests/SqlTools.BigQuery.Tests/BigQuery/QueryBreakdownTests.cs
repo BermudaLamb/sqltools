@@ -85,7 +85,8 @@ public class QueryBreakdownTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(query.SelectClause.Comment, Is.EqualTo("# report\n-- by team\n-- first\n/* second */"));
+            Assert.That(query.Comment, Is.EqualTo("# report\n-- by team"));
+            Assert.That(query.SelectClause.Comment, Is.EqualTo("-- first\n/* second */"));
             Assert.That(query.SelectClause.Clause, Is.EqualTo("a,\n  b"));
             Assert.That(query.FromClause.Comment, Is.EqualTo("# the table"));
             Assert.That(query.WhereClause.Clause, Is.EqualTo("a = '#no'"));
@@ -179,7 +180,7 @@ public class QueryBreakdownTests
     public void Parse_CommentBeforeWith_IsKept()
         => Assert.That(
             Written(QueryBreakdown.Parse("-- top\nWITH a AS (SELECT 1 AS n) -- main\nSELECT n FROM a")),
-            Is.EqualTo("WITH \n     -- top\n     a AS (SELECT 1 AS n) -- main\nSELECT \n     n\nFROM \n     a\n"));
+            Is.EqualTo("-- top\nWITH \n     a AS (SELECT 1 AS n) -- main\nSELECT \n     n\nFROM \n     a\n"));
 
     [Test]
     public void Parse_CreateAsSelectAndDrop_AreSetupAndFinish()

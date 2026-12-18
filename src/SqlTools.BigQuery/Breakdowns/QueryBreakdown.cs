@@ -182,7 +182,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         var start = query.TakeCreate(statement);
         if (start < 0) return null;
 
-        var text = statement[start..];
+        var text = query.TakeComment(statement[start..]);
         var main = query.TakeWith(text);
         if (main < 0 || ClauseText.OfSelect(text[main..]) is not { } clauses) return null;
 
@@ -216,6 +216,14 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         return tokens[query - 1].End;
     }
 
+    // Keeps the comments above the query, and gives the rest (#257).
+    private string TakeComment(string text)
+    {
+        var start = BigQueryText.Tokenize(text)[0].Start;
+        Comment = text[..start].Trim() is { Length: > 0 } comment ? comment : null;
+        return text[start..];
+    }
+
     // Keeps the CTEs as text. Where the main SELECT starts, its comments before it included, or -1 when it isn't a SELECT.
     private int TakeWith(string text)
     {
@@ -225,9 +233,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         var select = tokens.FindIndex(token => token.Depth == 0 && token.Is("SELECT"));
         if (select < 0 || tokens.GetRange(0, select).Exists(EndsWith)) return -1;
 
-        // Comments before WITH have no clause of their own, so they go in front of the first CTE.
-        WithClause = string.Join('\n', new[] { text[..tokens[0].Start].Trim(), text[tokens[0].End..tokens[select].Start].Trim() }
-            .Where(part => part.Length > 0));
+        WithClause = text[tokens[0].End..tokens[select].Start].Trim();
         return tokens[select].Start;
     }
 

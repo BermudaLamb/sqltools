@@ -1,3 +1,5 @@
+using SqlTools.Breakdowns.SqlServer;
+
 namespace SqlTools.DialectTests;
 
 /// <summary>
@@ -37,6 +39,32 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
             Assert.That(query.GetSql(), Does.Not.Contain("one /*").And.Not.Contain("one --"));
         }
     }
+
+    [TestCase("-- by month")]
+    [TestCase("/* by month */")]
+    [TestCase("-- SELECT the rows; WITH care\n/* by\nmonth */")]
+    public void Parse_CommentAboveTheQuery_IsWrittenBackAboveIt(string comment)
+    {
+        // #257: above a WITH it hid the CTEs too.
+        foreach (var sql in new[] { "SELECT id FROM t WHERE a = 1", "WITH c AS (SELECT id FROM t) SELECT id FROM c" })
+        {
+            var query = Dialect.Parse($"{comment}\n{sql}");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(query.Comment, Is.EqualTo(comment));
+                Assert.That(query.SelectClause.Comment, Is.Null.Or.Empty);
+                Assert.That(query.GetSql().ReplaceLineEndings("\n").Trim(), Does.StartWith($"{comment}\n"));
+                Assert.That(OneLine(query.GetSql()), Is.EqualTo(OneLine($"{comment} {sql}")));
+                Assert.That(Dialect.Parse(query.GetSql()).Comment, Is.EqualTo(comment));
+                Assert.That(((QueryBreakdown)query.Clone()).Comment, Is.EqualTo(comment));
+            }
+        }
+    }
+
+    [Test]
+    public void GetSql_NoCommentAboveTheQuery_WritesNone()
+        => Assert.That(OneLine(Dialect.Parse("SELECT id FROM t").GetSql()), Is.EqualTo("SELECT id FROM t"));
 
     [Test]
     public void GetSql_DropAfterTheQuery_EachStatementEndsWithASemicolon()

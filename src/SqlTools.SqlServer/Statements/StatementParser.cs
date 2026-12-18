@@ -209,7 +209,8 @@ public class StatementParser
     /// <summary>
     /// Takes off the statements before the query, such as DECLARE, SET and CREATE TABLE. The query starts at its WITH
     /// when it has CTEs (#218), and otherwise at its SELECT. A semicolon before the first statement is left out, as in
-    /// <c>;WITH a AS (...)</c>.
+    /// <c>;WITH a AS (...)</c>. A comment above the first statement stays with it, and one above the query with the
+    /// query, where <see cref="TakeLeadingComments"/> finds it (#257).
     /// </summary>
     /// <param name="sql">The SQL.</param>
     /// <param name="setupClauses">Where the setup statements go, each with the semicolon that ended it.</param>
@@ -219,27 +220,92 @@ public class StatementParser
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(setupClauses);
 
-        sql = LeadingSemicolons.Replace(sql, string.Empty);
+        var comment = TakeFirstComments(ref sql);
+        if (IsWholeStatement(sql))
+        {
+            return comment + sql;
+        }
+
         var queryIndex = QueryStart.Match(sql).Index;
         var beforeQuery = sql[..queryIndex].Trim();
         if (!GetSetupKeywords().Any(keyword => beforeQuery.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)))
         {
-            return sql;
+            return comment + sql;
         }
 
         // Simplified: a semicolon in a string ends a statement too. The last piece has no semicolon of its own when
         // it leads into the query, as CREATE VIEW v AS does.
         var pieces = beforeQuery.Split(semicolonSeparator);
-        for (var i = 0; i < pieces.Length; i++)
+        pieces[0] = comment + pieces[0];
+        for (var i = 0; i < pieces.Length - 1; i++)
         {
             var statement = pieces[i].Trim();
             if (statement.Length > 0)
             {
-                setupClauses.Add(i < pieces.Length - 1 ? $"{statement};" : statement);
+                setupClauses.Add($"{statement};");
             }
         }
 
+        var last = pieces[^1].Trim();
+        if (TakeLeadingComments(last, out _).Length == 0)
+        {
+            return $"{last}\n{sql[queryIndex..]}".TrimStart();
+        }
+
+        setupClauses.Add(last);
         return sql[queryIndex..];
+    }
+
+    /// <summary>
+    /// Takes off the comments at the start of the SQL, before any code (#257).
+    /// </summary>
+    /// <param name="sql">The SQL.</param>
+    /// <param name="comment">The comments as they were, with their marks, or null when there are none.</param>
+    /// <returns>The SQL from its first code on.</returns>
+    public string TakeLeadingComments(string sql, out string? comment)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        var code = AfterSpace(sql, 0);
+        var commentEnd = 0;
+        while (code < sql.Length && EndOfComment(sql, code) is var end && end > code)
+        {
+            commentEnd = end;
+            code = AfterSpace(sql, end);
+        }
+
+        comment = commentEnd == 0 ? null : sql[..commentEnd].Trim();
+        return sql[code..];
+    }
+
+    /// <summary>
+    /// Where the comment that starts at <paramref name="start"/> ends, or <paramref name="start"/> or less when there's
+    /// none, or it isn't closed. Override it in a dialect with comments of its own.
+    /// </summary>
+    /// <param name="sql">The SQL.</param>
+    /// <param name="start">Where to look.</param>
+    /// <returns>The index after the comment.</returns>
+    protected virtual int EndOfComment(string sql, int start) => CommentEnd(sql, start);
+
+    /// <summary>
+    /// Whether the SQL is one statement with a SELECT in its body, such as a stored program, so nothing before that
+    /// SELECT is setup. Comments before it are left out.
+    /// </summary>
+    /// <param name="sql">The SQL.</param>
+    /// <returns>True to leave the SQL whole.</returns>
+    protected virtual bool IsWholeStatement(string sql) => false;
+
+    // Takes the comments and stray semicolons off the start of the SQL. The comments end with a line break.
+    private string TakeFirstComments(ref string sql)
+    {
+        sql = TakeLeadingComments(LeadingSemicolons.Replace(sql, string.Empty), out var comment);
+        sql = LeadingSemicolons.Replace(sql, string.Empty);
+        return comment is null ? string.Empty : $"{comment}\n";
+    }
+
+    private static int AfterSpace(string sql, int i)
+    {
+        while (i < sql.Length && char.IsWhiteSpace(sql[i])) i++;
+        return i;
     }
 
     /// <summary>

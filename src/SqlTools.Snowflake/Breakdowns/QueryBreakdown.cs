@@ -320,6 +320,11 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(LeadingComment))
+        {
+            sb.AppendLine(LeadingComment);
+        }
+
         AppendWithClauseSection(sb, withClauseIndent: "    ", queryBodyIndent: "        ");
 
         // Snowflake SELECT syntax; paging is LIMIT m OFFSET n, after ORDER BY (#190, #191).
@@ -446,6 +451,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 // Convert base QueryBreakdown to SnowflakeQueryBreakdown
                 result = new QueryBreakdown
                 {
+                    Comment = baseResult.Comment,
                     SelectClause = baseResult.SelectClause,
                     FromClause = baseResult.FromClause,
                     WhereClause = baseResult.WhereClause,
@@ -482,6 +488,9 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             var finishClauses = new ArrayList();
             sql = SnowflakeParserInstance.ExtractFinishClauses(sql, finishClauses);
 
+            // #257: the comment above the query, which would hide its WITH.
+            sql = SnowflakeParserInstance.TakeLeadingComments(sql, out var comment);
+
             // Parse WITH clause separately if present
             string? withClause = null;
             // Parameters are found in the whole statement, so the CTEs' count too.
@@ -501,6 +510,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             // Create the SnowflakeQueryBreakdown object
             result = new QueryBreakdown
             {
+                Comment = comment,
                 SelectClause = clauses!.SelectClause ?? new SqlExpressionClause(splitOnComma: true),
                 FromClause = clauses.FromClause ?? new SqlClause(),
                 WhereClause = clauses.WhereClause ?? new SqlExpressionClause(splitOnComma: false),

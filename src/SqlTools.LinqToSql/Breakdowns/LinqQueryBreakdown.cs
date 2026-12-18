@@ -492,6 +492,7 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
     private T CopyClausesTo<T>(T target) where T : QueryBreakdown
     {
+        target.Comment = Comment;
         CopyClause(SelectClause, target.SelectClause);
         CopyClause(FromClause, target.FromClause);
         CopyClause(WhereClause, target.WhereClause);

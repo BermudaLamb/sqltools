@@ -166,6 +166,9 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         // Parameters are found in the whole statement, so the CTEs' count too.
         var statementSql = sql;
+
+        // #257: the comment above the query, which would hide its WITH.
+        sql = parser.TakeLeadingComments(sql, out var comment);
         if (parser.TryParseWithClause(sql, out var withClause, out var mainQuery))
         {
             sql = mainQuery;
@@ -178,6 +181,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
         result = new QueryBreakdown
         {
+            Comment = comment,
             WithClause = withClause?.Trim(),
             SelectClause = clauses?.SelectClause ?? new SqlExpressionClause(splitOnComma: true),
             FromClause = clauses?.FromClause ?? new SqlClause(),

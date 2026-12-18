@@ -55,6 +55,11 @@ public abstract class SqlBreakdownBase : ISqlBreakdown
     protected abstract string GetSqlBreakdown();
 
     /// <summary>
+    /// The comment written above the statement, with its comment marks, or null for none (#257).
+    /// </summary>
+    protected virtual string? LeadingComment => null;
+
+    /// <summary>
     /// Appends a SQL fragment to an <see cref="ISqlClause"/> with the given logical operation
     /// (e.g. <c>"and"</c> / <c>"or"</c>), and optionally merges an associated comment.
     /// If the target clause is empty, the fragment is set as the clause; otherwise it is
@@ -125,6 +130,11 @@ public abstract class SqlBreakdownBase : ISqlBreakdown
                 sb.AppendLine(setup);
             }
             sb.AppendLine();
+        }
+
+        if (!string.IsNullOrWhiteSpace(LeadingComment))
+        {
+            sb.AppendLine(LeadingComment);
         }
 
         // A statement after this one needs a semicolon between them (#230).

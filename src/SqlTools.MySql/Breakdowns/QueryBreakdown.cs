@@ -218,6 +218,10 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         text = Dialect.ExtractFinishClauses(text, FinishClauses);
         RawSql = text;
 
+        // #257: the comment above the query, which would hide its WITH.
+        text = Dialect.TakeLeadingComments(text, out var comment);
+        Comment = comment;
+
         var main = text;
         if (Dialect.TryParseWithClause(text, out var withText, out var query))
         {

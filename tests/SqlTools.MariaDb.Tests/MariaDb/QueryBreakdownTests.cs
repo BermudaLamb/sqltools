@@ -241,11 +241,11 @@ public class QueryBreakdownTests
     [Test]
     public void Parse_SetStatement_IsASetupClause_WhenAWithFollowsToo()
     {
-        var query = QueryBreakdown.Parse("SET STATEMENT max_statement_time = 1 FOR WITH a AS (SELECT 1 AS n) SELECT n FROM a");
+        var query = QueryBreakdown.Parse("# quick\nSET STATEMENT max_statement_time = 1 FOR WITH a AS (SELECT 1 AS n) SELECT n FROM a");
 
         Assert.Multiple(() =>
         {
-            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "SET STATEMENT max_statement_time = 1 FOR" }));
+            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "# quick\nSET STATEMENT max_statement_time = 1 FOR" }));
             Assert.That(query.GetWithClauseValue(), Is.EqualTo("a AS (SELECT 1 AS n)"));
             Assert.That(query.SelectClause.Clause, Is.EqualTo("n"));
         });

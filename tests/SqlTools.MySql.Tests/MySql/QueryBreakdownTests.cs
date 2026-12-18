@@ -29,6 +29,7 @@ public class QueryBreakdownTests
     }
 
     [TestCase("CREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND")]
+    [TestCase("# mine\nCREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND")]
     [TestCase("create definer = `a`@`b` function f() RETURNS INT RETURN (SELECT 1)")]
     public void TryParse_AStoredProgram_IsNotItsBodysQuery(string sql)
     {

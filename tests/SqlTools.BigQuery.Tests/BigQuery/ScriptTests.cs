@@ -77,7 +77,7 @@ public class ScriptTests
             }));
             Assert.That(((BlockBreakdown)block.Statements[3]).Statements[0], Is.InstanceOf<ProcedureBreakdown>());
             Assert.That(block.IsUsingExceptionSection, Is.False);
-            Assert.That(Written(block), Does.StartWith("work: BEGIN\n     DECLARE x INT64;\n     SELECT\n          -- first\n"));
+            Assert.That(Written(block), Does.StartWith("work: BEGIN\n     DECLARE x INT64;\n     -- first\n     SELECT\n"));
             Assert.That(Written(block), Does.EndWith("     BEGIN\n          CALL d.p();\n     END;\n     IF x = 1 THEN SELECT 1; END IF;\nEND work\n"));
         });
     }
@@ -110,7 +110,7 @@ public class ScriptTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(((QueryBreakdown)block.Statements[0]).SelectClause.Comment, Is.EqualTo("-- before"));
+            Assert.That(((QueryBreakdown)block.Statements[0]).Comment, Is.EqualTo("-- before"));
             Assert.That(Written(block), Does.EndWith("     -- after\nEND\n"));
         });
     }

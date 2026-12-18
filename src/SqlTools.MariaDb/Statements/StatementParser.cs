@@ -29,12 +29,18 @@ public class StatementParser : MySqlStatementParser
     public override string ExtractSetupClauses(string sql, List<string> setupClauses)
     {
         ArgumentNullException.ThrowIfNull(setupClauses);
-        if (MariaDbText.TrySplitSetStatement(sql, out var settings, out var statement))
+        var code = TakeLeadingComments(sql, out var comment);
+        if (MariaDbText.TrySplitSetStatement(code, out var settings, out var statement))
         {
-            setupClauses.Add($"SET STATEMENT {settings} FOR");
+            // #257: a comment above it stays there.
+            var above = comment is null ? string.Empty : $"{comment}\n";
+            setupClauses.Add($"{above}SET STATEMENT {settings} FOR");
             return statement;
         }
 
-        return StoredProgram.IsMatch(sql) ? sql : base.ExtractSetupClauses(sql, setupClauses);
+        return base.ExtractSetupClauses(sql, setupClauses);
     }
+
+    /// <inheritdoc/>
+    protected override bool IsWholeStatement(string sql) => StoredProgram.IsMatch(sql);
 }

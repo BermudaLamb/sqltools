@@ -72,4 +72,32 @@ public class ParsedCteTests
             Assert.That(OneLine(query.GetSql()), Is.EqualTo(View));
         });
     }
+
+    [Test]
+    public void Parse_CommentsAroundSetup_StayWithWhatTheyAreAbove()
+    {
+        // #257: a comment above DECLARE stopped the query from being read.
+        var query = QueryBreakdown.Parse("-- top; really\nDECLARE @a INT = 1;\n-- main\nSELECT n FROM x WHERE n = @a");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.SetupClauses, Is.EqualTo(new[] { "-- top; really\nDECLARE @a INT = 1;" }));
+            Assert.That(query.Comment, Is.EqualTo("-- main"));
+            Assert.That(query.GetSql(includeSetupFinish: false), Does.StartWith("-- main").And.Not.Contain("DECLARE"));
+            Assert.That(QueryBreakdown.Parse(query.GetSql()).SetupClauses, Is.EqualTo(query.SetupClauses));
+        });
+    }
+
+    [TestCase("-- top\n;WITH a AS (SELECT 1 AS n) SELECT n FROM a")]
+    [TestCase(";-- top\nWITH a AS (SELECT 1 AS n) SELECT n FROM a")]
+    public void Parse_SemicolonBesideTheComment_IsLeftOut(string sql)
+    {
+        var query = QueryBreakdown.Parse(sql);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.Comment, Is.EqualTo("-- top"));
+            Assert.That(query.GetWithClauseValue(), Is.EqualTo("a AS (SELECT 1 AS n)"));
+        });
+    }
 }

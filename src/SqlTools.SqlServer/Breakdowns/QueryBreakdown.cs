@@ -134,6 +134,15 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     public IReadOnlyList<IWithClause> WithClauses => _withClauses.AsReadOnly();
 
     /// <summary>
+    /// Gets or sets the comment above the query, with its comment marks, as in <c>-- Orders by month</c> (#257). It's
+    /// written before the WITH or SELECT; each clause has a comment of its own.
+    /// </summary>
+    public string? Comment { get; set; }
+
+    /// <inheritdoc/>
+    protected override string? LeadingComment => Comment;
+
+    /// <summary>
     /// Gets or sets the WITH clause string for backward compatibility with parsing.
     /// </summary>
     protected internal string? WithClause { get; set; }
@@ -1441,6 +1450,9 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
             var finishClauses = new ArrayList();
             sql = parser.ExtractFinishClauses(sql, finishClauses);
 
+            // #257: the comment above the query, which would hide its WITH.
+            sql = parser.TakeLeadingComments(sql, out var comment);
+
             // Parameters are found in the whole statement, so the CTEs' count too.
             var statementSql = sql;
 
@@ -1460,6 +1472,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
             // Create the QueryBreakdown object
             result = new QueryBreakdown
             {
+                Comment = comment,
                 WithClause = withClause?.Trim(),
                 SelectClause = clauses!.SelectClause ?? new SqlExpressionClause(splitOnComma: true),
                 FromClause = clauses.FromClause ?? new SqlClause(),

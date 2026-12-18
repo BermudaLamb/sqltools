@@ -40,14 +40,15 @@ public class StatementParser : SqlServerStatementParser
         @"^\s*CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:AGGREGATE\s+)?(?:PROCEDURE|FUNCTION|TRIGGER|EVENT)\b", Options, RegexDefaults.MatchTimeout);
 
     /// <summary>
-    /// Takes off the statements before the SELECT, such as SET. A stored program isn't one of them: a SELECT in its
-    /// body isn't the query, so <c>CREATE PROCEDURE p() BEGIN SELECT 1; END</c> is left whole (#214).
+    /// A stored program isn't setup for the SELECT in its body, so <c>CREATE PROCEDURE p() BEGIN SELECT 1; END</c> is
+    /// left whole (#214).
     /// </summary>
     /// <param name="sql">The SQL.</param>
-    /// <param name="setupClauses">Where the setup statements go.</param>
-    /// <returns>The SQL from its SELECT on.</returns>
-    public override string ExtractSetupClauses(string sql, List<string> setupClauses)
-        => StoredProgram.IsMatch(sql) ? sql : base.ExtractSetupClauses(sql, setupClauses);
+    /// <returns>True for a stored program.</returns>
+    protected override bool IsWholeStatement(string sql) => StoredProgram.IsMatch(sql);
+
+    /// <inheritdoc/>
+    protected override int EndOfComment(string sql, int start) => MySqlText.CommentEnd(sql, start, ReadsMariaDbComments);
 
     /// <summary>
     /// Removes MySQL's comments and extra white space. Strings and backtick names are left as they are (#220).

@@ -141,9 +141,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         var verb = tokens.Find(token => token.Depth == 0 && token.Text is "SELECT" or "INSERT" or "REPLACE" or "UPDATE" or "DELETE");
         if (!verb.Is("SELECT") || !(tokens[0].Is("SELECT") || tokens[0].Is("WITH"))) return null;
 
-        var before = SqliteParsing.Clause(text[..tokens[0].Start]);
-        text = text[tokens[0].Start..];
-        var query = new QueryBreakdown();
+        text = SqliteParser.TakeLeadingComments(text, out var comment);
+        var query = new QueryBreakdown { Comment = comment };
         SqliteParser.ExtractParameters(query.Parameters, text);
         query.ListParsedParameters(query.Parameters.Keys);
         if (SqliteParser.TryParseWithClause(text, out var cte, out var main))
@@ -155,14 +154,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         if (!SqliteParser.TryParseSelectStatement(text, out var clauses, out _)) return null;
 
         query.ApplyClauses(clauses);
-        AddComment(query.SelectClause, before.Comment);
         return query;
     }
-
-    private static void AddComment(ISqlClause clause, string? comment)
-    {
-        if (string.IsNullOrWhiteSpace(comment)) return;
-        clause.Comment = SqlUtils.JoinComments([clause.Comment, comment]);
-    }
-
 }

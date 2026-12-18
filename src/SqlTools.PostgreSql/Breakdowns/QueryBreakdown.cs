@@ -233,6 +233,10 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             var finishClauses = new ArrayList();
             sql = parser.ExtractFinishClauses(sql, finishClauses);
 
+            // #257: the comment above the query, which would hide its WITH.
+            var rawSql = sql;
+            sql = parser.TakeLeadingComments(sql, out var comment);
+
             // #206: the CTEs are kept as text, so they can be written back.
             parser.TryParseWithClause(sql, out var withClause, out var mainQuery);
 
@@ -244,6 +248,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
             result = new QueryBreakdown
             {
+                Comment = comment,
                 WithClause = withClause?.Trim(),
                 SelectClause = clauses?.SelectClause ?? new SqlExpressionClause(splitOnComma: true),
                 FromClause = clauses?.FromClause ?? new SqlClause(),
@@ -255,7 +260,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 FetchClause = clauses?.FetchClause ?? new RowCountClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses,
-                RawSql = sql
+                RawSql = rawSql
             };
 
             // Extract parameters using PostgreSQL parser
