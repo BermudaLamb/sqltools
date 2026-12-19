@@ -51,6 +51,8 @@
     <InternalsVisibleTo Include="SqlTools.SqlServer" />
     <InternalsVisibleTo Include="SqlTools.PostgreSql" />
     <InternalsVisibleTo Include="SqlTools.Oracle" />
+    <!-- #233: the C# writer finds the strings that span lines with SqlTextSpans, as IndentBlock does. -->
+    <InternalsVisibleTo Include="SqlTools.LinqToSql" />
   </ItemGroup>
 
 </Project>

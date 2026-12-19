@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
@@ -100,7 +101,8 @@ internal static class CSharpCode
     /// <summary>
     /// A text value: a string literal of any kind (regular, verbatim or raw), or literals joined with +.
     /// A verbatim string that starts on a new line is read with its indent taken off, as a raw string
-    /// is (#192). Null when it isn't one.
+    /// is (#192), unless a string in its SQL spans lines: those lines are part of that value (#233).
+    /// Null when it isn't one.
     /// </summary>
     internal static string? Text(ExpressionSyntax expression) => expression switch
     {
@@ -114,9 +116,13 @@ internal static class CSharpCode
     private static string LiteralText(SyntaxToken token)
     {
         var value = token.ValueText;
-        return token.Text.StartsWith("@\"", StringComparison.Ordinal) && (value.StartsWith('\n') || value.StartsWith("\r\n", StringComparison.Ordinal))
-            ? string.Join('\n', CsText.Dedent(value))
-            : value;
+        if (!token.Text.StartsWith("@\"", StringComparison.Ordinal)
+            || !(value.StartsWith('\n') || value.StartsWith("\r\n", StringComparison.Ordinal)))
+        {
+            return value;
+        }
+
+        return CsText.HasTextOverLines(value, SqlTextRules.None) ? value.Trim() : string.Join('\n', CsText.Dedent(value));
     }
 
     /// <summary>

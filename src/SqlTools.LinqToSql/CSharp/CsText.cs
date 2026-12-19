@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
@@ -112,10 +113,17 @@ internal static class CsText
     /// <summary>
     /// Text as a C# literal for a clause (#192): in quotes when it's one plain line, <c>@"…"</c> when
     /// that line has a quote or backslash, else a verbatim string that starts on a new line, its lines
-    /// indented under the code that holds it. Quotes inside a verbatim string are doubled.
+    /// indented under the code that holds it. Quotes inside a verbatim string are doubled. Text with a
+    /// string or quoted name that spans lines is written exactly as it is, on the same line as the code,
+    /// because an indent would change that value (#233).
     /// </summary>
-    internal static string Clause(string text, string indent)
+    internal static string Clause(string text, string indent, SqlTextRules rules)
     {
+        if (HasTextOverLines(text, rules))
+        {
+            return Verbatim(text.Trim());
+        }
+
         var lines = Dedent(text);
         if (lines.Count == 1)
         {
@@ -130,6 +138,10 @@ internal static class CsText
     }
 
     private static string Verbatim(string value) => "@\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
+    /// <summary>Whether a string or a quoted name in the SQL spans lines, so moving its lines would change it (#233).</summary>
+    internal static bool HasTextOverLines(string sql, SqlTextRules rules) =>
+        sql.Contains('\n') && SqlTextSpans.Find(sql, rules).Any(span => !span.IsComment && sql.IndexOf('\n', span.Start, span.End - span.Start) >= 0);
 
     /// <summary>Text's lines, with blank lines at the ends dropped and the indent they share taken off.</summary>
     internal static List<string> Dedent(string text)

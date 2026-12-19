@@ -122,8 +122,9 @@ public static class QueryCSharp
     {
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
+        var rules = TextRules(query);
         // #75, #170, #178, #179, #180: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
-        var orderBy = OrderByText.Columns(query.OrderByClause.Clause ?? string.Empty, TextRules(query));
+        var orderBy = OrderByText.Columns(query.OrderByClause.Clause ?? string.Empty, rules);
         var usings = $"using {query.GetType().Namespace};\n";
         if (orderBy?.Exists(c => c.Direction == SortDirection.Descending) == true)
         {
@@ -134,7 +135,7 @@ public static class QueryCSharp
         var arguments = new List<string>();
         void Argument(string name, string? clause)
         {
-            if (!string.IsNullOrWhiteSpace(clause)) arguments.Add($"{indent}{name}: {CsText.Clause(clause, indent)}");
+            if (!string.IsNullOrWhiteSpace(clause)) arguments.Add($"{indent}{name}: {CsText.Clause(clause, indent, rules)}");
         }
 
         Argument("selectClause", query.SelectClause.Clause);
@@ -145,7 +146,7 @@ public static class QueryCSharp
         var lines = new List<string>();
         void Set(string property, string? clause)
         {
-            if (!string.IsNullOrWhiteSpace(clause)) lines.Add($"query.{property} = {CsText.Clause(clause, string.Empty)};");
+            if (!string.IsNullOrWhiteSpace(clause)) lines.Add($"query.{property} = {CsText.Clause(clause, string.Empty, rules)};");
         }
 
         // #236: a whole number as one, and anything else, such as @skip, as text.
@@ -185,7 +186,7 @@ public static class QueryCSharp
         {
             // #237: a line for each column, with its direction.
             lines.AddRange(orderBy.Select(c =>
-                $"query.OrderByClause.Add({CsText.Clause(c.Column, string.Empty)}{(c.Direction == SortDirection.Descending ? ", SortDirection.Descending" : string.Empty)});"));
+                $"query.OrderByClause.Add({CsText.Clause(c.Column, string.Empty, rules)}{(c.Direction == SortDirection.Descending ? ", SortDirection.Descending" : string.Empty)});"));
         }
 
         SetRows("OffsetClause", query.OffsetClause.Clause);
@@ -194,7 +195,7 @@ public static class QueryCSharp
         // CTEs added in code, or a parsed query's, read from its WITH text.
         foreach (var cte in LinqWriter.Ctes(query))
         {
-            lines.Add($"query.AddWithClause({CsText.String(cte.Name)}, {CsText.Clause(cte.Text, string.Empty)});");
+            lines.Add($"query.AddWithClause({CsText.String(cte.Name)}, {CsText.Clause(cte.Text, string.Empty, rules)});");
         }
 
         foreach (var (name, value) in query.Parameters)

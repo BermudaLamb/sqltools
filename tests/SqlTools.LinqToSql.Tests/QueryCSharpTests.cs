@@ -414,6 +414,66 @@ public class QueryCSharpTests
         });
     }
 
+    private static IEnumerable<TestCaseData> TextOverLines()
+    {
+        TestCaseData Case(string dialect, Func<string, SqlServerQuery> parse, string where) =>
+            new TestCaseData(parse, where).SetArgDisplayNames(dialect);
+
+        yield return Case("SQL Server", SqlServerQuery.Parse, "a = 'x\n  y'");
+        yield return Case("SQL Server, a quoted name", SqlServerQuery.Parse, "\"a\n  b\" = 1");
+        yield return Case("PostgreSQL", SqlTools.Breakdowns.PostgreSql.QueryBreakdown.Parse, "a = $$it's\n  y$$");
+        yield return Case("Snowflake", sql => SqlTools.Breakdowns.Snowflake.QueryBreakdown.Parse(sql), "a = 'it\\'s\n  y'");
+        yield return Case("Oracle", SqlTools.Breakdowns.Oracle.QueryBreakdown.Parse, "a = q'[x\n  y]'");
+        yield return Case("MySQL", SqlTools.Breakdowns.MySql.QueryBreakdown.Parse, "a = \"it\\\"s\n  y\"");
+        yield return Case("MariaDB", SqlTools.Breakdowns.MariaDb.QueryBreakdown.Parse, "a = 'it\\'s\n  y'");
+        yield return Case("SQLite", SqlTools.Breakdowns.Sqlite.QueryBreakdown.Parse, "a = 'x\n  y'");
+    }
+
+    [TestCaseSource(nameof(TextOverLines))]
+    public void Text_over_lines_is_the_same_in_QueryBreakdown_code(Func<string, SqlServerQuery> parse, string where)
+    {
+        // #233: the lines inside a string are part of its value, so no indent is added to them or taken off.
+        var code = parse($"SELECT id FROM t WHERE {where}").ToQueryBreakdownCode();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain($"    whereClause: @\"{where.Replace("\"", "\"\"")}\""));
+            Assert.That(QueryBreakdownCode.Parse(code).WhereClause.Clause, Is.EqualTo(where));
+        });
+    }
+
+    [Test]
+    public void Text_over_lines_is_the_same_in_every_clause_of_QueryBreakdown_code()
+    {
+        const string text = "'x\n  y'";
+        var query = new SqlServerQuery($"{text} AS a,\n    b", "t");
+        query.GroupByClause.Clause = $"b, {text}";
+        query.HavingClause.Clause = $"MAX(c) = {text}";
+        query.OrderByClause.Clause = $"COALESCE(b, {text}) DESC";
+        query.AddWithClause("r", $"SELECT {text} AS d");
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code.Split(text), Has.Length.EqualTo(6), code);
+            Assert.That(read.SelectClause.Clause, Is.EqualTo(query.SelectClause.Clause));
+            Assert.That(read.GroupByClause.Clause, Is.EqualTo(query.GroupByClause.Clause));
+            Assert.That(read.HavingClause.Clause, Is.EqualTo(query.HavingClause.Clause));
+            Assert.That(read.OrderByClause.Clause, Is.EqualTo(query.OrderByClause.Clause));
+            Assert.That(read.GetSql(), Does.Contain(text));
+        });
+    }
+
+    [Test]
+    public void A_verbatim_string_on_a_new_line_keeps_text_over_lines_when_read()
+    {
+        var read = QueryBreakdownCode.Parse("var query = new QueryBreakdown(\"a\", \"t\", @\"\n        a = 'x\n        y'\");");
+
+        Assert.That(read.WhereClause.Clause, Is.EqualTo("a = 'x\n        y'"));
+    }
+
     [TestCase("a", "a")]
     [TestCase("a ASC, b desc", "a, b DESC")]
     [TestCase("COALESCE(a, b) DESC, 'x, y DESC'", "COALESCE(a, b) DESC, 'x, y DESC'")]
