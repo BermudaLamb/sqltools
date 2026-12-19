@@ -148,7 +148,7 @@ public class CommandVisitor : IVisitor<string>
     /// </summary>
     /// <param name="dateTimeLiteral">The DateTime literal expression to convert.</param>
     /// <returns>A SQL datetime literal string enclosed in single quotes.</returns>
-    public string VisitDateTimeLiteralExpression(DateTimeLiteralExpression dateTimeLiteral)
+    public virtual string VisitDateTimeLiteralExpression(DateTimeLiteralExpression dateTimeLiteral)
     {
         return dateTimeLiteral.Value.TimeOfDay == TimeSpan.Zero
             ? $"'{dateTimeLiteral.Value:yyyy-MM-dd}'"

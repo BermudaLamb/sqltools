@@ -1,3 +1,5 @@
+using System.Globalization;
+using SqlTools.SqlBreakdown.Expressions.Literals;
 using SqlServerCommandVisitor = SqlTools.Visitors.SqlServer.CommandVisitor;
 
 namespace SqlTools.Visitors.Oracle;
@@ -24,6 +26,21 @@ public class CommandVisitor : SqlServerCommandVisitor
     {
         ArgumentNullException.ThrowIfNull(parameterName);
         return $":{parameterName.TrimStart('@', ':')}";
+    }
+
+    /// <summary>
+    /// Writes a date as <c>DATE '2024-07-01'</c>, and one with a time as <c>TIMESTAMP '2024-07-01 10:30:00.000'</c>
+    /// (#228). Oracle reads a plain string with the session's date format, which is usually another one.
+    /// </summary>
+    /// <param name="dateTimeLiteral">The date.</param>
+    /// <returns>The literal.</returns>
+    public override string VisitDateTimeLiteralExpression(DateTimeLiteralExpression dateTimeLiteral)
+    {
+        ArgumentNullException.ThrowIfNull(dateTimeLiteral);
+        var value = dateTimeLiteral.Value;
+        return value.TimeOfDay == TimeSpan.Zero
+            ? string.Create(CultureInfo.InvariantCulture, $"DATE '{value:yyyy-MM-dd}'")
+            : string.Create(CultureInfo.InvariantCulture, $"TIMESTAMP '{value:yyyy-MM-dd HH:mm:ss.fff}'");
     }
 
     // Booleans stay 1 and 0: Oracle SQL before 23ai has no BOOLEAN type. Strings double their quotes, and a
