@@ -51,14 +51,12 @@ public class QueryCollectionAnalysisHelperTests
             Is.EquivalentTo(new[] { "Users", "Orders", "dbo.Orders" }));
     }
 
-    // The extraction is best-effort (as its docs say): it splits on commas only,
-    // so a table brought in by JOIN isn't listed. Pinned as it is today.
     [Test]
-    public void GetUniqueTableReferences_ListsOnlyTheFirstTableOfAJoin()
+    public void GetUniqueTableReferences_ListsJoinedTables()
     {
         var queries = new[] { Query("u.id", "Users u JOIN Orders o ON o.user_id = u.id") };
 
-        Assert.That(QueryCollectionAnalysisHelper.GetUniqueTableReferences(queries), Is.EqualTo(new[] { "Users" }));
+        Assert.That(QueryCollectionAnalysisHelper.GetUniqueTableReferences(queries), Is.EqualTo(new[] { "Users", "Orders" }));
     }
 
     [Test]

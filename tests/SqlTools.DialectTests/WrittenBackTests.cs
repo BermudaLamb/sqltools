@@ -86,6 +86,11 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
     [Test]
     public void GetSql_NoCommentAboveTheQuery_WritesNone()
         => Assert.That(OneLine(Dialect.Parse("SELECT id FROM t").GetSql()), Is.EqualTo("SELECT id FROM t"));
+    [TestCase("a, b", 2)]
+    [TestCase("a x JOIN b y ON y.id = x.id LEFT JOIN c ON c.id = y.id", 3)]
+    [TestCase("a x JOIN a y ON y.id = x.id", 1)]
+    public void GetTableNames_JoinsAndLists_EachTableOnce(string from, int count)
+        => Assert.That(Dialect.Parse($"SELECT x.id FROM {from} WHERE 1 = 1").GetTableNames(), Has.Count.EqualTo(count));
 
     [Test]
     public void GetSql_DropAfterTheQuery_EachStatementEndsWithASemicolon()

@@ -10,8 +10,6 @@ namespace SqlTools.Breakdowns.SqlServer;
 /// </remarks>
 public static class QueryCollectionAnalysisHelper
 {
-    private static readonly string[] TableAliasSeparators = { " AS ", " " };
-
     /// <summary>
     /// Gets the total number of columns selected across all queries.
     /// </summary>
@@ -29,26 +27,14 @@ public static class QueryCollectionAnalysisHelper
     /// Gets all unique table names referenced across all queries.
     /// </summary>
     /// <remarks>
-    /// This provides a quick overview of which tables are being queried.
-    /// Note: This is a best-effort extraction and may not capture all table references,
-    /// especially in complex subqueries or with aliasing.
+    /// This provides a quick overview of which tables are being queried: those in each query's FROM, as
+    /// <see cref="QueryBreakdown.GetTableNames"/> gives them. A table that's only in a WHERE or SELECT subquery isn't there.
     /// </remarks>
     /// <param name="queries">The queries to inspect.</param>
     /// <returns>List of unique table names.</returns>
     public static IEnumerable<string> GetUniqueTableReferences(IEnumerable<QueryBreakdown> queries)
     {
-        var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        var tableNames = queries
-            .Where(q => !string.IsNullOrWhiteSpace(q.FromClause?.Clause))
-            .SelectMany(q => ExtractTableNames(q.FromClause!.Clause!));
-
-        foreach (var table in tableNames)
-        {
-            tables.Add(table);
-        }
-
-        return tables;
+        return new HashSet<string>(queries.SelectMany(q => q.GetTableNames()), StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -212,37 +198,6 @@ public static class QueryCollectionAnalysisHelper
             }
 
             yield return (paramName, lastValue, queriesUsing, queryList.Count);
-        }
-    }
-
-    /// <summary>
-    /// Extracts table names from a FROM clause on a best-effort basis.
-    /// </summary>
-    /// <param name="fromClause">The FROM clause text.</param>
-    /// <returns>The table names referenced by the clause.</returns>
-    private static IEnumerable<string> ExtractTableNames(string fromClause)
-    {
-        if (string.IsNullOrWhiteSpace(fromClause))
-        {
-            yield break;
-        }
-
-        // Simple extraction: split by comma and clean up aliases
-        var parts = fromClause.Split(',');
-        foreach (var part in parts)
-        {
-            var trimmed = part.Trim();
-
-            // Remove alias (assuming format: table AS alias or table alias)
-            var tokens = trimmed.Split(TableAliasSeparators, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length > 0)
-            {
-                var tableName = tokens[0].Trim();
-                if (!string.IsNullOrWhiteSpace(tableName))
-                {
-                    yield return tableName;
-                }
-            }
         }
     }
 }

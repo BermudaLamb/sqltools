@@ -916,6 +916,13 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     public string GetSQL(bool includeSetupFinish = true) => GetSql(includeSetupFinish);
 
     /// <summary>
+    /// Gets the names of the tables in the FROM clause, each once (#253): those in its comma list, its joins and its
+    /// subqueries.
+    /// </summary>
+    /// <returns>The names as written, without their aliases.</returns>
+    public IReadOnlyList<string> GetTableNames() => SqlUtils.TableNames(FromClause.Clause, TextRules);
+
+    /// <summary>
     /// Merges another query breakdown into this one.
     /// </summary>
     /// <param name="query">The query to merge.</param>

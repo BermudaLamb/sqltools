@@ -59,6 +59,17 @@ public static partial class SqlUtils
         return code.ToString();
     }
 
+    /// <summary>
+    /// The names of the tables in a FROM clause, each once, as first written (#253): those in its comma list, its
+    /// joins, and the FROM clauses of its subqueries. A CTE's name counts as a table, and so does a function's. The
+    /// tables of another query after UNION, INTERSECT or EXCEPT aren't in this FROM.
+    /// </summary>
+    /// <param name="fromClause">The FROM clause, without its keyword.</param>
+    /// <param name="rules">What the dialect's strings and comments have beyond standard SQL.</param>
+    /// <returns>The names, without their aliases.</returns>
+    public static IReadOnlyList<string> TableNames(string? fromClause, SqlTextRules rules = SqlTextRules.None)
+        => string.IsNullOrWhiteSpace(fromClause) ? [] : new TableNameReader(fromClause, rules).Read();
+
     // Text that isn't marked as a comment stays on the line, where it's still part of the comment before it.
     private static bool NeedsLineBreak(string before, string next)
         => (next.StartsWith("--", StringComparison.Ordinal) || next.StartsWith("/*", StringComparison.Ordinal) || next.StartsWith('#'))
