@@ -28,3 +28,8 @@ public class WrittenBackTests : WrittenBackTests<SqliteDialect>
 public class FormatAndCloneTests : FormatAndCloneTests<SqliteDialect>
 {
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<SqliteDialect>
+{
+}

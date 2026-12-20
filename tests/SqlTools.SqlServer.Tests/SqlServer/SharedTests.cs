@@ -28,3 +28,8 @@ public class WrittenBackTests : WrittenBackTests<SqlServerDialect>
 public class FormatAndCloneTests : FormatAndCloneTests<SqlServerDialect>
 {
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<SqlServerDialect>
+{
+}

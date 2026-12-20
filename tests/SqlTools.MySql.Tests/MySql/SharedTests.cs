@@ -28,3 +28,8 @@ public class WrittenBackTests : WrittenBackTests<MySqlDialect>
 public class FormatAndCloneTests : HashCommentFormatTests<MySqlDialect>
 {
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<MySqlDialect>
+{
+}

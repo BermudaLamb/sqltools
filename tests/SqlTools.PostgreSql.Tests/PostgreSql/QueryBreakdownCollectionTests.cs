@@ -223,6 +223,24 @@ public class QueryBreakdownCollectionTests
         Assert.That(result, Is.True);
     }
 
+    [TestCase("SELECT 'a;b' AS x FROM t")]
+    [TestCase("SELECT $$a;b$$ AS x FROM t")]
+    [TestCase("SELECT $tag$a;'b$tag$ AS x FROM t")]
+    [TestCase(@"SELECT E'a\';b' AS x FROM t")]
+    [TestCase("SELECT id AS \"a;b\" FROM t")]
+    public void ParseBatch_SemicolonInAString_EndsNoStatement(string first)
+    {
+        // #239: the batch was split at every semicolon.
+        var result = _collection.ParseBatch($"{first}; SELECT id FROM u");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result, Is.True);
+            Assert.That(_collection.QueryBreakdowns, Has.Count.EqualTo(2));
+            Assert.That(_collection.QueryBreakdowns[0].SelectClause?.Clause, Does.Contain(";"));
+        }
+    }
+
     #endregion
 
     #region Complex Query Tests

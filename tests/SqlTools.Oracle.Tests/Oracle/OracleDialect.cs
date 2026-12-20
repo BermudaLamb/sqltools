@@ -1,4 +1,5 @@
 using SqlTools.DialectTests;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.Oracle.Tests.Oracle;
 
@@ -8,6 +9,15 @@ public class OracleDialect : Dialect
     public override Breakdowns.SqlServer.QueryBreakdown Create() => new Breakdowns.Oracle.QueryBreakdown();
 
     public override Breakdowns.SqlServer.QueryBreakdown Parse(string sql) => Breakdowns.Oracle.QueryBreakdown.Parse(sql);
+
+    public override SqlBreakdownCollection CreateCollection() => new Breakdowns.Oracle.QueryBreakdownCollection();
+
+    public override SqlBreakdownCollection ParseScript(string script)
+    {
+        var collection = new Breakdowns.Oracle.QueryBreakdownCollection();
+        collection.ParseScript(script);
+        return collection;
+    }
 
     public override string Column => "\"t\".\"id\"";
 

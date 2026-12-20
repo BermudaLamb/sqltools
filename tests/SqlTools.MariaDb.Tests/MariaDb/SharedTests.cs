@@ -28,3 +28,8 @@ public class WrittenBackTests : WrittenBackTests<MariaDbDialect>
 public class FormatAndCloneTests : HashCommentFormatTests<MariaDbDialect>
 {
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<MariaDbDialect>
+{
+}

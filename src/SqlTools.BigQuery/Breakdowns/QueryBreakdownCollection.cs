@@ -1,5 +1,6 @@
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.BigQuery;
 using Analysis = SqlTools.Breakdowns.SqlServer.QueryCollectionAnalysisHelper;
 using UsageRecord = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
@@ -31,6 +32,16 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// Gets the collection's queries, in order.
     /// </summary>
     public IReadOnlyList<QueryBreakdown> QueryBreakdowns => [.. Breakdowns.OfType<QueryBreakdown>()];
+
+    /// <summary>
+    /// Gets ";", which ends a statement in BigQuery: it has no GO (#239).
+    /// </summary>
+    protected override string DefaultSeparator => ";";
+
+    /// <summary>
+    /// Gets GoogleSQL's rules for strings and comments.
+    /// </summary>
+    protected override SqlTextRules TextRules => BigQueryText.Rules;
 
     /// <inheritdoc />
     public int QueryCount => QueryBreakdowns.Count;

@@ -38,6 +38,11 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     public IReadOnlyList<QueryBreakdown> QueryBreakdowns => Breakdowns.OfType<QueryBreakdown>().ToList().AsReadOnly();
 
     /// <summary>
+    /// Gets ";", which ends a statement in Oracle: it has no GO (#239).
+    /// </summary>
+    protected override string DefaultSeparator => ";";
+
+    /// <summary>
     /// Splits an Oracle script into its statements, trimmed and without the <c>;</c> or <c>/</c> line that ends them.
     /// A stored PL/SQL unit (<c>CREATE PROCEDURE</c> and the like) ends only at a <c>/</c> line or the script's end.
     /// </summary>

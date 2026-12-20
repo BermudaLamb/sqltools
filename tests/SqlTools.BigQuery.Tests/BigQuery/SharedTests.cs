@@ -35,3 +35,8 @@ public class FormatAndCloneTests : HashCommentFormatTests<BigQueryDialect>
         Assert.That(Lines(query.GetFormattedSql()), Does.Contain("my-project.sales.orders").And.Contain("id - 1"));
     }
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<BigQueryDialect>
+{
+}

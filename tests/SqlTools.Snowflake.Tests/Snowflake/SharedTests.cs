@@ -28,3 +28,8 @@ public class WrittenBackTests : WrittenBackTests<SnowflakeDialect>
 public class FormatAndCloneTests : FormatAndCloneTests<SnowflakeDialect>
 {
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<SnowflakeDialect>
+{
+}

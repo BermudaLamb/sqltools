@@ -1,4 +1,5 @@
 using SqlTools.Breakdowns.SqlServer;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.DialectTests;
 
@@ -43,4 +44,13 @@ public abstract class Dialect
 
     /// <summary>Strings in the dialect's own forms over several lines. Every dialect is also tested with plain ones.</summary>
     public abstract IEnumerable<string> LongStrings { get; }
+
+    /// <summary>A new, empty collection of the dialect's statements (#239).</summary>
+    public abstract SqlBreakdownCollection CreateCollection();
+
+    /// <summary>A collection of a script's statements, split the way the dialect's collection splits one (#239).</summary>
+    public abstract SqlBreakdownCollection ParseScript(string script);
+
+    /// <summary>What the dialect's collection writes between statements: GO, or the ; that ends one (#239).</summary>
+    public virtual string StatementSeparator => ";";
 }

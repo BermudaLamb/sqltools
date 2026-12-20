@@ -43,6 +43,17 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, CollectionView
     /// </summary>
     public IReadOnlyList<QueryBreakdown> QueryBreakdowns => Breakdowns.OfType<QueryBreakdown>().ToList();
 
+    /// <summary>
+    /// Gets ";", which ends a statement in MySQL and MariaDB: they have no GO (#239).
+    /// </summary>
+    protected override string DefaultSeparator => ";";
+
+    /// <summary>
+    /// Gets MySQL's rules for strings and comments: a backslash in a string takes the next character with it, and
+    /// <c>#</c> starts a comment.
+    /// </summary>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments;
+
     int CollectionView.QueryCount => QueryBreakdowns.Count;
 
     int CollectionView.UniqueParameterCount => GetAllUniqueParameters().Count();

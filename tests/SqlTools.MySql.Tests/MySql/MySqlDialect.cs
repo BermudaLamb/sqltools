@@ -1,4 +1,5 @@
 using SqlTools.DialectTests;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.MySql.Tests.MySql;
 
@@ -8,6 +9,15 @@ public class MySqlDialect : Dialect
     public override Breakdowns.SqlServer.QueryBreakdown Create() => new Breakdowns.MySql.QueryBreakdown();
 
     public override Breakdowns.SqlServer.QueryBreakdown Parse(string sql) => Breakdowns.MySql.QueryBreakdown.Parse(sql);
+
+    public override SqlBreakdownCollection CreateCollection() => new Breakdowns.MySql.QueryBreakdownCollection();
+
+    public override SqlBreakdownCollection ParseScript(string script)
+    {
+        var collection = new Breakdowns.MySql.QueryBreakdownCollection();
+        collection.ParseScript(script);
+        return collection;
+    }
 
     public override string Column => "`t`.`id`";
 

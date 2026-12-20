@@ -47,15 +47,16 @@ public class QueryBreakdownCollection : QueryBreakdownCollectionBase<QueryBreakd
         }
 
         // Add all queries with GO separators
-        if (QueryBreakdownList.Count > 0)
+        var queries = QueryBreakdownList;
+        if (queries.Count > 0)
         {
-            for (int i = 0; i < QueryBreakdownList.Count; i++)
+            for (int i = 0; i < queries.Count; i++)
             {
-                var query = QueryBreakdownList[i];
+                var query = queries[i];
                 sb.Append(query.GetSql(includeSetupFinish));
 
                 // Add GO separator between queries (not after last)
-                if (i < QueryBreakdownList.Count - 1)
+                if (i < queries.Count - 1)
                 {
                     sb.AppendLine();
                     sb.AppendLine("GO");

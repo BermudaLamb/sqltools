@@ -35,6 +35,11 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, IView
     public IReadOnlyList<QueryBreakdown> QueryBreakdowns => Breakdowns.OfType<QueryBreakdown>().ToList();
 
     /// <summary>
+    /// Gets ";", which ends a statement in SQLite: it has no GO (#239).
+    /// </summary>
+    protected override string DefaultSeparator => ";";
+
+    /// <summary>
     /// Splits a script into its statements, trimmed and without the semicolons that end them. A semicolon in a
     /// string, a comment or a trigger's body ends none.
     /// </summary>

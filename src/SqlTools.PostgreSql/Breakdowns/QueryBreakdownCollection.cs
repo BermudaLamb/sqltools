@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.PostgreSql;
 
@@ -14,14 +15,11 @@ namespace SqlTools.Breakdowns.PostgreSql;
 /// </remarks>
 public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQueryBreakdownCollectionView
 {
-    private readonly List<QueryBreakdown> _queryBreakdowns;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="QueryBreakdownCollection"/> class for PostgreSQL.
     /// </summary>
     public QueryBreakdownCollection() : base()
     {
-        _queryBreakdowns = [];
     }
 
     /// <summary>
@@ -31,13 +29,21 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     public QueryBreakdownCollection(IEnumerable<QueryBreakdown> queryBreakdowns)
         : base(queryBreakdowns?.Cast<ISqlBreakdown>() ?? Enumerable.Empty<ISqlBreakdown>())
     {
-        _queryBreakdowns = queryBreakdowns?.ToList() ?? [];
     }
 
     /// <summary>
     /// Gets the collection of QueryBreakdown objects.
     /// </summary>
-    public IReadOnlyList<QueryBreakdown> QueryBreakdowns => _queryBreakdowns.AsReadOnly();
+    /// <remarks>
+    /// These are the breakdowns that are queries, so they can't fall out of step with the breakdowns however one is
+    /// added (#239).
+    /// </remarks>
+    public IReadOnlyList<QueryBreakdown> QueryBreakdowns => Breakdowns.OfType<QueryBreakdown>().ToList().AsReadOnly();
+
+    /// <summary>
+    /// Gets ";", which ends a statement in PostgreSQL: it has no GO (#239).
+    /// </summary>
+    protected override string DefaultSeparator => ";";
 
     /// <summary>
     /// Adds a QueryBreakdown to the collection.
@@ -47,7 +53,6 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     {
         if (queryBreakdown != null)
         {
-            _queryBreakdowns.Add(queryBreakdown);
             base.Add(queryBreakdown);
         }
     }
@@ -70,8 +75,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// <returns>True if removed; otherwise, false.</returns>
     public bool Remove(QueryBreakdown queryBreakdown)
     {
-        base.Remove(queryBreakdown);
-        return _queryBreakdowns.Remove(queryBreakdown);
+        return base.Remove(queryBreakdown);
     }
 
     /// <summary>
@@ -79,7 +83,6 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// </summary>
     public new void Clear()
     {
-        _queryBreakdowns.Clear();
         base.Clear();
     }
 
@@ -92,14 +95,15 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// <returns>The complete SQL batch as a single string.</returns>
     public string GetPostgreSqlBatch()
     {
-        if (_queryBreakdowns.Count == 0)
+        var queries = QueryBreakdowns;
+        if (queries.Count == 0)
         {
             return string.Empty;
         }
 
         var sb = new StringBuilder();
 
-        foreach (var query in _queryBreakdowns)
+        foreach (var query in queries)
         {
             var sql = query.GetSql();
             if (!string.IsNullOrEmpty(sql))
@@ -122,6 +126,10 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// <summary>
     /// Parses a batch of PostgreSQL SQL statements into a collection.
     /// </summary>
+    /// <remarks>
+    /// The batch is split at each <c>;</c> outside strings, quoted names, comments and parentheses, so one in
+    /// <c>'a;b'</c>, <c>E'a;b'</c> or <c>$$a;b$$</c> ends no statement (#239).
+    /// </remarks>
     /// <param name="sqlBatch">The SQL batch to parse.</param>
     /// <returns>True if parsing succeeded; false otherwise.</returns>
     public bool ParseBatch(string sqlBatch)
@@ -134,16 +142,10 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
         try
         {
             Clear();
-            var statements = sqlBatch.Split(';');
+            var statements = TopLevelSql.SplitStatements(sqlBatch);
 
             foreach (var statement in statements)
             {
-                var trimmedStatement = statement.Trim();
-                if (string.IsNullOrEmpty(trimmedStatement))
-                {
-                    continue;
-                }
-
                 if (QueryBreakdown.TryParse(statement, out var queryBreakdown, out _))
                 {
                     Add(queryBreakdown);
@@ -163,14 +165,14 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// </summary>
     /// <returns>Summary information for each query.</returns>
     public IEnumerable<SqlServer.QuerySummary> GetQuerySummaries()
-        => SqlServer.QueryCollectionAnalysisHelper.GetQuerySummaries(_queryBreakdowns);
+        => SqlServer.QueryCollectionAnalysisHelper.GetQuerySummaries(QueryBreakdowns);
 
     /// <summary>
     /// Gets the total number of selected columns across all queries.
     /// </summary>
     /// <returns>Total column count.</returns>
     public int GetTotalSelectedColumns()
-        => SqlServer.QueryCollectionAnalysisHelper.GetTotalSelectedColumns(_queryBreakdowns);
+        => SqlServer.QueryCollectionAnalysisHelper.GetTotalSelectedColumns(QueryBreakdowns);
 
     /// <summary>
     /// Gets all unique table names referenced across all queries.
@@ -182,7 +184,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// </remarks>
     /// <returns>List of unique table names.</returns>
     public IEnumerable<string> GetUniqueTableReferences()
-        => SqlServer.QueryCollectionAnalysisHelper.GetUniqueTableReferences(_queryBreakdowns);
+        => SqlServer.QueryCollectionAnalysisHelper.GetUniqueTableReferences(QueryBreakdowns);
 
     /// <summary>
     /// Gets parameter usage information across all queries.
@@ -190,7 +192,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// <returns>Parameter usage information.</returns>
     public IEnumerable<ParameterUsageReport> GetParameterUsageReport()
     {
-        return SqlServer.QueryCollectionAnalysisHelper.GetParameterUsage(_queryBreakdowns)
+        return SqlServer.QueryCollectionAnalysisHelper.GetParameterUsage(QueryBreakdowns)
             .Select(usage => new ParameterUsageReport
             {
                 ParameterName = usage.Name,

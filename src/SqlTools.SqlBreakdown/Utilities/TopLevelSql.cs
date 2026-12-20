@@ -104,6 +104,50 @@ public static class TopLevelSql
     }
 
     /// <summary>
+    /// Splits a script at each top-level <c>;</c>, so one in a string, a quoted name, a comment or parentheses ends no
+    /// statement (#239). Strings and comments are read by <paramref name="rules"/>, so PostgreSQL's <c>$$…$$</c> and
+    /// <c>E'…'</c> are strings too. Each statement is trimmed, without its <c>;</c>, and empty ones are left out.
+    /// </summary>
+    /// <param name="script">The script.</param>
+    /// <param name="rules">What the dialect's strings and comments have beyond standard SQL.</param>
+    /// <returns>The statements, in order.</returns>
+    internal static List<string> SplitStatements(string script, SqlTextRules rules = SqlTextRules.None)
+    {
+        ArgumentNullException.ThrowIfNull(script);
+
+        // The code has the same positions as the script, with its strings, quoted names and comments blanked out.
+        var code = SqlUtils.CodeOnly(script, rules);
+        var statements = new List<string>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < code.Length; i++)
+        {
+            switch (code[i])
+            {
+                case '(':
+                    depth++;
+                    break;
+                case ')':
+                    depth = Math.Max(depth - 1, 0);
+                    break;
+                case ';' when depth == 0:
+                    AddStatement(statements, script[start..i]);
+                    start = i + 1;
+                    break;
+            }
+        }
+
+        AddStatement(statements, script[start..]);
+        return statements;
+    }
+
+    private static void AddStatement(List<string> statements, string statement)
+    {
+        var trimmed = statement.Trim();
+        if (trimmed.Length > 0) statements.Add(trimmed);
+    }
+
+    /// <summary>
     /// <paramref name="sql"/> without a trailing <c>;</c> (or several) and the white space around it.
     /// </summary>
     /// <param name="sql">The SQL statement.</param>

@@ -117,7 +117,11 @@ public abstract class SqlBreakdownBase : ISqlBreakdown
     /// </summary>
     /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>
     /// <returns>The complete SQL query string.</returns>
-    public string GetSql(bool includeSetupFinish = true)
+    /// <remarks>
+    /// Virtual, so a collection, which holds its breakdowns as <see cref="ISqlBreakdown"/>, writes each in its own
+    /// dialect: Snowflake's own GetSql was skipped there (#239).
+    /// </remarks>
+    public virtual string GetSql(bool includeSetupFinish = true)
     {
         var sb = new StringBuilder();
 

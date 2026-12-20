@@ -1,4 +1,5 @@
 using SqlTools.DialectTests;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.Snowflake.Tests.Snowflake;
 
@@ -8,6 +9,15 @@ public class SnowflakeDialect : Dialect
     public override Breakdowns.SqlServer.QueryBreakdown Create() => new Breakdowns.Snowflake.QueryBreakdown();
 
     public override Breakdowns.SqlServer.QueryBreakdown Parse(string sql) => Breakdowns.Snowflake.QueryBreakdown.Parse(sql);
+
+    public override SqlBreakdownCollection CreateCollection() => new Breakdowns.Snowflake.QueryBreakdownCollection();
+
+    public override SqlBreakdownCollection ParseScript(string script)
+    {
+        var collection = new Breakdowns.Snowflake.QueryBreakdownCollection();
+        collection.ParseBatch(script);
+        return collection;
+    }
 
     public override string Column => "t.id";
 

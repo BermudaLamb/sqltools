@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.SqlBreakdown.Classes;
 
@@ -14,8 +15,12 @@ namespace SqlTools.SqlBreakdown.Classes;
 /// </remarks>
 public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
 {
+    private static readonly char[] LineBreaks = ['\r', '\n'];
+
     private readonly List<ISqlBreakdown> _breakdowns;
-    private string _separator = "GO";
+
+    // Null until set: the dialect's own separator then (#239).
+    private string? _separator;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SqlBreakdownCollection"/> class.
@@ -68,18 +73,35 @@ public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
 
     /// <summary>
     /// Gets or sets the separator used for splitting and combining SQL statements.
-    /// The default separator is "GO" (common in SQL Server and T-SQL).
-    /// You can set this to ";" or other separators based on your SQL dialect.
+    /// The default is the dialect's <see cref="DefaultSeparator"/>: "GO" for SQL Server and ";" for the others.
+    /// Setting it to null or white space goes back to that default.
     /// </summary>
     /// <remarks>
     /// When set, this separator will be used as the default for ParseBatch, GetCombinedSql, and GetBatchSql operations.
     /// Individual method calls can still override this default by providing an explicit separator argument.
+    /// With ";", each statement but the last ends with a semicolon, and a batch is split at each semicolon outside
+    /// strings, quoted names, comments and parentheses.
     /// </remarks>
     public string Separator
     {
-        get => _separator;
-        set => _separator = string.IsNullOrWhiteSpace(value) ? "GO" : value;
+        get => _separator ?? DefaultSeparator;
+        set => _separator = string.IsNullOrWhiteSpace(value) ? null : value;
     }
+
+    /// <summary>
+    /// Gets the separator the dialect writes between statements when <see cref="Separator"/> isn't set (#239).
+    /// </summary>
+    /// <remarks>
+    /// "GO", the batch separator of SQL Server and Sybase, which this collection has always used. The collection of
+    /// a dialect without GO overrides it with ";".
+    /// </remarks>
+    protected virtual string DefaultSeparator => "GO";
+
+    /// <summary>
+    /// Gets what the dialect's strings and comments have beyond standard SQL, so that a separator in one of them
+    /// separates nothing and a statement ending in a comment gets its semicolon on a line of its own (#239).
+    /// </summary>
+    protected virtual SqlTextRules TextRules => SqlTextRules.None;
 
     /// <summary>
     /// Adds a single SQL breakdown to the collection.
@@ -127,8 +149,8 @@ public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
     /// Parses a batch SQL statement containing multiple queries and populates the collection.
     /// </summary>
     /// <remarks>
-    /// Splits the SQL batch by the configured separator (default: GO) or provided separator argument.
-    /// The GO statement is a batch separator commonly used in SQL Server and T-SQL.
+    /// Splits the SQL batch by the configured separator (by default the dialect's: GO for SQL Server, ; for the
+    /// others) or provided separator argument. One inside a string, a quoted name or a comment separates nothing.
     /// Each parsed statement is stored as a RawSqlBreakdown in the collection.
     /// </remarks>
     /// <param name="sqlBatch">The batch SQL statement to parse.</param>
@@ -140,10 +162,10 @@ public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
 
         Clear();
 
-        var effectiveSeparator = separator ?? _separator;
+        var effectiveSeparator = separator ?? Separator;
 
         // Split by configured separator
-        var statements = SplitBySeparators(sqlBatch, effectiveSeparator);
+        var statements = SplitBySeparators(sqlBatch, effectiveSeparator, TextRules);
 
         // Create RawSqlBreakdown objects for each statement
         foreach (var statement in statements)
@@ -170,17 +192,27 @@ public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
             return string.Empty;
         }
 
-        var effectiveSeparator = separator ?? _separator;
+        var effectiveSeparator = separator ?? Separator;
         var sb = new StringBuilder();
 
         for (int i = 0; i < _breakdowns.Count; i++)
         {
             var sql = _breakdowns[i].GetSql(includeSetupFinish);
-            sb.Append(sql);
 
             // Add separator between statements (but not after the last one)
-            if (i < _breakdowns.Count - 1)
+            if (i == _breakdowns.Count - 1)
             {
+                sb.Append(sql);
+            }
+            else if (IsSemicolon(effectiveSeparator))
+            {
+                // #239: the statement ends with its semicolon, on a line of its own after a line comment.
+                sb.AppendLine(SqlUtils.TerminateStatement(sql, TextRules));
+                sb.AppendLine();
+            }
+            else
+            {
+                sb.Append(sql);
                 sb.AppendLine();
                 sb.AppendLine(effectiveSeparator);
                 sb.AppendLine();
@@ -203,7 +235,15 @@ public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
             return string.Empty;
         }
 
-        var effectiveSeparator = separator ?? _separator;
+        var effectiveSeparator = separator ?? Separator;
+        if (IsSemicolon(effectiveSeparator))
+        {
+            // #239: each statement but the last ends with its semicolon.
+            return string.Join(
+                Environment.NewLine,
+                rawStatements.Select((sql, i) => i < rawStatements.Count - 1 ? SqlUtils.TerminateStatement(sql, TextRules) : sql));
+        }
+
         return string.Join($"{Environment.NewLine}{effectiveSeparator}{Environment.NewLine}", rawStatements);
     }
 
@@ -305,44 +345,58 @@ public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
     /// </summary>
     /// <param name="sqlBatch">The SQL batch to split.</param>
     /// <param name="separator">The separator to use for splitting (e.g., "GO" or ";").</param>
+    /// <param name="rules">What the dialect's strings and comments have beyond standard SQL.</param>
     /// <returns>An array of SQL statements.</returns>
-    private static string[] SplitBySeparators(string sqlBatch, string separator)
+    /// <remarks>
+    /// A separator inside a string, a quoted name or a comment separates nothing (#239). A semicolon separates
+    /// wherever it is outside parentheses; any other separator, such as GO, only on a line of its own.
+    /// </remarks>
+    private static string[] SplitBySeparators(string sqlBatch, string separator, SqlTextRules rules)
     {
+        if (IsSemicolon(separator))
+        {
+            return TopLevelSql.SplitStatements(sqlBatch, rules).ToArray();
+        }
+
         var statements = new List<string>();
         var currentStatement = new StringBuilder();
 
-        using (var reader = new StringReader(sqlBatch))
+        // The code has the same positions as the batch, with its strings and comments blanked out, so a GO line
+        // inside a string or a block comment is text.
+        var code = SqlUtils.CodeOnly(sqlBatch, rules);
+        int position = 0;
+        while (position < sqlBatch.Length)
         {
-            string? line;
-            while ((line = reader.ReadLine()) != null)
+            // A line ends at \r\n, \r or \n, as StringReader.ReadLine has it.
+            int lineStart = position;
+            int lineBreak = sqlBatch.IndexOfAny(LineBreaks, position);
+            int lineEnd = lineBreak < 0 ? sqlBatch.Length : lineBreak;
+            position = NextLineStart(sqlBatch, lineBreak);
+            var line = sqlBatch[lineStart..lineEnd];
+
+            // Check if line is a separator statement (case-insensitive for "GO", exact for others, possibly with whitespace)
+            var isSeparator = IsSeparatorLine(line, separator) && IsSeparatorLine(code[lineStart..lineEnd], separator);
+
+            if (isSeparator)
             {
-                // Check if line is a separator statement (case-insensitive for "GO", exact for others, possibly with whitespace)
-                var trimmedLine = line.Trim();
-                var isSeparator = separator.Equals("GO", StringComparison.OrdinalIgnoreCase)
-                    ? trimmedLine.Equals("GO", StringComparison.OrdinalIgnoreCase)
-                    : trimmedLine.Equals(separator);
-
-                if (isSeparator)
+                // Save the current statement if it's not empty
+                var statement = currentStatement.ToString().Trim();
+                if (!string.IsNullOrWhiteSpace(statement))
                 {
-                    // Save the current statement if it's not empty
-                    var statement = currentStatement.ToString().Trim();
-                    if (!string.IsNullOrWhiteSpace(statement))
-                    {
-                        statements.Add(statement);
-                    }
-
-                    currentStatement.Clear();
+                    statements.Add(statement);
                 }
-                else
+
+                currentStatement.Clear();
+            }
+            else
+            {
+                // Add line to current statement
+                if (currentStatement.Length > 0)
                 {
-                    // Add line to current statement
-                    if (currentStatement.Length > 0)
-                    {
-                        currentStatement.AppendLine();
-                    }
-
-                    currentStatement.Append(line);
+                    currentStatement.AppendLine();
                 }
+
+                currentStatement.Append(line);
             }
         }
 
@@ -354,6 +408,24 @@ public class SqlBreakdownCollection : ICollection<ISqlBreakdown>
         }
 
         return statements.ToArray();
+    }
+
+    /// <summary>Whether the separator is a semicolon, which ends a statement rather than standing on a line of its own.</summary>
+    private static bool IsSemicolon(string separator) => separator.Trim() == ";";
+
+    /// <summary>Where the line after the break at <paramref name="lineBreak"/> starts; the end when there's no break.</summary>
+    private static int NextLineStart(string text, int lineBreak)
+    {
+        if (lineBreak < 0) return text.Length;
+        return text[lineBreak] == '\r' && lineBreak + 1 < text.Length && text[lineBreak + 1] == '\n' ? lineBreak + 2 : lineBreak + 1;
+    }
+
+    private static bool IsSeparatorLine(string line, string separator)
+    {
+        var trimmedLine = line.Trim();
+        return separator.Equals("GO", StringComparison.OrdinalIgnoreCase)
+            ? trimmedLine.Equals("GO", StringComparison.OrdinalIgnoreCase)
+            : trimmedLine.Equals(separator);
     }
 
     /// <summary>

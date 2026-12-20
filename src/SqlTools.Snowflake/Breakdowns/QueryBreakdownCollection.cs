@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.Snowflake;
 
@@ -31,6 +32,16 @@ public class QueryBreakdownCollection : SqlServer.QueryBreakdownCollectionBase<Q
     }
 
     /// <summary>
+    /// Gets ";", which ends a statement in Snowflake: it has no GO (#239).
+    /// </summary>
+    protected override string DefaultSeparator => ";";
+
+    /// <summary>
+    /// Gets Snowflake's rules for strings: a backslash in one takes the next character with it.
+    /// </summary>
+    protected override SqlTextRules TextRules => SqlTextRules.BackslashEscapes;
+
+    /// <summary>
     /// Gets the Snowflake SQL batch representation with Snowflake-specific formatting.
     /// </summary>
     /// <remarks>
@@ -54,11 +65,12 @@ public class QueryBreakdownCollection : SqlServer.QueryBreakdownCollectionBase<Q
         }
 
         // Add all queries with semicolon separators
-        if (QueryBreakdownList.Count > 0)
+        var queries = QueryBreakdownList;
+        if (queries.Count > 0)
         {
-            for (int i = 0; i < QueryBreakdownList.Count; i++)
+            for (int i = 0; i < queries.Count; i++)
             {
-                var query = QueryBreakdownList[i];
+                var query = queries[i];
                 var sql = query.GetSql(includeSetupFinish);
 
                 // Ensure proper termination
@@ -71,7 +83,7 @@ public class QueryBreakdownCollection : SqlServer.QueryBreakdownCollectionBase<Q
                 }
 
                 // Add spacing between statements
-                if (i < QueryBreakdownList.Count - 1)
+                if (i < queries.Count - 1)
                 {
                     sb.AppendLine();
                     sb.AppendLine();

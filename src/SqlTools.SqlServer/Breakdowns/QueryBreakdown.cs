@@ -911,7 +911,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// </summary>
     /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>
     /// <returns>The complete SQL query string.</returns>
-    public new virtual string GetSql(bool includeSetupFinish = true)
+    public override string GetSql(bool includeSetupFinish = true)
     {
         return base.GetSql(includeSetupFinish);
     }

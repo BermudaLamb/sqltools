@@ -17,16 +17,19 @@ public abstract class QueryBreakdownCollectionBase<TQuery> : SqlBreakdownCollect
     where TQuery : QueryBreakdown
 {
     /// <summary>
-    /// Gets the backing list of typed query breakdowns.
+    /// Gets the collection's query breakdowns, in order, as a new list each time.
     /// </summary>
-    protected List<TQuery> QueryBreakdownList { get; }
+    /// <remarks>
+    /// The breakdowns are the one list the collection keeps; this is those of them that are <typeparamref name="TQuery"/>,
+    /// so it can't fall out of step with them however a breakdown is added (#239). Changing the list changes nothing.
+    /// </remarks>
+    protected List<TQuery> QueryBreakdownList => Breakdowns.OfType<TQuery>().ToList();
 
     /// <summary>
     /// Initializes a new, empty instance.
     /// </summary>
     protected QueryBreakdownCollectionBase() : base()
     {
-        QueryBreakdownList = [];
     }
 
     /// <summary>
@@ -36,7 +39,6 @@ public abstract class QueryBreakdownCollectionBase<TQuery> : SqlBreakdownCollect
     protected QueryBreakdownCollectionBase(IEnumerable<TQuery> queryBreakdowns)
         : base(queryBreakdowns?.Cast<ISqlBreakdown>() ?? Enumerable.Empty<ISqlBreakdown>())
     {
-        QueryBreakdownList = new List<TQuery>(queryBreakdowns ?? Enumerable.Empty<TQuery>());
     }
 
     /// <summary>
@@ -53,7 +55,6 @@ public abstract class QueryBreakdownCollectionBase<TQuery> : SqlBreakdownCollect
     {
         ArgumentNullException.ThrowIfNull(queryBreakdown);
 
-        QueryBreakdownList.Add(queryBreakdown);
         base.Add(queryBreakdown);
     }
 
@@ -79,12 +80,7 @@ public abstract class QueryBreakdownCollectionBase<TQuery> : SqlBreakdownCollect
     /// <returns>True if removed; otherwise, false.</returns>
     public bool Remove(TQuery queryBreakdown)
     {
-        var removed = QueryBreakdownList.Remove(queryBreakdown);
-        if (removed)
-        {
-            base.Remove(queryBreakdown);
-        }
-        return removed;
+        return base.Remove(queryBreakdown);
     }
 
     /// <summary>
@@ -92,7 +88,6 @@ public abstract class QueryBreakdownCollectionBase<TQuery> : SqlBreakdownCollect
     /// </summary>
     public new void Clear()
     {
-        QueryBreakdownList.Clear();
         base.Clear();
     }
 

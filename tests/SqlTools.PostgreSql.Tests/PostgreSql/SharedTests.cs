@@ -28,3 +28,8 @@ public class WrittenBackTests : WrittenBackTests<PostgreSqlDialect>
 public class FormatAndCloneTests : FormatAndCloneTests<PostgreSqlDialect>
 {
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<PostgreSqlDialect>
+{
+}

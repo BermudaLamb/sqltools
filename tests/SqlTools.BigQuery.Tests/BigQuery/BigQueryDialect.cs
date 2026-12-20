@@ -1,4 +1,5 @@
 using SqlTools.DialectTests;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.BigQuery.Tests.BigQuery;
 
@@ -8,6 +9,15 @@ public class BigQueryDialect : Dialect
     public override Breakdowns.SqlServer.QueryBreakdown Create() => new Breakdowns.BigQuery.QueryBreakdown();
 
     public override Breakdowns.SqlServer.QueryBreakdown Parse(string sql) => Breakdowns.BigQuery.QueryBreakdown.Parse(sql);
+
+    public override SqlBreakdownCollection CreateCollection() => new Breakdowns.BigQuery.QueryBreakdownCollection();
+
+    public override SqlBreakdownCollection ParseScript(string script)
+    {
+        var collection = new Breakdowns.BigQuery.QueryBreakdownCollection();
+        collection.ParseScript(script);
+        return collection;
+    }
 
     public override string Column => "`t`.`id`";
 

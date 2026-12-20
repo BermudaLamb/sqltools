@@ -1,4 +1,5 @@
 using SqlTools.DialectTests;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.Sqlite.Tests.Sqlite;
 
@@ -8,6 +9,15 @@ public class SqliteDialect : Dialect
     public override Breakdowns.SqlServer.QueryBreakdown Create() => new Breakdowns.Sqlite.QueryBreakdown();
 
     public override Breakdowns.SqlServer.QueryBreakdown Parse(string sql) => Breakdowns.Sqlite.QueryBreakdown.Parse(sql);
+
+    public override SqlBreakdownCollection CreateCollection() => new Breakdowns.Sqlite.QueryBreakdownCollection();
+
+    public override SqlBreakdownCollection ParseScript(string script)
+    {
+        var collection = new Breakdowns.Sqlite.QueryBreakdownCollection();
+        collection.ParseScript(script);
+        return collection;
+    }
 
     public override string Column => "\"t\".\"id\"";
 

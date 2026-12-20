@@ -28,3 +28,8 @@ public class WrittenBackTests : WrittenBackTests<OracleDialect>
 public class FormatAndCloneTests : FormatAndCloneTests<OracleDialect>
 {
 }
+
+[TestFixture]
+public class CollectionTests : CollectionTests<OracleDialect>
+{
+}

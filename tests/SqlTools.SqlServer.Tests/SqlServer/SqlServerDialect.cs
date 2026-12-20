@@ -1,4 +1,5 @@
 using SqlTools.DialectTests;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.SqlServer.Tests.SqlServer;
 
@@ -8,6 +9,17 @@ public class SqlServerDialect : Dialect
     public override Breakdowns.SqlServer.QueryBreakdown Create() => new Breakdowns.SqlServer.QueryBreakdown();
 
     public override Breakdowns.SqlServer.QueryBreakdown Parse(string sql) => Breakdowns.SqlServer.QueryBreakdown.Parse(sql);
+
+    public override SqlBreakdownCollection CreateCollection() => new Breakdowns.SqlServer.QueryBreakdownCollection();
+
+    public override SqlBreakdownCollection ParseScript(string script)
+    {
+        var collection = new Breakdowns.SqlServer.QueryBreakdownCollection();
+        collection.ParseBatch(script);
+        return collection;
+    }
+
+    public override string StatementSeparator => "GO";
 
     public override string Column => "[t].[id]";
 

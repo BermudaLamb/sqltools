@@ -1,4 +1,5 @@
 using SqlTools.DialectTests;
+using SqlTools.SqlBreakdown.Classes;
 
 namespace SqlTools.PostgreSql.Tests.PostgreSql;
 
@@ -8,6 +9,15 @@ public class PostgreSqlDialect : Dialect
     public override Breakdowns.SqlServer.QueryBreakdown Create() => new Breakdowns.PostgreSql.QueryBreakdown();
 
     public override Breakdowns.SqlServer.QueryBreakdown Parse(string sql) => Breakdowns.PostgreSql.QueryBreakdown.Parse(sql);
+
+    public override SqlBreakdownCollection CreateCollection() => new Breakdowns.PostgreSql.QueryBreakdownCollection();
+
+    public override SqlBreakdownCollection ParseScript(string script)
+    {
+        var collection = new Breakdowns.PostgreSql.QueryBreakdownCollection();
+        Assert.That(collection.ParseBatch(script), Is.True);
+        return collection;
+    }
 
     public override string Column => "\"t\".\"id\"";
 
