@@ -12,13 +12,15 @@ namespace SqlTools.Markdown.SqlServer;
 public static class QueryBreakdownGenerator
 {
     /// <summary>
-    /// Generates a Mermaid flowchart diagram from a QueryBreakdown.
+    /// Generates a Mermaid flowchart diagram from a QueryBreakdown. The other queries of a UNION, INTERSECT or EXCEPT
+    /// come before ORDER BY (#219).
     /// </summary>
     /// <param name="queryBreakdown">The QueryBreakdown to visualize.</param>
     /// <param name="title">Optional title for the diagram.</param>
     /// <returns>A string containing the Mermaid markdown diagram.</returns>
     public static string GenerateMermaidDiagram(QueryBreakdown queryBreakdown, string? title = null)
-        => GenerateMermaidDiagram(queryBreakdown, title, beforeOrderBy: [], afterPaging: []);
+        => GenerateMermaidDiagram(
+            queryBreakdown, title, beforeOrderBy: [("SET OPERATION", queryBreakdown?.SetOperationClause.Clause)], afterPaging: []);
 
     /// <summary>
     /// As above, with the clauses a dialect has of its own (#254): each a label and its text, which is null or empty for none.

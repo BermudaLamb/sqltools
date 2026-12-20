@@ -106,8 +106,8 @@ public static class ReverseConverterExtensions
     // so all the public overloads can flow through this single helper.
     private static LinqQueryBreakdown BuildLinqBreakdownFrom(QueryBreakdown breakdown)
     {
-        // #179: MariaDB's keeps its UNION and the like apart.
-        if (breakdown is MariaDbBreakdown mariaDb) breakdown = MariaDbQuery.WithSetOperations(mariaDb);
+        // #179, #219: a breakdown keeps its UNION and the like apart.
+        breakdown = StandardQuery.WithSetOperations(breakdown);
 
         var linq = new LinqQueryBreakdown(
             breakdown.SelectClause?.Clause ?? "*",

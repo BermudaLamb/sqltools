@@ -25,6 +25,7 @@ public static class QueryBreakdownCode
         ["WhereClause"] = q => q.WhereClause,
         ["GroupByClause"] = q => q.GroupByClause,
         ["HavingClause"] = q => q.HavingClause,
+        ["SetOperationClause"] = q => q.SetOperationClause,
         ["OrderByClause"] = q => q.OrderByClause,
         ["OffsetClause"] = q => q.OffsetClause,
         ["FetchClause"] = q => q.FetchClause,

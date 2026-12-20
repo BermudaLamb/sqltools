@@ -46,6 +46,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     private OrderByClause _orderByClause = new OrderByClause();
     private RowCountClause _offsetClause = new RowCountClause();
     private RowCountClause _fetchClause = new RowCountClause();
+    private SqlClause _setOperationClause = new SqlClause();
 #pragma warning restore S3604
 
     /// <summary>
@@ -313,6 +314,26 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     /// </summary>
     public bool IsUsingHavingClause => !string.IsNullOrEmpty(HavingClause.Clause);
 
+    /// <summary>
+    /// Gets or sets the queries combined with this one, as written, each after its operator, such as
+    /// <c>UNION ALL SELECT id FROM b</c>; empty for none (#219). The other clauses are the first query's, but for
+    /// ORDER BY and the paging, which are the whole query's.
+    /// </summary>
+    public SqlClause SetOperationClause
+    {
+        get => _setOperationClause;
+        set
+        {
+            _setOperationClause = value;
+            InvalidateClausesCache();
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the query is combined with others by UNION, INTERSECT or EXCEPT (#219).
+    /// </summary>
+    public bool IsUsingSetOperationClause => !string.IsNullOrWhiteSpace(SetOperationClause.Clause);
+
     #endregion
 
     #region Methods
@@ -517,6 +538,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 GroupByClause = GroupByClause,
                 HavingClause = HavingClause,
                 OrderByClause = OrderByClause,
+                SetOperationClause = SetOperationClause,
                 OffsetClause = OffsetClause,
                 FetchClause = FetchClause
             };
@@ -566,6 +588,11 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         if (clauses.OrderByClause != null)
         {
             OrderByClause = clauses.OrderByClause;
+        }
+
+        if (clauses.SetOperationClause != null)
+        {
+            SetOperationClause = clauses.SetOperationClause;
         }
 
         if (clauses.OffsetClause != null)
@@ -807,12 +834,17 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     }
 
     /// <summary>
-    /// Appends what a dialect keeps between HAVING and ORDER BY, such as the other queries of an INTERSECT (#179).
+    /// Appends what comes between HAVING and ORDER BY: the other queries of a UNION, INTERSECT or EXCEPT, as they were
+    /// read, with their comments above them (#179, #219).
     /// </summary>
     /// <param name="sb">The builder accumulating the SQL.</param>
     protected virtual void AppendBeforeOrderBy(StringBuilder sb)
     {
-        // Nothing here by default: the text of a set operation stays in the clauses.
+        ArgumentNullException.ThrowIfNull(sb);
+        if (!IsUsingSetOperationClause) return;
+
+        if (!string.IsNullOrEmpty(SetOperationClause.Comment)) sb.AppendLine(SetOperationClause.Comment);
+        sb.AppendLine(SetOperationClause.Clause);
     }
 
     /// <summary>
@@ -910,6 +942,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         clone.OrderByClause = new OrderByClause { Clause = OrderByClause.Clause, Comment = OrderByClause.Comment };
         clone.OffsetClause = new RowCountClause { Clause = OffsetClause.Clause, Comment = OffsetClause.Comment };
         clone.FetchClause = new RowCountClause { Clause = FetchClause.Clause, Comment = FetchClause.Comment };
+        clone.SetOperationClause = new SqlClause { Clause = SetOperationClause.Clause, Comment = SetOperationClause.Comment };
         clone.WithClause = WithClause;
 
         // Read again from the text when they're asked for, so the clone has its own.
@@ -1540,6 +1573,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 OrderByClause = clauses.OrderByClause ?? new OrderByClause(),
                 OffsetClause = clauses.OffsetClause ?? new RowCountClause(),
                 FetchClause = clauses.FetchClause ?? new RowCountClause(),
+                SetOperationClause = clauses.SetOperationClause ?? new SqlClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses
             };

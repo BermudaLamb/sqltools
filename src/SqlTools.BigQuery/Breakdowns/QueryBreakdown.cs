@@ -56,12 +56,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// </summary>
     public SqlClause WindowClause { get; set; } = new();
 
-    /// <summary>
-    /// Gets or sets the queries combined with this one, as written, each after its operator, such as
-    /// <c>UNION ALL SELECT id FROM b</c>; empty for none. ORDER BY, LIMIT and OFFSET are the whole query's.
-    /// </summary>
-    public SqlClause SetOperationClause { get; set; } = new();
-
     /// <inheritdoc/>
     protected override IVisitor<string> CreateCommandVisitor() => new CommandVisitor();
 
@@ -95,7 +89,6 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         var clone = (QueryBreakdown)base.Clone();
         clone.QualifyClause = BigQueryParsing.Copy(QualifyClause);
         clone.WindowClause = BigQueryParsing.Copy(WindowClause);
-        clone.SetOperationClause = BigQueryParsing.Copy(SetOperationClause);
         return clone;
     }
 

@@ -1156,6 +1156,26 @@ public class QueryBreakdownTests
         Assert.DoesNotThrow(() => QueryBreakdown.Parse(sql, false));
     }
 
+    [TestCase("MINUS")]
+    [TestCase("EXCEPT")]
+    [TestCase("UNION")]
+    public void Parse_SetOperation_ClausesAfterItAreTheOtherQuerys(string operation)
+    {
+        // #219: MINUS is Snowflake's other name for EXCEPT, and LIMIT is the whole query's.
+        var query = QueryBreakdown.Parse($"SELECT a FROM t {operation} SELECT b FROM u WHERE b > 1 LIMIT 5", false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
+            Assert.That(query.IsUsingWhereClause, Is.False);
+            Assert.That(query.SetOperationClause.Clause, Is.EqualTo($"{operation} SELECT b FROM u WHERE b > 1"));
+            Assert.That(query.IsUsingOrderByClause, Is.False);
+            Assert.That(query.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(query.GetSql(includeSetupFinish: false).ReplaceLineEndings("\n"), Does.EndWith(
+                $"FROM\n    t\n{operation} SELECT b FROM u WHERE b > 1\nLIMIT 5\n"));
+        });
+    }
+
     [Test]
     public void Parse_WithPivotClause_HandlesGracefully()
     {

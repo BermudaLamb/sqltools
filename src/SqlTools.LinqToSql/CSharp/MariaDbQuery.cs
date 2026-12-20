@@ -9,11 +9,10 @@ internal static class MariaDbQuery
     /// <summary>A property that's true or false.</summary>
     internal sealed record Switch(Func<MariaDbBreakdown, bool> Get, Action<MariaDbBreakdown, bool> Set);
 
-    /// <summary>The clauses of its own, by their names in C#.</summary>
+    /// <summary>The clauses of its own, by their names in C#. Every dialect's breakdown has the set operations (#219).</summary>
     internal static readonly IReadOnlyDictionary<string, Func<MariaDbBreakdown, ISqlClause>> Clauses =
         new Dictionary<string, Func<MariaDbBreakdown, ISqlClause>>(StringComparer.Ordinal)
         {
-            ["SetOperationClause"] = q => q.SetOperationClause,
             ["RowsExaminedClause"] = q => q.RowsExaminedClause,
             ["LockClause"] = q => q.LockClause,
         };
@@ -26,30 +25,14 @@ internal static class MariaDbQuery
             ["IsWithTies"] = new(q => q.IsWithTies, (q, on) => q.IsWithTies = on),
         };
 
-    /// <summary>
-    /// A copy with the UNION, INTERSECT and EXCEPT after the last clause before the ORDER BY, where the other dialects'
-    /// breakdowns have them. The query itself when it has none.
-    /// </summary>
-    internal static MariaDbBreakdown WithSetOperations(MariaDbBreakdown query)
-    {
-        if (string.IsNullOrWhiteSpace(query.SetOperationClause.Clause)) return query;
-
-        var copy = (MariaDbBreakdown)query.Clone();
-        ISqlClause[] clauses = [copy.HavingClause, copy.GroupByClause, copy.WhereClause, copy.FromClause, copy.SelectClause];
-        var last = Array.Find(clauses, c => !string.IsNullOrWhiteSpace(c.Clause)) ?? copy.SelectClause;
-        last.Clause = $"{last.Clause}\n{copy.SetOperationClause.Clause}";
-        copy.SetOperationClause = new SqlClause();
-        return copy;
-    }
-
     /// <summary>The query for the LINQ and entity writers, without a row count that <see cref="NotInLinq"/> says is left out.</summary>
     internal static MariaDbBreakdown ForLinq(MariaDbBreakdown query)
     {
-        if (!query.IsWithTies) return WithSetOperations(query);
+        if (!query.IsWithTies) return StandardQuery.WithSetOperations(query);
 
         var copy = (MariaDbBreakdown)query.Clone();
         copy.FetchClause = new RowCountClause();
-        return WithSetOperations(copy);
+        return StandardQuery.WithSetOperations(copy);
     }
 
     /// <summary>What LINQ can't say of the clauses that only MariaDB's breakdown has, each with why.</summary>

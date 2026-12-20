@@ -65,6 +65,40 @@ public class DialectRoundTripTests
         }
     }
 
+    // #219: the other queries of a UNION have no column of their own, so they're kept with the dialect's clauses.
+    [Test]
+    public void SqlServer_KeepsTheQueriesAfterItsUnion()
+    {
+        const string Sql = "SELECT a FROM t WHERE a > 0 UNION ALL SELECT b FROM u WHERE b > 1";
+        var query = SqlServerQuery.Parse(Sql);
+        Assert.That(query.SetOperationClause.Clause, Is.Not.Empty, "the parser should find the UNION ALL");
+
+        var loaded = RoundTrip(query);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(loaded, Is.TypeOf<SqlServerQuery>());
+            Assert.That(loaded.WhereClause.Clause, Is.EqualTo("a > 0"));
+            Assert.That(loaded.SetOperationClause.Clause, Is.EqualTo(query.SetOperationClause.Clause));
+            Assert.That(OneLine(loaded.GetSql()), Is.EqualTo(OneLine(query.GetSql())));
+        }
+    }
+
+    [Test]
+    public void MySql_KeepsTheQueriesAfterItsUnion_AndItsLimit()
+    {
+        var query = MySqlQuery.Parse("SELECT a FROM t UNION SELECT b FROM u ORDER BY a LIMIT 5");
+
+        var loaded = RoundTrip(query);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(loaded, Is.TypeOf<MySqlQuery>());
+            Assert.That(loaded.SetOperationClause.Clause, Is.EqualTo(query.SetOperationClause.Clause).And.Not.Empty);
+            Assert.That(OneLine(loaded.GetSql()), Is.EqualTo(OneLine(query.GetSql())));
+        }
+    }
+
     [Test]
     public void TheEntity_NamesTheTypeWithoutItsVersion()
     {

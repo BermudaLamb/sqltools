@@ -61,6 +61,12 @@ public class StatementParser : SqlServerStatementParser
     protected override string[] GetKeywordsAppendedToOrderBy() => [KeywordOffset, KeywordFetch];
 
     /// <summary>
+    /// Oracle's set operators: MINUS, its name for EXCEPT, as well as UNION, INTERSECT and EXCEPT (#219).
+    /// </summary>
+    /// <returns>The set operators.</returns>
+    protected override string[] GetSetOperators() => [.. base.GetSetOperators(), "MINUS"];
+
+    /// <summary>
     /// Finds the clause keywords, then OFFSET and FETCH where they're paging: after FROM, outside brackets,
     /// with OFFSET followed by ROW or ROWS one or two words on and FETCH by FIRST or NEXT. So a column named
     /// <c>offset</c> or <c>fetch</c> stays in its clause (#170).

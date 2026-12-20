@@ -13,10 +13,26 @@ internal static class StandardQuery
     internal static SqlServerQueryBreakdown Of(SqlServerQueryBreakdown query) => query switch
     {
         MariaDbBreakdown mariaDb => MySqlQuery.AsStandard(MariaDbQuery.ForLinq(mariaDb)),
-        MySqlBreakdown => MySqlQuery.AsStandard(query),
-        SqliteBreakdown => SqliteQuery.AsStandard(query),
-        _ => query,
+        MySqlBreakdown => MySqlQuery.AsStandard(WithSetOperations(query)),
+        SqliteBreakdown => SqliteQuery.AsStandard(WithSetOperations(query)),
+        _ => WithSetOperations(query),
     };
+
+    /// <summary>
+    /// A copy with the other queries of a UNION, INTERSECT or EXCEPT after the last clause before the ORDER BY, where
+    /// the writers read them (#179, #219). The query itself when it has none.
+    /// </summary>
+    internal static T WithSetOperations<T>(T query) where T : SqlServerQueryBreakdown
+    {
+        if (!query.IsUsingSetOperationClause) return query;
+
+        var copy = (T)query.Clone();
+        ISqlClause[] clauses = [copy.HavingClause, copy.GroupByClause, copy.WhereClause, copy.FromClause, copy.SelectClause];
+        var last = Array.Find(clauses, c => !string.IsNullOrWhiteSpace(c.Clause)) ?? copy.SelectClause;
+        last.Clause = $"{last.Clause}\n{copy.SetOperationClause.Clause}";
+        copy.SetOperationClause = new SqlClause();
+        return copy;
+    }
 
     /// <summary>The query's clauses, each read in the order they come in the SQL. Its parameters are left to the caller.</summary>
     internal static SqlServerQueryBreakdown Copy(

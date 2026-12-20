@@ -333,6 +333,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         if (IsUsingWhereClause) AppendSection(sb, StatementParser.KeywordWhere, WhereClause, "    ");
         if (IsUsingGroupByClause) AppendSection(sb, StatementParser.KeywordGroupBy, GroupByClause, "    ");
         if (IsUsingHavingClause) AppendSection(sb, StatementParser.KeywordHaving, HavingClause, "    ");
+        AppendBeforeOrderBy(sb);
 
         if (IsUsingOrderByClause) AppendSection(sb, StatementParser.KeywordOrderBy, OrderByClause, "    ");
         AppendPaging(sb);
@@ -519,6 +520,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 OrderByClause = clauses.OrderByClause ?? new OrderByClause(),
                 OffsetClause = clauses.OffsetClause ?? new RowCountClause(),
                 FetchClause = clauses.FetchClause ?? new RowCountClause(),
+                SetOperationClause = clauses.SetOperationClause ?? new SqlClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses
             };

@@ -256,10 +256,12 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
     // The type's full name and assembly, without the version, so a newer package still reads it.
     private static string TypeName(Type type) => $"{type.FullName}, {type.Assembly.GetName().Name}";
 
-    // The clauses a dialect adds to SQL Server's: public clause properties declared below QueryBreakdown.
+    // The clauses with no column of their own: those a dialect adds to SQL Server's, which are public clause
+    // properties declared below QueryBreakdown, and the other queries of a UNION, INTERSECT or EXCEPT, which every
+    // dialect has (#219). They keep MariaDB's and BigQuery's name for it, so rows saved before #219 still load.
     private static IEnumerable<PropertyInfo> DialectClauseProperties(Type type) =>
         type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.DeclaringType != typeof(QueryBreakdown)
+            .Where(p => (p.DeclaringType != typeof(QueryBreakdown) || p.Name == nameof(QueryBreakdown.SetOperationClause))
                 && p.DeclaringType is not null
                 && typeof(QueryBreakdown).IsAssignableFrom(p.DeclaringType)
                 && typeof(ISqlClause).IsAssignableFrom(p.PropertyType)

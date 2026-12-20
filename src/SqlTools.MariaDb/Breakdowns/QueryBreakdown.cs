@@ -39,12 +39,6 @@ public class QueryBreakdown : MySql.QueryBreakdown
     }
 
     /// <summary>
-    /// Gets or sets the queries combined with this one, each after its operator, such as
-    /// <c>INTERSECT ALL SELECT id FROM b</c>; empty for none. The ORDER BY, paging and lock are the whole query's.
-    /// </summary>
-    public SqlClause SetOperationClause { get; set; } = new();
-
-    /// <summary>
     /// Gets or sets the number of rows <c>LIMIT ... ROWS EXAMINED</c> lets the query read; empty for no such limit.
     /// It belongs to LIMIT, so it isn't written with <c>OFFSET ... FETCH</c>.
     /// </summary>
@@ -75,7 +69,6 @@ public class QueryBreakdown : MySql.QueryBreakdown
     public override object Clone()
     {
         var clone = (QueryBreakdown)base.Clone();
-        clone.SetOperationClause = Copy(SetOperationClause);
         clone.RowsExaminedClause = Copy(RowsExaminedClause);
         clone.LockClause = Copy(LockClause);
         return clone;
@@ -128,12 +121,6 @@ public class QueryBreakdown : MySql.QueryBreakdown
         var rest = $"{parts.Select}\n{parts.OrderBy}";
         return TakeOffsetFetch(parts.Paging) ? rest : $"{rest}\n{parts.Paging}";
     }
-
-    /// <summary>
-    /// Appends the set operations, as they were read, before ORDER BY.
-    /// </summary>
-    /// <param name="sb">The builder accumulating the SQL.</param>
-    protected override void AppendBeforeOrderBy(StringBuilder sb) => AppendClause(sb, SetOperationClause);
 
     /// <summary>
     /// Appends the paging, as LIMIT or as <c>OFFSET ... FETCH</c>, then the locking clause.

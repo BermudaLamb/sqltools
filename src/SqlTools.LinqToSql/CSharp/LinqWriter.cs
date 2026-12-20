@@ -57,16 +57,19 @@ internal sealed class LinqWriter
         return CteText.Split(query.GetWithClauseValue(), query is MySqlBreakdown).Select(c => new Cte(
             c.Name,
             c.Columns,
-            SqlServerQueryBreakdown.TryParse(c.Anchor ?? c.Body, out var parsed, out _) ? parsed : null,
+            SqlServerQueryBreakdown.TryParse(c.Anchor ?? c.Body, out var parsed, out _) ? StandardQuery.WithSetOperations(parsed) : null,
             c.Recursive,
             c.Body)).Concat(query.AddedWithClauses.Select(FromClause)).ToList();
     }
 
     private static Cte FromClause(SqlTools.SqlBreakdown.Classes.IWithClause w)
     {
-        var anchor = w.Query as SqlServerQueryBreakdown;
+        var query = w.Query as SqlServerQueryBreakdown;
         var recursive = w.IsRecursive && w.RecursiveQuery is SqlServerQueryBreakdown r ? r.GetSql(includeSetupFinish: false).Trim() : null;
-        var text = anchor?.GetSql(includeSetupFinish: false).Trim() ?? w.Clause ?? string.Empty;
+        var text = query?.GetSql(includeSetupFinish: false).Trim() ?? w.Clause ?? string.Empty;
+
+        // #219: a UNION in it goes after its last clause, where the writer finds it.
+        var anchor = query is null ? null : StandardQuery.WithSetOperations(query);
         if (recursive is not null) text += "\nUNION ALL\n" + recursive;
         return new Cte(w.TableName, w.ColumnList, anchor, recursive, text);
     }

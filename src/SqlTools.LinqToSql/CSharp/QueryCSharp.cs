@@ -164,6 +164,7 @@ public static class QueryCSharp
 
         Set("GroupByClause", query.GroupByClause.Clause);
         Set("HavingClause", query.HavingClause.Clause);
+        Set("SetOperationClause", query.SetOperationClause.Clause);
 
         // #179: what only MariaDB's breakdown has.
         if (query is MariaDbBreakdown mariaDb)

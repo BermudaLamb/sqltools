@@ -296,6 +296,26 @@ public class QueryBreakdownTests
         });
     }
 
+    [TestCase("UNION")]
+    [TestCase("INTERSECT")]
+    [TestCase("EXCEPT")]
+    public void Parse_SetOperation_ClausesAfterItAreTheOtherQuerys(string operation)
+    {
+        // #219: and the LIMIT after the last query is the whole query's.
+        var query = QueryBreakdown.Parse($"SELECT a FROM t GROUP BY a {operation} SELECT b FROM u WHERE b > 1 LIMIT 5");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
+            Assert.That(query.IsUsingWhereClause, Is.False);
+            Assert.That(query.GroupByClause.Clause, Is.EqualTo("a"));
+            Assert.That(query.SetOperationClause.Clause, Is.EqualTo($"{operation} SELECT b FROM u WHERE b > 1"));
+            Assert.That(query.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(Lines(query.GetSql(includeSetupFinish: false)), Does.EndWith(
+                $"GROUP BY \n     a\n{operation} SELECT b FROM u WHERE b > 1\nLIMIT 5\n"));
+        });
+    }
+
     [Test]
     public void GetSql_CteAddedInCode_IsWrittenByTheBase()
     {

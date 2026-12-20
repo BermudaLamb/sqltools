@@ -47,6 +47,12 @@ public sealed class SqlClauses
     public OrderByClause? OrderByClause { get; set; }
 
     /// <summary>
+    /// Gets or sets the queries combined with the first one, each after its operator, such as
+    /// <c>UNION ALL SELECT id FROM b</c> (#219). The ORDER BY and paging after them are the whole query's.
+    /// </summary>
+    public SqlClause? SetOperationClause { get; set; }
+
+    /// <summary>
     /// Gets or sets the OFFSET clause: the number of rows to skip, such as <c>10</c> or <c>@skip</c> (#190).
     /// </summary>
     public RowCountClause? OffsetClause { get; set; }
@@ -71,6 +77,7 @@ public sealed class SqlClauses
             GroupByClause = GroupByClause,
             HavingClause = HavingClause,
             OrderByClause = OrderByClause,
+            SetOperationClause = SetOperationClause,
             OffsetClause = OffsetClause,
             FetchClause = FetchClause
         };

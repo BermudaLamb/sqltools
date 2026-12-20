@@ -258,6 +258,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
                 OrderByClause = clauses?.OrderByClause ?? new OrderByClause(),
                 OffsetClause = clauses?.OffsetClause ?? new RowCountClause(),
                 FetchClause = clauses?.FetchClause ?? new RowCountClause(),
+                SetOperationClause = clauses?.SetOperationClause ?? new SqlClause(),
                 SetupClauses = setupClauses,
                 FinishClauses = finishClauses,
                 RawSql = rawSql

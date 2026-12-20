@@ -108,6 +108,46 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
         }
     }
 
+    [TestCase("UNION ALL SELECT b FROM u WHERE b > 1")]
+    [TestCase("UNION ALL SELECT b FROM u WHERE b > 1 UNION ALL SELECT c FROM v GROUP BY c")]
+    public void Parse_UnionAll_ClausesAfterItAreTheOtherQueries(string operation)
+    {
+        // #219: the WHERE after a UNION was the first query's, and a GROUP BY before one stopped it being read.
+        var sql = $"SELECT a FROM t GROUP BY a {operation} ORDER BY a";
+        var query = Dialect.Parse(sql);
+        var clone = (QueryBreakdown)query.Clone();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(query.SelectClause.Clause, Is.EqualTo("a"));
+            Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
+            Assert.That(query.IsUsingWhereClause, Is.False);
+            Assert.That(query.GroupByClause.Clause, Is.EqualTo("a"));
+            Assert.That(query.SetOperationClause.Clause, Is.EqualTo(operation));
+            Assert.That(query.OrderByClause.Clause, Is.EqualTo("a"));
+            Assert.That(OneLine(query.GetSql()), Is.EqualTo(sql));
+            Assert.That(clone.SetOperationClause.Clause, Is.EqualTo(operation));
+            Assert.That(clone.SetOperationClause, Is.Not.SameAs(query.SetOperationClause));
+        }
+    }
+
+    [Test]
+    public void Parse_UnionAllWithAWhereOnEachSide_KeepsEachWhereWithItsQuery()
+    {
+        // #219: the second WHERE was taken for the first query's, and FROM ran on into the UNION.
+        const string sql = "SELECT a FROM t WHERE a > 0 UNION ALL SELECT b FROM u WHERE b > 1";
+        var query = Dialect.Parse(sql);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
+            Assert.That(query.WhereClause.Clause, Is.EqualTo("a > 0"));
+            Assert.That(query.SetOperationClause.Clause, Is.EqualTo("UNION ALL SELECT b FROM u WHERE b > 1"));
+            Assert.That(query.IsUsingOrderByClause, Is.False);
+            Assert.That(OneLine(query.GetSql()), Is.EqualTo(sql));
+        }
+    }
+
     [Test]
     public void GetSql_NoCommentAboveTheQuery_WritesNone()
         => Assert.That(OneLine(Dialect.Parse("SELECT id FROM t").GetSql()), Is.EqualTo("SELECT id FROM t"));

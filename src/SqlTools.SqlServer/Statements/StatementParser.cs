@@ -21,6 +21,13 @@ public class StatementParser
     public const string KeywordGroupBy = "GROUP BY";
     public const string KeywordHaving = "HAVING";
     public const string KeywordOrderBy = "ORDER BY";
+
+    /// <summary>
+    /// Where <see cref="FindClausePositions"/> keeps the start of the first UNION, INTERSECT or EXCEPT outside brackets,
+    /// which ends the first query's clauses (#219).
+    /// </summary>
+    public const string KeywordSetOperation = "SET OPERATION";
+
     private static readonly char[] separator = new[] { '\r', '\n' };
     private static readonly char[] semicolonSeparator = new[] { ';' };
 
@@ -392,6 +399,12 @@ public class StatementParser
     protected virtual string[] GetKeywordsToFind()
         => [KeywordWith, KeywordSelect, KeywordFrom, KeywordWhere, KeywordGroupBy, KeywordHaving, KeywordOrderBy];
 
+    /// <summary>
+    /// Gets the words that combine the query with another (#219): UNION, INTERSECT and EXCEPT.
+    /// </summary>
+    /// <returns>The set operators.</returns>
+    protected virtual string[] GetSetOperators() => ["UNION", "INTERSECT", "EXCEPT"];
+
     public virtual bool TryParseSelectStatement(string sql, out SqlClauses? clauses, out string errorMessage)
     {
         clauses = null;
@@ -638,7 +651,9 @@ public class StatementParser
     }
 
     /// <summary>
-    /// Processes a list of tokens to find SQL keywords at the top level (outside parentheses).
+    /// Processes a list of tokens to find SQL keywords at the top level (outside parentheses). After the first UNION,
+    /// INTERSECT or EXCEPT, kept as <see cref="KeywordSetOperation"/>, the clauses are the other queries', so only
+    /// ORDER BY and the paging are found there: they're the whole query's (#219).
     /// </summary>
     /// <param name="tokens">The list of parsed tokens.</param>
     /// <param name="keywords">Array of keywords to search for.</param>
@@ -650,6 +665,13 @@ public class StatementParser
         HashSet<string> keywordSet,
         Dictionary<string, int> clausePositions)
     {
+        ArgumentNullException.ThrowIfNull(tokens);
+        ArgumentNullException.ThrowIfNull(clausePositions);
+        var setOperators = new HashSet<string>(GetSetOperators(), StringComparer.OrdinalIgnoreCase);
+
+        // The keywords of the queries after the first set operator, of which only some are kept.
+        var afterSetOperation = new Dictionary<string, int>();
+        var found = clausePositions;
         int parenthesisDepth = 0;
         bool skipNextToken = false;
 
@@ -677,10 +699,21 @@ public class StatementParser
             }
 
             // Only process keywords at top level (outside parentheses)
-            if (parenthesisDepth == 0 && type == TokenType.String)
+            if (parenthesisDepth != 0 || type != TokenType.String) continue;
+
+            if (!clausePositions.ContainsKey(KeywordSetOperation) && setOperators.Contains(value))
             {
-                skipNextToken = TryRecordKeywordAtToken(tokens, tokenIndex, value, position, keywords, keywordSet, clausePositions);
+                clausePositions[KeywordSetOperation] = position;
+                found = afterSetOperation;
+                continue;
             }
+
+            skipNextToken = TryRecordKeywordAtToken(tokens, tokenIndex, value, position, keywords, keywordSet, found);
+        }
+
+        foreach (var keyword in GetKeywordsAppendedToOrderBy().Append(KeywordOrderBy))
+        {
+            if (afterSetOperation.TryGetValue(keyword, out var position)) clausePositions.TryAdd(keyword, position);
         }
     }
 
@@ -750,15 +783,25 @@ public class StatementParser
     public virtual SqlClauses ExtractAllClauses(string sql, Dictionary<string, int> clausePositions)
     {
         // #74: a clause stops at a keyword the dialect appends to ORDER BY (LIMIT, OFFSET), so it isn't there twice.
-        var appended = GetKeywordsAppendedToOrderBy();
+        // #219: and the first query's stop at a UNION, INTERSECT or EXCEPT.
+        string[] stops = [.. GetKeywordsAppendedToOrderBy(), KeywordSetOperation];
         int End(string keyword, int end)
         {
             var start = clausePositions[keyword];
             return clausePositions
-                .Where(position => position.Value > start && appended.Contains(position.Key, StringComparer.OrdinalIgnoreCase))
+                .Where(position => position.Value > start && stops.Contains(position.Key, StringComparer.OrdinalIgnoreCase))
                 .Select(position => position.Value)
                 .Append(end)
                 .Min();
+        }
+
+        // The other queries run to the ORDER BY after them, which is the whole query's.
+        SqlClause? SetOperation()
+        {
+            if (!clausePositions.TryGetValue(KeywordSetOperation, out var start)) return null;
+
+            var orderBy = clausePositions.TryGetValue(KeywordOrderBy, out var order) && order > start ? order : sql.Length;
+            return ExtractClauseWithComments(sql, clausePositions, KeywordSetOperation, 0, End(KeywordSetOperation, orderBy));
         }
 
         var clauses = new SqlClauses
@@ -779,7 +822,8 @@ public class StatementParser
                         End(KeywordHaving, GetNextClausePosition(clausePositions, sql.Length, KeywordOrderBy)), splitOnComma: false) : null,
             OrderByClause = clausePositions.ContainsKey(KeywordOrderBy) ?
                 ToOrderBy(ExtractExpressionClauseWithComments(sql, clausePositions, KeywordOrderBy, KeywordOrderBy.Length,
-                        End(KeywordOrderBy, sql.Length), splitOnComma: true)) : null
+                        End(KeywordOrderBy, sql.Length), splitOnComma: true)) : null,
+            SetOperationClause = SetOperation()
         };
 
         // Allow derived classes to post-process clauses for dialect-specific pagination (LIMIT, OFFSET, TOP, etc.)

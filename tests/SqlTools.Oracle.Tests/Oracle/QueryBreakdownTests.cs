@@ -243,6 +243,27 @@ public class QueryBreakdownTests
         });
     }
 
+    [TestCase("MINUS")]
+    [TestCase("UNION ALL")]
+    [TestCase("INTERSECT")]
+    public void Parse_SetOperation_ClausesAfterItAreTheOtherQuerys(string operation)
+    {
+        // #219: MINUS is Oracle's EXCEPT.
+        var query = QueryBreakdown.Parse($"SELECT a FROM t GROUP BY a {operation} SELECT b FROM u WHERE b > 1 ORDER BY a FETCH FIRST 5 ROWS ONLY");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
+            Assert.That(query.IsUsingWhereClause, Is.False);
+            Assert.That(query.GroupByClause.Clause, Is.EqualTo("a"));
+            Assert.That(query.SetOperationClause.Clause, Is.EqualTo($"{operation} SELECT b FROM u WHERE b > 1"));
+            Assert.That(query.OrderByClause.Clause, Is.EqualTo("a"));
+            Assert.That(query.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(Lines(query.GetSql(includeSetupFinish: false)), Does.EndWith(
+                $"GROUP BY \n     a\n{operation} SELECT b FROM u WHERE b > 1\nORDER BY \n     a\nFETCH NEXT 5 ROWS ONLY\n"));
+        });
+    }
+
     [Test]
     public void AddWhereExpression_WritesOracleQuotingAndBindParameters()
     {

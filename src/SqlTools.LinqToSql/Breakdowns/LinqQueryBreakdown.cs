@@ -498,6 +498,7 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         CopyClause(WhereClause, target.WhereClause);
         CopyClause(GroupByClause, target.GroupByClause);
         CopyClause(HavingClause, target.HavingClause);
+        CopyClause(SetOperationClause, target.SetOperationClause);
         CopyClause(OrderByClause, target.OrderByClause);
         CopyClause(OffsetClause, target.OffsetClause);
         CopyClause(FetchClause, target.FetchClause);

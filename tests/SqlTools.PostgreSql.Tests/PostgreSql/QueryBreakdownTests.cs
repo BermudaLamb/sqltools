@@ -730,4 +730,29 @@ public class QueryBreakdownTests
     }
 
     #endregion
+
+    #region Set Operations
+
+    [TestCase("EXCEPT ALL")]
+    [TestCase("INTERSECT")]
+    [TestCase("UNION")]
+    public void Parse_SetOperation_ClausesAfterItAreTheOtherQuerys(string operation)
+    {
+        // #219: ORDER BY, LIMIT and OFFSET after the last query are the whole query's.
+        var query = QueryBreakdown.Parse($"SELECT a FROM t WHERE a > 0 {operation} SELECT b FROM u WHERE b > 1 ORDER BY a LIMIT 5 OFFSET 10");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
+            Assert.That(query.WhereClause.Clause, Is.EqualTo("a > 0"));
+            Assert.That(query.SetOperationClause.Clause, Is.EqualTo($"{operation} SELECT b FROM u WHERE b > 1"));
+            Assert.That(query.OrderByClause.Clause, Is.EqualTo("a"));
+            Assert.That(query.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(query.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(query.GetSql(includeSetupFinish: false).ReplaceLineEndings("\n"), Does.EndWith(
+                $"WHERE \n     a > 0\n{operation} SELECT b FROM u WHERE b > 1\nORDER BY \n     a\nLIMIT 5 OFFSET 10\n"));
+        });
+    }
+
+    #endregion
 }

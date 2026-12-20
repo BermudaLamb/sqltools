@@ -105,6 +105,12 @@ public class StatementParser : SqlServerStatementParser
     protected override string[] GetKeywordsAppendedToOrderBy() => [KeywordLimit];
 
     /// <summary>
+    /// Snowflake's set operators: MINUS, its other name for EXCEPT, as well as UNION, INTERSECT and EXCEPT (#219).
+    /// </summary>
+    /// <returns>The set operators.</returns>
+    protected override string[] GetSetOperators() => [.. base.GetSetOperators(), "MINUS"];
+
+    /// <summary>
     /// Post-processes extracted clauses to handle Snowflake-specific LIMIT clause.
     /// Appends LIMIT to ORDER BY clause as per Snowflake syntax.
     /// </summary>
