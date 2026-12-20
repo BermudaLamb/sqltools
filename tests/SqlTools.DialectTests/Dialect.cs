@@ -38,6 +38,9 @@ public abstract class Dialect
     /// </summary>
     public virtual IEnumerable<string> PrefixedStrings => [];
 
+    /// <summary>Whether a backslash in a string takes the next character with it, as in <c>'it\'s'</c> (#271).</summary>
+    public virtual bool BackslashEscapes => false;
+
     /// <summary>Strings in the dialect's own forms over several lines. Every dialect is also tested with plain ones.</summary>
     public abstract IEnumerable<string> LongStrings { get; }
 }

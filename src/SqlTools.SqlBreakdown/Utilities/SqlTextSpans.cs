@@ -57,6 +57,31 @@ internal static class SqlTextSpans
     internal static int EndOfPrefixedString(string sql, int start)
         => sql[start] is '$' or 'e' or 'E' or 'q' or 'Q' or 'n' or 'N' ? EndOfDialectText(sql, start, SqlTextRules.None) : -1;
 
+    /// <summary>
+    /// Just past the closing quote of the <c>'…'</c> or <c>"…"</c> that starts at <paramref name="start"/>; the end of
+    /// <paramref name="sql"/> when it isn't closed. With <see cref="SqlTextRules.BackslashEscapes"/>, a backslash takes
+    /// the next character with it, so <c>'it\'s'</c> and <c>'C:\\'</c> are whole strings; without it a backslash is
+    /// text, as in <c>'C:\'</c> (#271).
+    /// </summary>
+    internal static int EndOfQuoted(string sql, int start, SqlTextRules rules)
+    {
+        var quote = sql[start];
+        var escapes = rules.HasFlag(SqlTextRules.BackslashEscapes);
+        for (var i = start + 1; i < sql.Length; i++)
+        {
+            if (escapes && sql[i] == '\\')
+            {
+                i++;
+            }
+            else if (sql[i] == quote)
+            {
+                return i + 1;
+            }
+        }
+
+        return sql.Length;
+    }
+
     internal static IEnumerable<SqlTextSpan> Find(string sql, SqlTextRules rules)
         => Patterns[(int)rules].Matches(sql).Select(match =>
         {

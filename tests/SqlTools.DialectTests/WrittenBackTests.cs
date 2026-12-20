@@ -27,8 +27,17 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
     /// <summary>The dialect's strings with marks of their own.</summary>
     public static IEnumerable<string> PrefixedStrings => Dialect.PrefixedStrings;
 
+    /// <summary>
+    /// Strings with a backslash before a quote: escaped where the dialect has backslash escapes, text where it
+    /// doesn't (#271).
+    /// </summary>
+    public static IEnumerable<string> BackslashStrings => Dialect.BackslashEscapes
+        ? ["'it\\'s (FROM, x -- y'", "'C:\\\\'", "'C:\\\\' || 'it\\'s'"]
+        : ["'C:\\'", "'C:\\' || 'D:\\'"];
+
     [TestCase("'it''s (FROM, x -- y'")]
     [TestCaseSource(nameof(PrefixedStrings))]
+    [TestCaseSource(nameof(BackslashStrings))]
     public void Parse_StringWithAnApostropheABracketAndAKeyword_IsReadWhole(string value)
     {
         var query = Dialect.Parse($"WITH c AS (SELECT {value} AS v FROM t WHERE x = {value}) SELECT id, {value} AS w FROM c WHERE a = {value} GROUP BY id HAVING MAX(b) = {value} ORDER BY id");
@@ -42,6 +51,22 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
             Assert.That(query.HavingClause.Clause, Is.EqualTo($"MAX(b) = {value}"));
             Assert.That(query.OrderByClause.Clause, Is.EqualTo("id"));
             Assert.That(query.GetSql().Split(value), Has.Length.EqualTo(6), query.GetSql());
+        }
+    }
+
+    [Test]
+    public void Parse_CommentAfterAStringEndingInABackslash_IsAComment()
+    {
+        // #271: 'C:\\' with backslash escapes, 'C:\' without; either way the quote after the backslash ends it.
+        var value = Dialect.BackslashEscapes ? "'C:\\\\'" : "'C:\\'";
+        var query = Dialect.Parse($"SELECT {value} AS p FROM t -- it's here\nWHERE a = 1");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(query.SelectClause.Clause, Is.EqualTo($"{value} AS p"));
+            Assert.That(query.FromClause.Clause, Is.EqualTo("t"));
+            Assert.That(query.WhereClause.Clause, Is.EqualTo("a = 1"));
+            Assert.That(query.GetSql(), Does.Contain("-- it's here"));
         }
     }
 

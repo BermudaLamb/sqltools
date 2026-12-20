@@ -13,6 +13,8 @@ public class SnowflakeDialect : Dialect
 
     public override string Parameter => ":since";
 
+    public override bool BackslashEscapes => true;
+
     public override IEnumerable<string> Strings =>
     [
         @"'it\'s  x'",

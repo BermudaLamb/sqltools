@@ -139,54 +139,38 @@ public class StatementParser
 
     /// <summary>
     /// The SQL outside its comments, adding each complete comment to <paramref name="comments"/> when it's given.
-    /// Comment marks inside a string don't start a comment, and a quote after a backslash doesn't end a string.
-    /// An unclosed /* comment runs to the end and isn't added.
+    /// Comment marks inside a string don't start a comment. A quote after a backslash ends a string or not by the
+    /// dialect's <see cref="TextRules"/> (#271). An unclosed /* comment runs to the end and isn't added.
     /// </summary>
 #pragma warning disable S127 // "for" loop stop conditions should be invariant
-    private static string StripComments(string sql, List<string>? comments)
+    private string StripComments(string sql, List<string>? comments)
     {
         var result = new StringBuilder();
-        char? quote = null;
         for (int i = 0; i < sql.Length; i++)
         {
-            if (quote is null)
+            var end = CommentEnd(sql, i);
+            if (end < 0) break;
+            if (end > i)
             {
-                var end = CommentEnd(sql, i);
-                if (end < 0) break;
-                if (end > i)
-                {
-                    comments?.Add(sql[i..end]);
-                    i = end - 1;
-                    continue;
-                }
-
-                var stringEnd = SqlTextSpans.EndOfPrefixedString(sql, i);
-                if (stringEnd > i)
-                {
-                    result.Append(sql, i, stringEnd - i);
-                    i = stringEnd - 1;
-                    continue;
-                }
+                comments?.Add(sql[i..end]);
+                i = end - 1;
+                continue;
             }
 
-            quote = QuoteAfter(sql, i, quote);
+            var stringEnd = sql[i] is '\'' or '"' ? SqlTextSpans.EndOfQuoted(sql, i, TextRules) : SqlTextSpans.EndOfPrefixedString(sql, i);
+            if (stringEnd > i)
+            {
+                result.Append(sql, i, stringEnd - i);
+                i = stringEnd - 1;
+                continue;
+            }
+
             result.Append(sql[i]);
         }
 
         return result.ToString();
     }
 #pragma warning restore S127
-
-    // The string quote open after the character at i: one that starts there, or null when it ends there.
-    private static char? QuoteAfter(string sql, int i, char? quote)
-    {
-        if (quote is null)
-        {
-            return sql[i] is '\'' or '"' ? sql[i] : null;
-        }
-
-        return sql[i] == quote && (i == 0 || sql[i - 1] != '\\') ? null : quote;
-    }
 
     // Where the comment starting at i ends: before the line break for --, after the */ for /*.
     // i when no comment starts there; -1 for a /* that's never closed.
@@ -555,7 +539,7 @@ public class StatementParser
             case '[':
                 return ReadEnclosed(sql, i, ']', TokenType.ColumnIdentifier);
             case '\'':
-                return ReadString(sql, i, '\'');
+                return ReadString(sql, i);
         }
 
         if (!IsWordStartCharacter(c))
@@ -568,11 +552,10 @@ public class StatementParser
         return ((TokenType.String, sql[i..end], i), end);
     }
 
-    // A string literal from the opening quote at position, quotes included.
-    private static ((TokenType type, string value, int position) token, int newPosition) ReadString(string sql, int position, char quote)
+    // A string literal from the opening quote at position, quotes included, read by the dialect's TextRules (#271).
+    private ((TokenType type, string value, int position) token, int newPosition) ReadString(string sql, int position)
     {
-        var close = sql.IndexOf(quote, position + 1);
-        var end = close < 0 ? sql.Length : close + 1;
+        var end = SqlTextSpans.EndOfQuoted(sql, position, TextRules);
         return ((TokenType.String, sql[position..end], position), end);
     }
 
