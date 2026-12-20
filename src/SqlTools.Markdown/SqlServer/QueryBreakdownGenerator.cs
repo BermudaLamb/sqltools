@@ -53,12 +53,12 @@ public static class QueryBreakdownGenerator
         if (queryBreakdown.IsUsingWithClause)
         {
             sb.AppendLine($"    Node{nodeId}[\"WITH Clause<br/>Common Table Expressions\"]");
+            var cteId = 1;
             foreach (var withClause in queryBreakdown.WithClauses)
             {
-                sb.AppendLine($"    Node{nodeId} --> CTE{nodeId}[\"{EscapeMermaidText(withClause.TableName)}\"]");
-                nodeId++;
+                sb.AppendLine($"    Node{nodeId} --> CTE{cteId++}[\"{EscapeMermaidText(withClause.TableName)}\"]");
             }
-            sb.AppendLine($"    Node{nodeId - 1} --> Node{nodeId}");
+
             sb.AppendLine();
             nodeId++;
         }

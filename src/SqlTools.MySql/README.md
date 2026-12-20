@@ -70,7 +70,7 @@ var script = collection.GetMySqlScript();   // writes the procedure between DELI
 
 - `INSERT ... SELECT`, `INSERT ... SET`, a row alias (`VALUES (...) AS new`) and `REPLACE` aren't broken down.
 - `FOR UPDATE` and other text after LIMIT stays with the row count or offset.
-- A parsed WITH is kept as text in `GetWithClauseValue()`, starting with `RECURSIVE` when it's there, rather than as separate CTEs.
+- A parsed WITH is written back from its text, `GetWithClauseValue()`, which starts with `RECURSIVE` when it's there. `WithClauses` lists its CTEs, but changing one there doesn't change the SQL.
 - DECLARE, SET, IF, CASE and loops in a block are kept as text.
 
 ## Testing

@@ -25,6 +25,10 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     private const string PositionalParameter = "?";
     private List<IQueryParam> _parameterList;
     private List<IWithClause> _withClauses;
+
+    // The CTEs read from the WITH text, and the text they were read from (#226).
+    private List<IWithClause> _parsedCtes = [];
+    private string? _parsedCtesText;
     private Dictionary<string, object> _parameters = [];
     protected readonly StatementParser Parser;
 
@@ -129,9 +133,15 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     public Dictionary<string, object> Parameters => _parameters;
 
     /// <summary>
-    /// Gets the WITH clauses (Common Table Expressions) as an ordered list.
+    /// Gets the WITH clauses (Common Table Expressions) as an ordered list: the parsed ones (#226), then those added
+    /// in code. A parsed CTE is written back as the text it was, so changing one here doesn't change the SQL.
     /// </summary>
-    public IReadOnlyList<IWithClause> WithClauses => _withClauses.AsReadOnly();
+    public IReadOnlyList<IWithClause> WithClauses => [.. ParsedCtes(), .. _withClauses];
+
+    /// <summary>
+    /// Gets the CTEs added in code, without the parsed ones, which <see cref="GetWithClauseValue"/> has as text.
+    /// </summary>
+    public IReadOnlyList<IWithClause> AddedWithClauses => _withClauses.AsReadOnly();
 
     /// <summary>
     /// Gets or sets the comment above the query, with its comment marks, as in <c>-- Orders by month</c> (#257). It's
@@ -719,6 +729,43 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         sb.Append($"{withClauseIndent})");
     }
 
+    // The CTEs in the WITH text. They're read again when the text has changed.
+    private List<IWithClause> ParsedCtes()
+    {
+        if (_parsedCtesText != WithClause)
+        {
+            _parsedCtes = CteReader.Read(WithClause, TextRules).ConvertAll(ToWithClause);
+            _parsedCtesText = WithClause;
+        }
+
+        return _parsedCtes;
+    }
+
+    private IWithClause ToWithClause(CteItem cte) => new WithClause
+    {
+        TableName = cte.Name,
+        ColumnList = cte.Columns.Count > 0 ? cte.Columns : null,
+        Clause = cte.Body,
+        Query = QueryOrNull(cte.Anchor ?? cte.Body),
+        IsRecursive = cte.Recursive is not null,
+        RecursiveQuery = QueryOrNull(cte.Recursive),
+    };
+
+    // Null for a CTE that isn't a SELECT the dialect's parser reads, such as PostgreSQL's DELETE … RETURNING.
+    private QueryBreakdown? QueryOrNull(string? sql)
+    {
+        if (string.IsNullOrWhiteSpace(sql)) return null;
+
+        try
+        {
+            return ParseQuery(sql, isMicrosoftSql: false);
+        }
+        catch (Exception ex) when (ex is FormatException or SqlParseException)
+        {
+            return null;
+        }
+    }
+
     // The parsed CTEs without a leading RECURSIVE, which goes once after WITH.
     private static string SplitRecursive(string? parsedText, out bool isRecursive)
     {
@@ -864,6 +911,10 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         clone.OffsetClause = new RowCountClause { Clause = OffsetClause.Clause, Comment = OffsetClause.Comment };
         clone.FetchClause = new RowCountClause { Clause = FetchClause.Clause, Comment = FetchClause.Comment };
         clone.WithClause = WithClause;
+
+        // Read again from the text when they're asked for, so the clone has its own.
+        clone._parsedCtes = [];
+        clone._parsedCtesText = null;
 
         // Deep copy parameter list
         clone._parameterList = new List<IQueryParam>(_parameterList.Select(p => new QueryParam(p.Name, p.Value)));

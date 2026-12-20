@@ -140,7 +140,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     protected override string GetSqlBreakdown()
     {
         var sb = new StringBuilder();
-        if (WithClauses.Count > 0)
+        if (AddedWithClauses.Count > 0)
         {
             AppendWithClauseSection(sb, BigQueryParsing.Margin, BigQueryParsing.Margin + BigQueryParsing.Margin);
         }

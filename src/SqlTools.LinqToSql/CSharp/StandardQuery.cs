@@ -50,7 +50,7 @@ internal static class StandardQuery
     ];
 
     // The WITH text as it was parsed, or one with the CTEs that were added in code. MySQL and SQLite both read backticks.
-    private static string? With(SqlServerQueryBreakdown query) => query.WithClauses.Count == 0
+    private static string? With(SqlServerQueryBreakdown query) => query.AddedWithClauses.Count == 0
         ? query.GetWithClauseValue()
         : string.Join(", ", LinqWriter.Ctes(query).Select(c => $"`{c.Name}`{Columns(c.Columns)} AS ({c.Text})"));
 

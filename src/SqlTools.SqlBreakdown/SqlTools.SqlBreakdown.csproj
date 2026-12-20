@@ -53,6 +53,8 @@
     <InternalsVisibleTo Include="SqlTools.Oracle" />
     <!-- #233: the C# writer finds the strings that span lines with SqlTextSpans, as IndentBlock does. -->
     <InternalsVisibleTo Include="SqlTools.LinqToSql" />
+    <!-- #226: a parsed query's CTEs are read with CteReader. -->
+    <InternalsVisibleTo Include="SqlTools.SqlServer" />
   </ItemGroup>
 
 </Project>

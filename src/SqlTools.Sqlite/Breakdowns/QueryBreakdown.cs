@@ -123,7 +123,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <param name="queryBodyIndent">Indent used for each CTE's query.</param>
     protected override void AppendWithClauseSection(StringBuilder sb, string withClauseIndent, string queryBodyIndent)
     {
-        if (WithClauses.Count > 0)
+        if (AddedWithClauses.Count > 0)
         {
             base.AppendWithClauseSection(sb, withClauseIndent, queryBodyIndent);
             return;

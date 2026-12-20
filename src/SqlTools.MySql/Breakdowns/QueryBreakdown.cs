@@ -148,7 +148,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     {
         ArgumentNullException.ThrowIfNull(sb);
         var parsed = GetWithClauseValue();
-        if (WithClauses.Count > 0 || string.IsNullOrWhiteSpace(parsed))
+        if (AddedWithClauses.Count > 0 || string.IsNullOrWhiteSpace(parsed))
         {
             base.AppendWithClauseSection(sb, withClauseIndent, queryBodyIndent);
             return;

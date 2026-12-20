@@ -112,6 +112,56 @@ public abstract class WrittenBackTests<TDialect> : DialectFixture<TDialect>
     }
 
     [Test]
+    public void Parse_Ctes_AreListedAndWrittenOnce()
+    {
+        // #226: they were kept as text only, so the list was empty.
+        const string Sql = "WITH a (x, y) AS (SELECT id, 'b, c' FROM t), b AS (SELECT x FROM a WHERE x IN (1, 2)) SELECT x FROM b";
+        var query = Dialect.Parse(Sql);
+        var ctes = query.WithClauses;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ctes.Select(cte => cte.TableName), Is.EqualTo(new[] { "a", "b" }));
+            Assert.That(ctes[0].ColumnList, Is.EqualTo(new[] { "x", "y" }));
+            Assert.That(ctes[1].ColumnList, Is.Null);
+            Assert.That(ctes[1].Clause, Is.EqualTo("SELECT x FROM a WHERE x IN (1, 2)"));
+            Assert.That(((QueryBreakdown)ctes[1].Query!).WhereClause.Clause, Is.EqualTo("x IN (1, 2)"));
+            Assert.That(ctes.Select(cte => cte.IsRecursive), Has.All.False);
+            Assert.That(query.AddedWithClauses, Is.Empty);
+            Assert.That(OneLine(query.GetSql()), Is.EqualTo(Sql));
+        }
+    }
+
+    [Test]
+    public void Parse_CteThatReadsItself_IsRecursive()
+    {
+        var query = Dialect.Parse("WITH a (n) AS (SELECT 1 FROM t UNION ALL SELECT n + 1 FROM a WHERE n < 5) SELECT n FROM a");
+        var cte = query.WithClauses.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(cte.IsRecursive, Is.True);
+            Assert.That(OneLine(cte.Query!.GetSql()), Is.EqualTo("SELECT 1 FROM t"));
+            Assert.That(((QueryBreakdown)cte.RecursiveQuery!).WhereClause.Clause, Is.EqualTo("n < 5"));
+        }
+    }
+
+    [Test]
+    public void WithClauses_CteAddedInCode_ComesAfterTheParsedOnes()
+    {
+        var query = Dialect.Parse("WITH a AS (SELECT id FROM t) SELECT id FROM a");
+        query.AddWithClause("b", SelectIdFromT());
+        var clone = (QueryBreakdown)query.Clone();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(query.WithClauses.Select(cte => cte.TableName), Is.EqualTo(new[] { "a", "b" }));
+            Assert.That(clone.WithClauses.Select(cte => cte.TableName), Is.EqualTo(new[] { "a", "b" }));
+            Assert.That(clone.WithClauses[0], Is.Not.SameAs(query.WithClauses[0]));
+        }
+    }
+
+    [Test]
     public void GetSql_NothingAfterTheQuery_AddsNoSemicolon()
         => Assert.That(Dialect.Parse("SELECT id FROM t").GetSql(), Does.Not.Contain(";"));
 }

@@ -135,10 +135,10 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
             });
         }
 
-        // Map WITH clauses
+        // Map the WITH clauses added in code. The parsed ones are in the entity's WithClause text.
         var withClauseEntities = new List<WithClauseEntity>();
         int orderIndex = 0;
-        foreach (var withClause in queryBreakdown.WithClauses)
+        foreach (var withClause in queryBreakdown.AddedWithClauses)
         {
             withClauseEntities.Add(new WithClauseEntity
             {

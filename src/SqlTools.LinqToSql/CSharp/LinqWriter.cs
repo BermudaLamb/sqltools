@@ -50,21 +50,16 @@ internal sealed class LinqWriter
     internal sealed record Cte(string Name, IReadOnlyList<string>? Columns, SqlServerQueryBreakdown? Query, string? RecursiveSql, string Text);
 
     /// <summary>
-    /// The query's CTEs: those added in code, or, for a parsed query, those in its WITH text.
+    /// The query's CTEs: those in a parsed query's WITH text, then those added in code.
     /// </summary>
     internal static List<Cte> Ctes(SqlServerQueryBreakdown query)
     {
-        if (query.WithClauses.Count > 0)
-        {
-            return query.WithClauses.Select(FromClause).ToList();
-        }
-
         return CteText.Split(query.GetWithClauseValue(), query is MySqlBreakdown).Select(c => new Cte(
             c.Name,
             c.Columns,
             SqlServerQueryBreakdown.TryParse(c.Anchor ?? c.Body, out var parsed, out _) ? parsed : null,
             c.Recursive,
-            c.Body)).ToList();
+            c.Body)).Concat(query.AddedWithClauses.Select(FromClause)).ToList();
     }
 
     private static Cte FromClause(SqlTools.SqlBreakdown.Classes.IWithClause w)
