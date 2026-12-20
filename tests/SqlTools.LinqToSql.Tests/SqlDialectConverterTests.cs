@@ -9,6 +9,20 @@ public class SqlDialectConverterTests
     private static SqlConversion Convert(string sql, SqlDialect from, SqlDialect to) =>
         SqlDialectConverter.Convert(sql.ReplaceLineEndings("\n"), from, to);
 
+    // #239: a value that isn't a dialect is refused, rather than converted as though it were Snowflake.
+    [TestCase(SqlDialect.SqlServer, (SqlDialect)99, "to")]
+    [TestCase((SqlDialect)99, SqlDialect.PostgreSql, "from")]
+    [TestCase((SqlDialect)99, (SqlDialect)99, "from")]
+    public void Refuses_a_dialect_it_does_not_know(SqlDialect from, SqlDialect to, string parameter)
+    {
+        var refused = Assert.Throws<ArgumentOutOfRangeException>(() => Convert("SELECT TOP (5) a FROM t", from, to));
+        Assert.Multiple(() =>
+        {
+            Assert.That(refused!.ParamName, Is.EqualTo(parameter));
+            Assert.That(refused.Message, Does.Contain("99 isn't a dialect the converter knows."));
+        });
+    }
+
     [Test]
     public void Converts_the_joins_example_to_PostgreSQL_keeping_its_comment()
     {

@@ -50,9 +50,15 @@ public static partial class SqlDialectConverter
     /// <param name="from">The dialect it is written in.</param>
     /// <param name="to">The dialect to write it in.</param>
     /// <returns>The converted SQL, with what changed and what didn't.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A dialect isn't one of <see cref="SqlDialect"/>'s.</exception>
     public static SqlConversion Convert(string sql, SqlDialect from, SqlDialect to)
     {
         ArgumentNullException.ThrowIfNull(sql);
+
+        // #239: the rules choose by dialect and fall back to one of them, so a value that isn't a dialect would be
+        // converted as though it were Snowflake, or PostgreSQL, with no error.
+        Known(from, nameof(from));
+        Known(to, nameof(to));
         if (from == to)
         {
             return new SqlConversion(sql, [], []);
@@ -63,15 +69,25 @@ public static partial class SqlDialectConverter
         return new SqlConversion(text, run.Converted, run.Kept);
     }
 
+    private static void Known(SqlDialect dialect, string parameter)
+    {
+        if (!Enum.IsDefined(dialect))
+        {
+            throw new ArgumentOutOfRangeException(parameter, dialect, $"{(int)dialect} isn't a dialect the converter knows.");
+        }
+    }
+
     private static string Name(SqlDialect dialect) => dialect switch
     {
         SqlDialect.SqlServer => "SQL Server",
         SqlDialect.PostgreSql => "PostgreSQL",
+        SqlDialect.Snowflake => "Snowflake",
         SqlDialect.Oracle => "Oracle",
         SqlDialect.MySql => "MySQL",
         SqlDialect.Sqlite => "SQLite",
         SqlDialect.MariaDb => "MariaDB",
-        _ => "Snowflake",
+        // #239: Convert has already refused a dialect that isn't one of these.
+        _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, null),
     };
 
     /// <summary>One conversion: its dialects and the notes it gathers, shared by nested rewrites.</summary>
