@@ -115,6 +115,14 @@ public class QueryBreakdownEntityConfiguration : IEntityTypeConfiguration<QueryB
             .HasColumnType("nvarchar(max)")
             .IsRequired(false);
 
+        builder.Property(e => e.BreakdownType)
+            .HasMaxLength(512)
+            .IsRequired(false);
+
+        builder.Property(e => e.DialectClausesJson)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
+
         // Configure timestamps
         builder.Property(e => e.CreatedAt)
             .HasColumnType("datetime2")

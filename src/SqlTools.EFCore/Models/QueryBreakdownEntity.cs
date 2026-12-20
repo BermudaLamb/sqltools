@@ -121,6 +121,18 @@ public class QueryBreakdownEntity
     public string? ParametersJson { get; set; }
 
     /// <summary>
+    /// Gets or sets the breakdown's type, such as <c>SqlTools.Breakdowns.BigQuery.QueryBreakdown, SqlTools.BigQuery</c>,
+    /// so it's loaded back in its own dialect (#239). Null for rows saved before it was kept, which load as SQL Server.
+    /// </summary>
+    public string? BreakdownType { get; set; }
+
+    /// <summary>
+    /// Gets or sets the clauses only the dialect has, such as BigQuery's QUALIFY or MariaDB's lock clause, as JSON:
+    /// each property's name with its clause and comment (#239). Null when there are none.
+    /// </summary>
+    public string? DialectClausesJson { get; set; }
+
+    /// <summary>
     /// Gets or sets the timestamp when this entity was created.
     /// </summary>
     public DateTime CreatedAt { get; set; }

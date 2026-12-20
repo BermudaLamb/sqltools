@@ -28,6 +28,9 @@
     <ProjectReference Include="..\..\src\SqlTools.SqlBreakdown\SqlTools.SqlBreakdown.csproj" />
     <ProjectReference Include="..\..\src\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
     <ProjectReference Include="..\..\src\SqlTools.EFCore\SqlTools.EFCore.csproj" />
+    <ProjectReference Include="..\..\src\SqlTools.BigQuery\SqlTools.BigQuery.csproj" />
+    <ProjectReference Include="..\..\src\SqlTools.MySql\SqlTools.MySql.csproj" />
+    <ProjectReference Include="..\..\src\SqlTools.MariaDb\SqlTools.MariaDb.csproj" />
   </ItemGroup>
 
 </Project>

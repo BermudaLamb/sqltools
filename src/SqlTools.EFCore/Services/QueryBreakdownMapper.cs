@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 using System.Text.Json;
 using SqlTools.Breakdowns.SqlServer;
 using SqlTools.EFCore.Abstractions;
@@ -42,6 +43,8 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
             SetupClausesJson = SerializeList(queryBreakdown.SetupClauses),
             FinishClausesJson = SerializeArrayList(queryBreakdown.FinishClauses),
             ParametersJson = SerializeDictionary(queryBreakdown.Parameters),
+            BreakdownType = TypeName(queryBreakdown.GetType()),
+            DialectClausesJson = SerializeDialectClauses(queryBreakdown),
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -56,7 +59,7 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        var queryBreakdown = new QueryBreakdown();
+        var queryBreakdown = CreateBreakdown(entity.BreakdownType);
 
         // Set clause properties
         ApplyClause(queryBreakdown.SelectClause, entity.SelectClause, entity.SelectClauseComment);
@@ -67,6 +70,8 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
         ApplyClause(queryBreakdown.OrderByClause, entity.OrderByClause, entity.OrderByClauseComment);
         ApplyClause(queryBreakdown.OffsetClause, entity.OffsetClause, entity.OffsetClauseComment);
         ApplyClause(queryBreakdown.FetchClause, entity.FetchClause, entity.FetchClauseComment);
+
+        ApplyDialectClauses(queryBreakdown, entity.DialectClausesJson);
 
         if (!string.IsNullOrEmpty(entity.WithClause))
         {
@@ -220,6 +225,91 @@ public class QueryBreakdownMapper : IQueryBreakdownMapper
         {
             // If conversion fails, use string value
             return paramEntity.ParameterValue;
+        }
+    }
+
+    /// <summary>
+    /// The breakdown saved as <paramref name="typeName"/>, empty, in its own dialect (#239): SQL Server's when no type
+    /// was saved, as for rows saved before it was kept.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The type isn't loaded, as when its SqlTools package isn't referenced, or isn't a <see cref="QueryBreakdown"/>.
+    /// Reading it as SQL Server instead would change the query without saying so.
+    /// </exception>
+    internal static QueryBreakdown CreateBreakdown(string? typeName)
+    {
+        if (string.IsNullOrEmpty(typeName))
+        {
+            return new QueryBreakdown();
+        }
+
+        var type = Type.GetType(typeName, throwOnError: false);
+        if (type is null || type.IsAbstract || !typeof(QueryBreakdown).IsAssignableFrom(type))
+        {
+            throw new InvalidOperationException(
+                $"The query was saved as {typeName}, which isn't a query breakdown that's loaded here. Reference the SqlTools package for its dialect to read it back.");
+        }
+
+        return (QueryBreakdown)Activator.CreateInstance(type)!;
+    }
+
+    // The type's full name and assembly, without the version, so a newer package still reads it.
+    private static string TypeName(Type type) => $"{type.FullName}, {type.Assembly.GetName().Name}";
+
+    // The clauses a dialect adds to SQL Server's: public clause properties declared below QueryBreakdown.
+    private static IEnumerable<PropertyInfo> DialectClauseProperties(Type type) =>
+        type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.DeclaringType != typeof(QueryBreakdown)
+                && p.DeclaringType is not null
+                && typeof(QueryBreakdown).IsAssignableFrom(p.DeclaringType)
+                && typeof(ISqlClause).IsAssignableFrom(p.PropertyType)
+                && p.CanRead
+                && p.GetIndexParameters().Length == 0)
+            .OrderBy(p => p.Name, StringComparer.Ordinal);
+
+    internal static string? SerializeDialectClauses(QueryBreakdown queryBreakdown)
+    {
+        var clauses = new SortedDictionary<string, string?[]>(StringComparer.Ordinal);
+        foreach (var property in DialectClauseProperties(queryBreakdown.GetType()))
+        {
+            if (property.GetValue(queryBreakdown) is ISqlClause clause && !string.IsNullOrEmpty(clause.Clause))
+            {
+                clauses[property.Name] = [clause.Clause, clause.Comment];
+            }
+        }
+
+        return clauses.Count == 0 ? null : JsonSerializer.Serialize(clauses);
+    }
+
+    internal static void ApplyDialectClauses(QueryBreakdown queryBreakdown, string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+        {
+            return;
+        }
+
+        var saved = JsonSerializer.Deserialize<Dictionary<string, string?[]>>(json) ?? [];
+        var properties = DialectClauseProperties(queryBreakdown.GetType()).ToDictionary(p => p.Name, StringComparer.Ordinal);
+        foreach (var (name, values) in saved)
+        {
+            if (!properties.TryGetValue(name, out var property))
+            {
+                continue;
+            }
+
+            if (property.GetValue(queryBreakdown) is not ISqlClause clause)
+            {
+                if (!property.CanWrite || Activator.CreateInstance(property.PropertyType) is not ISqlClause created)
+                {
+                    continue;
+                }
+
+                property.SetValue(queryBreakdown, created);
+                clause = created;
+            }
+
+            clause.Clause = values.Length > 0 ? values[0] ?? string.Empty : string.Empty;
+            clause.Comment = values.Length > 1 ? values[1] : null;
         }
     }
 
