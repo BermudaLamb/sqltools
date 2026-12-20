@@ -232,7 +232,8 @@ public static partial class SqlDialectConverter
                     Quote(sql, t, edits);
                     break;
                 case SqlTokenKind.String:
-                    if (ToMySql || (FromSqlite && to == SqlDialect.Snowflake)) Backslashes(sql, t, previous, edits);
+                    // MySQL's text to Snowflake keeps its escapes as it's read (#178).
+                    if (ToMySql || (to == SqlDialect.Snowflake && !FromMySql)) Backslashes(sql, t, previous, edits);
                     else if (ToSqlite) TextToSqlite(sql, t, previous, next, edits);
                     break;
                 case SqlTokenKind.Parameter:
@@ -242,9 +243,9 @@ public static partial class SqlDialectConverter
                 case SqlTokenKind.Symbol:
                     // A ; ends the statement, and so an Oracle SELECT's column list.
                     DualBefore(t.IsSymbol(";"), scope, previous, edits);
-                    if (ToSqlite && t.IsSymbol("<=")) NullSafeSymbol(sql, t, next, edits);
+                    if ((ToSqlite || FromMySql) && t.IsSymbol("<=")) NullSafeSymbol(sql, t, next, edits);
                     if (t.IsSymbol("||") && (ToSqlite || FromSqlite) && !ToMySql) CheckJoinOrder(tokens, i);
-                    Symbol(t, previous, next, edits);
+                    Symbol(tokens, i, edits);
                     break;
             }
         }
@@ -438,8 +439,11 @@ public static partial class SqlDialectConverter
             };
         }
 
-        private void Symbol(SqlToken t, SqlToken? previous, SqlToken? next, List<Edit> edits)
+        private void Symbol(List<SqlToken> tokens, int i, List<Edit> edits)
         {
+            var t = tokens[i];
+            var next = i + 1 < tokens.Count ? tokens[i + 1] : (SqlToken?)null;
+            var previous = i > 0 ? tokens[i - 1] : (SqlToken?)null;
             if ((ToMySql && t.Value == "||") || ((ToMySql || ToSqlite) && IsTextPlus(t, previous, next)))
             {
                 KeepJoin(t);
@@ -449,7 +453,7 @@ public static partial class SqlDialectConverter
                 edits.Add(new Edit(t.Start, t.End, "+"));
                 Change("|| → + to join text");
             }
-            else if (!ToSqlServer && IsTextPlus(t, previous, next))
+            else if (!ToSqlServer && (IsTextPlus(t, previous, next) || JoinsTextInChain(tokens, i)))
             {
                 edits.Add(new Edit(t.Start, t.End, "||"));
                 Change("+ → || to join text");
@@ -465,6 +469,11 @@ public static partial class SqlDialectConverter
             t.IsSymbol("+") && from == SqlDialect.SqlServer
             && (previous is { Kind: SqlTokenKind.String } || next is { Kind: SqlTokenKind.String });
 
+        // SQL Server's + not beside a string but in a chain that joins text, as the first in a + b + 'x' (#223). MySQL's
+        // and SQLite's chains are joined before the rules token by token.
+        private bool JoinsTextInChain(List<SqlToken> tokens, int i) =>
+            tokens[i].IsSymbol("+") && from == SqlDialect.SqlServer && !ToMySql && !ToSqlite && InTextChain(tokens, i);
+
         private void Word(List<SqlToken> tokens, int i, List<Edit> edits)
         {
             var t = tokens[i];
@@ -479,7 +488,11 @@ public static partial class SqlDialectConverter
                 return;
             }
 
-            if ((t.Is("SYSDATE") || t.Is("SYSTIMESTAMP")) && !ToOracle)
+            if ((t.Is("TRUE") || t.Is("FALSE")) && (ToSqlServer || ToOracle) && !IsDotted(tokens, i))
+            {
+                TrueFalse(tokens, i, edits);
+            }
+            else if ((t.Is("SYSDATE") || t.Is("SYSTIMESTAMP")) && !ToOracle)
             {
                 SysDate(t, edits);
             }
@@ -533,6 +546,21 @@ public static partial class SqlDialectConverter
             }
 
             return false;
+        }
+
+        // TRUE and FALSE, which SQL Server and Oracle don't have, as the 1 and 0 of a bit or number column (#223). x IS
+        // TRUE isn't x IS 1, though, so it's kept as written.
+        private void TrueFalse(List<SqlToken> tokens, int i, List<Edit> edits)
+        {
+            var t = tokens[i];
+            if (AfterIs(tokens, i))
+            {
+                var not = tokens[i - 1].Is("NOT") ? "NOT " : string.Empty;
+                Keep($"IS {not}{t.Value.ToUpperInvariant()} has no direct {Name(to)} form, so it is kept as written.");
+                return;
+            }
+
+            ReplaceBoolean(t, edits);
         }
 
         // Oracle's SYSDATE and SYSTIMESTAMP, written without brackets, as the target's current time (#170).
@@ -786,6 +814,16 @@ public static partial class SqlDialectConverter
                 tail.Limit = PagingParameter(tail.Limit);
                 if (!ToMySql && IsExpression(tokens, tail)) return KeepPaging(sql, tokens, i, "a count or offset that's worked out isn't converted.");
             }
+            else if (!ToMySql)
+            {
+                if (IsExpression(tokens, tail)) return PagingExpression(sql, tokens, i, scope, edits);
+
+                // The rules token by token don't see the count and offset, so a parameter there is renamed here (#223).
+                var (offset, limit) = (tail.Offset, tail.Limit);
+                tail.Offset = PagingParameter(offset);
+                tail.Limit = PagingParameter(limit);
+                tail.Renamed = tail.Offset != offset || tail.Limit != limit;
+            }
 
             var original = SqlText.Between(sql, tokens, i, tail.Last);
             if (tail.WithTies || tail.Percent)
@@ -831,6 +869,9 @@ public static partial class SqlDialectConverter
             public bool WithTies { get; set; }
 
             public bool Percent { get; set; }
+
+            // A parameter in it was renamed, so it's written again even if it's the target's form already (#223).
+            public bool Renamed { get; set; }
 
             public int Last { get; set; }
         }
@@ -937,8 +978,94 @@ public static partial class SqlDialectConverter
             var text = LimitText(tail.Limit, tail.Offset);
             var same = FromSqlite
                 ? text.Equals(original, StringComparison.OrdinalIgnoreCase)
-                : tokens[i].Is("LIMIT") && !tail.OffsetFirst && !tail.NoLimitCount && !tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH"));
+                : !tail.Renamed && tokens[i].Is("LIMIT") && !tail.OffsetFirst && !tail.NoLimitCount && !tokens.Skip(i).Take(last - i + 1).Any(t => t.Is("FETCH"));
             if (!same) ReplacePaging(tokens, i, last, original, text, edits);
+        }
+
+        // A count or offset that's worked out, as OFFSET (@page - 1) * 10 ROWS (#223): each is read whole and converted
+        // as any other SQL. Snowflake's paging takes only a number, so there it's kept as written. Returns where to go on.
+        private int PagingExpression(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
+        {
+            var tail = to == SqlDialect.Snowflake ? null : ReadPagingExpressions(sql, tokens, i);
+            if (tail is null)
+            {
+                return KeepPaging(sql, tokens, i, to == SqlDialect.Snowflake
+                    ? "Snowflake's LIMIT and OFFSET take only a number, not one that's worked out."
+                    : "a count or offset that's worked out isn't converted here.");
+            }
+
+            var original = SqlText.Between(sql, tokens, i, tail.Last);
+            if (ToSqlServer)
+            {
+                PagingToSqlServer(tokens, i, tail, original, scope, edits);
+            }
+            else if (ToOracle)
+            {
+                PagingToOracle(tokens, i, tail, original, edits);
+            }
+            else
+            {
+                // PostgreSQL's OFFSET … ROWS takes only a value or one in brackets, but its LIMIT and OFFSET take any.
+                ReplacePaging(tokens, i, tail.Last, original, LimitText(tail.Limit, tail.Offset), edits);
+            }
+
+            return tail.Last + 1;
+        }
+
+        // The paging tail from tokens[i] with each count and offset read whole, as the target writes it. Null for
+        // anything but OFFSET n [ROWS], FETCH FIRST|NEXT n ROWS ONLY and LIMIT n, or when what follows isn't clear.
+        private PagingTail? ReadPagingExpressions(string sql, List<SqlToken> tokens, int i)
+        {
+            var tail = new PagingTail { Last = i };
+            var at = i;
+            while (at < tokens.Count && (tokens[at].Is("OFFSET") || tokens[at].Is("FETCH") || tokens[at].Is("LIMIT")))
+            {
+                var fetch = tokens[at].Is("FETCH");
+                if (fetch && !IsAny(tokens, at + 1, "FIRST", "NEXT")) return null;
+
+                var first = fetch ? at + 2 : at + 1;
+                var end = PagingValueEnd(tokens, first);
+
+                // FETCH FIRST ROW ONLY is one row.
+                if (end < first && !fetch) return null;
+                var value = end < first ? "1" : Rewrite(sql[tokens[first].Start..tokens[end].End]);
+
+                at = end + 1;
+                var rows = IsAny(tokens, at, "ROWS", "ROW");
+                if (rows) at++;
+                if (fetch && !(rows && IsAny(tokens, at, "ONLY"))) return null;
+                if (fetch) at++;
+
+                if (tokens[first - 1].Is("OFFSET")) tail.Offset = value;
+                else tail.Limit = value;
+                tail.Last = at - 1;
+            }
+
+            var next = tail.Last + 1;
+            var ends = next >= tokens.Count || tokens[next].IsSymbol(")") || tokens[next].IsSymbol(";") || tokens[next].Kind == SqlTokenKind.Word;
+            return tail.Last > i && ends ? tail : null;
+        }
+
+        // The last token of a count or offset that starts at tokens[first], which ends before a word such as ROWS, or
+        // a , ; or ) that isn't its own. A call's name, a CASE and the type of a :: cast are part of it. first - 1 when
+        // it's empty.
+        private static int PagingValueEnd(List<SqlToken> tokens, int first)
+        {
+            var depth = 0;
+            var at = first;
+            for (; at < tokens.Count; at++)
+            {
+                var t = tokens[at];
+                // A paging word ends the value even before a bracket, as OFFSET does in LIMIT 10 OFFSET (:page - 1) * 10.
+                var paging = IsAny(tokens, at, "OFFSET", "FETCH", "LIMIT", "ROWS", "ROW", "ONLY");
+                var inValue = !paging && ((at + 1 < tokens.Count && tokens[at + 1].IsSymbol("(")) || (at > first && tokens[at - 1].IsSymbol("::")));
+                if (t.Is("CASE")) depth++;
+                else if (t.Is("END") && depth > 0) depth--;
+                else if (depth == 0 && ((t.Kind == SqlTokenKind.Word && !inValue) || t.IsSymbol(")") || t.IsSymbol(",") || t.IsSymbol(";"))) break;
+                else depth += Depth(t);
+            }
+
+            return at - 1;
         }
 
         private static string LimitText(string? limit, string? offset) =>

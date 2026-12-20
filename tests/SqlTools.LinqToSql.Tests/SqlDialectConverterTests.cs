@@ -361,4 +361,76 @@ public class SqlDialectConverterTests
             Assert.That(decode.KeptAsWritten, Is.EqualTo(new[] { "DECODE(a, 1, 'x') has no direct SQL Server form, so it is kept as written." }));
         });
     }
+
+    // ---- #223: conversions that were wrong with no note ----
+
+    // A parameter in the paging, which the rules token by token don't see.
+    [TestCase(SqlDialect.SqlServer, SqlDialect.PostgreSql, "SELECT a FROM t ORDER BY a OFFSET 0 ROWS FETCH NEXT @take ROWS ONLY", "SELECT a FROM t ORDER BY a LIMIT :take OFFSET 0")]
+    [TestCase(SqlDialect.SqlServer, SqlDialect.Snowflake, "SELECT a FROM t ORDER BY a OFFSET 0 ROWS FETCH NEXT @take ROWS ONLY", "SELECT a FROM t ORDER BY a LIMIT :take OFFSET 0")]
+    [TestCase(SqlDialect.SqlServer, SqlDialect.Oracle, "SELECT a FROM t ORDER BY a OFFSET 0 ROWS FETCH NEXT @take ROWS ONLY", "SELECT a FROM t ORDER BY a OFFSET 0 ROWS FETCH NEXT :take ROWS ONLY")]
+    [TestCase(SqlDialect.PostgreSql, SqlDialect.SqlServer, "SELECT a FROM t LIMIT :n", "SELECT TOP (@n) a FROM t")]
+    [TestCase(SqlDialect.MySql, SqlDialect.PostgreSql, "SELECT a FROM t LIMIT @n", "SELECT a FROM t LIMIT :n")]
+    // A count or offset that's worked out.
+    [TestCase(SqlDialect.SqlServer, SqlDialect.PostgreSql, "SELECT a FROM t ORDER BY a OFFSET (@page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY", "SELECT a FROM t ORDER BY a LIMIT 10 OFFSET (:page - 1) * 10")]
+    [TestCase(SqlDialect.SqlServer, SqlDialect.Oracle, "SELECT a FROM t ORDER BY a OFFSET (@page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY", "SELECT a FROM t ORDER BY a OFFSET (:page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY")]
+    [TestCase(SqlDialect.PostgreSql, SqlDialect.SqlServer, "SELECT a FROM t ORDER BY a LIMIT 10 OFFSET (:page - 1) * 10", "SELECT a FROM t ORDER BY a OFFSET (@page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY")]
+    // Every + in a chain that joins text.
+    [TestCase(SqlDialect.SqlServer, SqlDialect.PostgreSql, "SELECT a + b + 'x' FROM t", "SELECT a || b || 'x' FROM t")]
+    [TestCase(SqlDialect.SqlServer, SqlDialect.Snowflake, "SELECT 'x' + a + b FROM t", "SELECT 'x' || a || b FROM t")]
+    [TestCase(SqlDialect.SqlServer, SqlDialect.Oracle, "SELECT a + b + 'x' FROM t", "SELECT a || b || 'x' FROM t")]
+    [TestCase(SqlDialect.SqlServer, SqlDialect.PostgreSql, "SELECT a + b, (a + b) * 2 FROM t", "SELECT a + b, (a + b) * 2 FROM t")]
+    // MySQL's <=>, TRUE and FALSE, and a \ in text.
+    [TestCase(SqlDialect.MySql, SqlDialect.PostgreSql, "SELECT a FROM t WHERE a <=> b AND c<=>d AND a <= 1", "SELECT a FROM t WHERE a IS NOT DISTINCT FROM b AND c IS NOT DISTINCT FROM d AND a <= 1")]
+    [TestCase(SqlDialect.MySql, SqlDialect.SqlServer, "SELECT a FROM t WHERE a <=> b", "SELECT a FROM t WHERE a IS NOT DISTINCT FROM b")]
+    [TestCase(SqlDialect.PostgreSql, SqlDialect.SqlServer, "SELECT a FROM t WHERE a = TRUE OR b = FALSE", "SELECT a FROM t WHERE a = 1 OR b = 0")]
+    [TestCase(SqlDialect.Snowflake, SqlDialect.Oracle, "SELECT TRUE", "SELECT 1 FROM DUAL")]
+    [TestCase(SqlDialect.PostgreSql, SqlDialect.Snowflake, @"SELECT a FROM t WHERE a = 'C:\x'", @"SELECT a FROM t WHERE a = 'C:\\x'")]
+    [TestCase(SqlDialect.SqlServer, SqlDialect.Snowflake, @"SELECT a FROM t WHERE a = 'C:\x'", @"SELECT a FROM t WHERE a = 'C:\\x'")]
+    public void Converts_what_it_got_wrong_with_no_note(SqlDialect from, SqlDialect to, string sql, string expected)
+    {
+        var result = Convert(sql, from, to);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Sql, Is.EqualTo(expected));
+            Assert.That(result.KeptAsWritten, Is.Empty);
+        });
+    }
+
+    [TestCase(SqlDialect.SqlServer, SqlDialect.Snowflake, "SELECT a FROM t ORDER BY a OFFSET (@page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY",
+        "OFFSET (@page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY is kept as written: Snowflake's LIMIT and OFFSET take only a number, not one that's worked out.")]
+    [TestCase(SqlDialect.PostgreSql, SqlDialect.SqlServer, "SELECT a FROM t WHERE a IS TRUE", "IS TRUE has no direct SQL Server form, so it is kept as written.")]
+    [TestCase(SqlDialect.PostgreSql, SqlDialect.Oracle, "SELECT a FROM t WHERE a IS NOT FALSE", "IS NOT FALSE has no direct Oracle form, so it is kept as written.")]
+    [TestCase(SqlDialect.MySql, SqlDialect.Oracle, "SELECT a FROM t WHERE a <=> b", "<=> compares two values, NULLs included, and has no direct Oracle form here, so it is kept as written.")]
+    public void Keeps_what_it_got_wrong_with_no_note_and_says_why(SqlDialect from, SqlDialect to, string sql, string why)
+    {
+        var result = Convert(sql, from, to);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Sql, Is.EqualTo(sql));
+            Assert.That(result.KeptAsWritten, Is.EqualTo(new[] { why }));
+        });
+    }
+
+    [Test]
+    public void Says_what_it_changed_in_the_paging_and_operators()
+    {
+        var limit = Convert("SELECT a FROM t LIMIT :n", SqlDialect.PostgreSql, SqlDialect.SqlServer);
+        var workedOut = Convert("SELECT a FROM t ORDER BY a OFFSET (@page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY", SqlDialect.SqlServer, SqlDialect.PostgreSql);
+        var nullSafe = Convert("SELECT a FROM t WHERE a <=> b", SqlDialect.MySql, SqlDialect.SqlServer);
+        var backslash = Convert(@"SELECT 'C:\x'", SqlDialect.PostgreSql, SqlDialect.Snowflake);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(limit.Converted, Is.EqualTo(new[] { ":n → @n", "LIMIT :n → TOP (@n)" }));
+            Assert.That(workedOut.Converted, Is.EqualTo(new[]
+            {
+                "@page → :page",
+                "OFFSET (@page - 1) * 10 ROWS FETCH NEXT 10 ROWS ONLY → LIMIT 10 OFFSET (:page - 1) * 10",
+            }));
+            Assert.That(nullSafe.Converted, Is.EqualTo(new[] { "<=> → IS NOT DISTINCT FROM, which SQL Server has from 2022" }));
+            Assert.That(backslash.Converted, Is.EqualTo(new[] { @"\ in text → \\, as Snowflake reads \ as an escape" }));
+        });
+    }
 }

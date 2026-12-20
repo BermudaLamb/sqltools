@@ -197,28 +197,12 @@ public static partial class SqlDialectConverter
         private void Concat(string sql, List<SqlToken> tokens, int op, List<Edit> edits)
         {
             var symbol = tokens[op].Value;
-            var start = OperandStart(tokens, op - 1);
-            if (start < 0 || !CanStart(tokens, start - 1))
+            if (TextChain(tokens, op) is not { } chain)
             {
                 return;
             }
 
-            var joins = new List<int>();
-            var isText = symbol == "||" || IsText(tokens, start, op - 1);
-            var last = op - 1;
-            while (last + 1 < tokens.Count && tokens[last + 1].IsSymbol(symbol))
-            {
-                joins.Add(last + 1);
-                var first = last + 2;
-                last = OperandEnd(tokens, first);
-                if (last < 0) return;
-                isText |= IsText(tokens, first, last);
-            }
-
-            if (!isText || !CanEnd(tokens, last + 1))
-            {
-                return;
-            }
+            var (start, joins, last) = chain;
 
             if (ToSqlite)
             {
@@ -231,6 +215,41 @@ public static partial class SqlDialectConverter
             edits.AddRange(joins.Select(join => Comma(sql, tokens, join)));
             edits.Add(new Edit(tokens[last].End, tokens[last].End, ")"));
             Change($"{symbol} → CONCAT() to join text");
+        }
+
+        // The chain of values joined at tokens[op], its first join: where the first value starts, each join, and where
+        // the last ends. Null when one of them isn't text, or it isn't clear where the first starts or the last ends.
+        private (int Start, List<int> Joins, int Last)? TextChain(List<SqlToken> tokens, int op)
+        {
+            var symbol = tokens[op].Value;
+            var start = OperandStart(tokens, op - 1);
+            if (start < 0 || !CanStart(tokens, start - 1))
+            {
+                return null;
+            }
+
+            var joins = new List<int>();
+            var isText = symbol == "||" || IsText(tokens, start, op - 1);
+            var last = op - 1;
+            while (last + 1 < tokens.Count && tokens[last + 1].IsSymbol(symbol))
+            {
+                joins.Add(last + 1);
+                var first = last + 2;
+                last = OperandEnd(tokens, first);
+                if (last < 0) return null;
+                isText |= IsText(tokens, first, last);
+            }
+
+            return isText && CanEnd(tokens, last + 1) ? (start, joins, last) : null;
+        }
+
+        // Whether SQL Server's + at tokens[op] is one of a chain that joins text, as both are in a + b + 'x': SQL Server
+        // works it out from the left, so a + b has to be text too, or + 'x' would fail (#223).
+        private bool InTextChain(List<SqlToken> tokens, int op)
+        {
+            var first = op;
+            while (OperandStart(tokens, first - 1) is var start && start > 1 && tokens[start - 1].IsSymbol("+")) first = start - 1;
+            return TextChain(tokens, first) is { } chain && chain.Joins.Contains(op);
         }
 
         // A comma in place of the || or +, and of the space before it, unless a comment is there.

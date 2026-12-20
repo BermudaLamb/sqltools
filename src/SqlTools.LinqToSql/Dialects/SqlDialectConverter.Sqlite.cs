@@ -264,14 +264,21 @@ public static partial class SqlDialectConverter
             return true;
         }
 
-        // MySQL's a <=> b as SQLite's a IS b. It's read as two symbols, <= and >.
+        // MySQL's a <=> b as SQLite's a IS b, or the others' a IS NOT DISTINCT FROM b (#223). It's read as two symbols, <=
+        // and >.
         private void NullSafeSymbol(string sql, SqlToken t, SqlToken? next, List<Edit> edits)
         {
             if (next is not { } more || !more.IsSymbol(">") || more.Start != t.End) return;
+            if (ToOracle)
+            {
+                Keep("<=> compares two values, NULLs included, and has no direct Oracle form here, so it is kept as written.");
+                return;
+            }
 
+            var written = ToSqlite ? "IS" : "IS NOT DISTINCT FROM";
             var before = t.Start > 0 && !char.IsWhiteSpace(sql[t.Start - 1]) ? " " : string.Empty;
-            edits.Add(new Edit(t.Start, more.End, before + Spaced(sql, more, "IS")));
-            Change("<=> → IS");
+            edits.Add(new Edit(t.Start, more.End, before + Spaced(sql, more, written)));
+            Change($"<=> → {written}{(ToSqlServer ? ", which SQL Server has from 2022" : string.Empty)}");
         }
 
         // Text to put in place of t, with a space after it when there's none.
