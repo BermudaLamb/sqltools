@@ -1,6 +1,6 @@
 name: Publish to NuGet
 on:
-  workflow-dispatch:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
