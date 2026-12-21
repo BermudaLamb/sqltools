@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Enums.SQL;
+using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
@@ -57,7 +58,9 @@ public static class QueryBreakdownCode
     /// <c>AddWhereClause("…")</c> adds a condition with AND, and <c>AddParameter("@name", value)</c> sets a
     /// parameter's value. With <c>using SqlTools.Breakdowns.MariaDb;</c> the breakdown is MariaDB's (#179), whose own
     /// clauses can be set too, and <c>query.IsWithTies = true;</c> and the like. With <c>using SqlTools.Breakdowns.MySql;</c>
-    /// it's MySQL's, and <c>query.IsOffsetFirst = true;</c> is read (#251). Other using lines and comments are skipped. Anything else is refused with its line.
+    /// it's MySQL's, and <c>query.IsOffsetFirst = true;</c> is read (#251). With <c>using SqlTools.Breakdowns.BigQuery;</c> it's
+    /// BigQuery's (#181), and its QualifyClause, WindowClause and SetOperationClause can be set. Other using lines and comments
+    /// are skipped. Anything else is refused with its line.
     /// </remarks>
     /// <param name="csharp">The C#.</param>
     /// <returns>The breakdown the C# builds.</returns>
@@ -138,11 +141,12 @@ public static class QueryBreakdownCode
         }
     }
 
-    // An empty breakdown of the dialect whose using line the C# has: MariaDB's or MySQL's (#251), or SQL Server's for any other.
+    // An empty breakdown of the dialect whose using line the C# has: MariaDB's, BigQuery's (#181) or MySQL's (#251), or SQL Server's for any other.
     private static SqlServerQueryBreakdown NewBreakdown(SyntaxNode node)
     {
         var usings = ((CompilationUnitSyntax)node.SyntaxTree.GetRoot()).Usings.Select(u => u.Name?.ToString()).ToList();
         if (usings.Contains(typeof(MariaDbBreakdown).Namespace)) return new MariaDbBreakdown();
+        if (usings.Contains(typeof(BigQueryBreakdown).Namespace)) return new BigQueryBreakdown();
         return usings.Contains(typeof(MySqlBreakdown).Namespace) ? new MySqlBreakdown() : new SqlServerQueryBreakdown();
     }
 
@@ -240,6 +244,7 @@ public static class QueryBreakdownCode
     private static ISqlClause? ClauseOf(SqlServerQueryBreakdown query, string name)
     {
         if (query is MariaDbBreakdown mariaDb && MariaDbQuery.Clauses.TryGetValue(name, out var own)) return own(mariaDb);
+        if (query is BigQueryBreakdown bigQuery && BigQueryQuery.Clauses.TryGetValue(name, out var its)) return its(bigQuery);
         return ClauseProperties.TryGetValue(name, out var clause) ? clause(query) : null;
     }
 

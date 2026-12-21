@@ -80,9 +80,9 @@ public static partial class SqlDialectConverter
                     _ => $"${count}",
                 };
 
-                // Snowflake has ? too: Placeholders puts it back.
+                // Snowflake and BigQuery (#181) have ? too: Placeholders puts it back.
                 _asWritten[written] = MySqlQuery.Placeholder;
-                if (to != SqlDialect.Snowflake) Change($"? → {written}");
+                if (to is not (SqlDialect.Snowflake or SqlDialect.BigQuery)) Change($"? → {written}");
                 return written;
             }
 
@@ -130,7 +130,9 @@ public static partial class SqlDialectConverter
         // named parameter has taken is passed over.
         private string Placeholders(string sql)
         {
-            var found = SqlText.Tokens(sql).Where(t => t.Kind == SqlTokenKind.Parameter && IsPositional(t.Value)).ToList();
+            // The SQL is written for MySQL, BigQuery or Snowflake now, where \' doesn't end a string, so it's read with
+            // its strings blanked the MySQL way: in 'it\'s' AND c = $1 the $1 is a parameter, not text (#181).
+            var found = SqlText.Tokens(MySqlSource.Mask(sql)).Where(t => t.Kind == SqlTokenKind.Parameter && IsPositional(t.Value)).ToList();
             if (found.Count == 0 || from == SqlDialect.SqlServer)
             {
                 return sql;
@@ -139,7 +141,7 @@ public static partial class SqlDialectConverter
             var numbers = Enumerable.Range(1, found.Count + _named.Count).Where(n => !_named.Contains(n))
                 .Select(n => n.ToString(CultureInfo.InvariantCulture));
             var inOrder = found.Select(t => t.Value[1..]).SequenceEqual(numbers.Take(found.Count));
-            if (!inOrder && ToMySql)
+            if (!inOrder && (ToMySql || ToBigQuery))
             {
                 var names = string.Join(", ", found.Select(t => AsWritten(t.Value)).Distinct());
                 Keep($"{Name(to)}'s ? takes its values in order, once each, and these aren't, so they are kept as written: {names}.");
@@ -169,9 +171,11 @@ public static partial class SqlDialectConverter
 
         // ---- Names and text ----
 
+        // BigQuery's backtick in a name has a \ before it, not another backtick (#181).
         private void MySqlQuote(SqlToken t, bool bracket, List<Edit> edits)
         {
-            edits.Add(new Edit(t.Start, t.End, $"`{t.Value.Replace("`", "``", StringComparison.Ordinal)}`"));
+            var backtick = ToBigQuery ? "\\`" : "``";
+            edits.Add(new Edit(t.Start, t.End, $"`{t.Value.Replace("`", backtick, StringComparison.Ordinal)}`"));
             Change(bracket ? "[names] → `names`" : "\"names\" → `names`");
         }
 
@@ -396,8 +400,8 @@ public static partial class SqlDialectConverter
             var word = t.Value.ToUpperInvariant();
             var keeps = word switch
             {
-                // Oracle's INTERVAL '1' DAY is MySQL's too.
-                "INTERVAL" => from != SqlDialect.Oracle,
+                // Oracle's INTERVAL '1' DAY is MySQL's too, and BigQuery's INTERVAL 1 DAY in DATE_ADD (#181).
+                "INTERVAL" => from is not (SqlDialect.Oracle or SqlDialect.BigQuery) && !ToBigQuery,
                 "ILIKE" or "QUALIFY" => ToMySql,
                 "DIV" or "XOR" or "STRAIGHT_JOIN" => FromMySql,
                 "REGEXP" or "RLIKE" => FromMySql && to != SqlDialect.Snowflake,
@@ -445,6 +449,9 @@ public static partial class SqlDialectConverter
                 case "ISNULL" when arguments == 1:
                     Keep($"{SqlText.Between(sql, tokens, i, close)} asks whether it IS NULL in {Name(from)}, so it is kept as written. {Name(to)} would use value IS NULL.");
                     return i + 1;
+                case "IF" or "DATE_ADD" or "DATE_SUB" when ToBigQuery:
+                    // BigQuery has them, with the same arguments (#181).
+                    return -1;
                 case "IF" when ToSqlServer:
                     return RenameCall(tokens, i, "IIF", edits);
                 case "IF" when to == SqlDialect.Snowflake:
@@ -467,7 +474,7 @@ public static partial class SqlDialectConverter
         // MySQL's current time, which can be given how many digits of a second it has: NOW(3).
         private int CurrentTime(string sql, List<SqlToken> tokens, int i, int close, int arguments, List<Edit> edits)
         {
-            if (arguments > 0 && ToSqlServer) return KeepCall(sql, tokens, i);
+            if (arguments > 0 && to is SqlDialect.SqlServer or SqlDialect.BigQuery) return KeepCall(sql, tokens, i);
             if (arguments == 0 && ToOracle) return NoBrackets(tokens, i, close, "SYSTIMESTAMP", edits);
 
             var now = to switch
@@ -486,6 +493,7 @@ public static partial class SqlDialectConverter
             {
                 SqlDialect.SqlServer => "DATALENGTH",
                 SqlDialect.Oracle => "LENGTHB",
+                SqlDialect.BigQuery => "BYTE_LENGTH",
                 _ => "OCTET_LENGTH",
             };
             return RenameCall(tokens, i, length, edits);

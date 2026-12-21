@@ -1,4 +1,5 @@
 using System.Text;
+using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
@@ -54,13 +55,21 @@ internal sealed class LinqWriter
     /// </summary>
     internal static List<Cte> Ctes(SqlServerQueryBreakdown query)
     {
-        return CteText.Split(query.GetWithClauseValue(), query is MySqlBreakdown).Select(c => new Cte(
+        return CteText.Split(query.GetWithClauseValue(), Mask(query)).Select(c => new Cte(
             c.Name,
             c.Columns,
             SqlServerQueryBreakdown.TryParse(c.Anchor ?? c.Body, out var parsed, out _) ? StandardQuery.WithSetOperations(parsed) : null,
             c.Recursive,
             c.Body)).Concat(query.AddedWithClauses.Select(FromClause)).ToList();
     }
+
+    // #178, #181: MySQL's and BigQuery's own strings and comments are blanked before their WITH text is split.
+    private static Func<string, string>? Mask(SqlServerQueryBreakdown query) => query switch
+    {
+        MySqlBreakdown => MySqlSource.Mask,
+        BigQueryBreakdown => BigQuerySource.Mask,
+        _ => null,
+    };
 
     private static Cte FromClause(SqlTools.SqlBreakdown.Classes.IWithClause w)
     {

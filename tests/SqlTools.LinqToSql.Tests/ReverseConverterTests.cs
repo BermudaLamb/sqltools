@@ -8,6 +8,7 @@ using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
+using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
@@ -654,6 +655,79 @@ public class ReverseConverterTests
 
         Assert.Throws<ArgumentNullException>(() => sqlite.ToLinqQueryBreakdown());
         Assert.Throws<ArgumentNullException>(() => sqlite.ConvertToDialect("sqlserver"));
+    }
+
+    #endregion
+
+    #region BigQuery Conversion Tests (#181)
+
+    [Test]
+    public void ConvertToDialect_FromBigQuery_ReachesEveryDialect()
+    {
+        var bigQuery = BigQueryBreakdown.Parse("SELECT id FROM employees WHERE dept_id = @dept ORDER BY name LIMIT 5 OFFSET 10");
+        var linq = bigQuery.ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(linq.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(linq.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(bigQuery.ConvertToDialect("sqlserver"), Is.TypeOf<QueryBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("BigQuery"), Is.SameAs(bigQuery));
+        });
+        Assert.Throws<ArgumentException>(() => bigQuery.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_FromBigQuery_KeepsItsSetOperations()
+    {
+        var bigQuery = BigQueryBreakdown.Parse("SELECT id FROM a WHERE id > 1 UNION ALL SELECT id FROM b ORDER BY id");
+
+        var sql = ((PostgreSqlBreakdown)bigQuery.ConvertToDialect("postgresql")).GetSql();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(SqlOnOneLine(sql), Is.EqualTo("SELECT id FROM a WHERE id > 1 UNION ALL SELECT id FROM b ORDER BY id"));
+            Assert.That(bigQuery.SetOperationClause.Clause, Is.EqualTo("UNION ALL SELECT id FROM b"));
+        });
+    }
+
+    [Test]
+    public void ConvertToDialect_ToBigQuery_FromEveryDialect()
+    {
+        var sqlServer = new QueryBreakdown("Id", "Users", "IsActive = 1");
+        sqlServer.OffsetClause.Clause = "20";
+        sqlServer.FetchClause.Clause = "10";
+
+        var fromSqlServer = sqlServer.ConvertToDialect("BIGQUERY");
+
+        Assert.That(fromSqlServer, Is.TypeOf<BigQueryBreakdown>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(((BigQueryBreakdown)fromSqlServer).GetSql(), Does.Contain("LIMIT 10 OFFSET 20"));
+            Assert.That(PostgreSqlBreakdown.Parse("SELECT id FROM users").ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(SnowflakeBreakdown.Parse("SELECT ID FROM USERS", false).ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(MySqlPage().ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(SqliteBreakdown.Parse("SELECT id FROM users").ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+        });
+    }
+
+    [Test]
+    public void BigQueryConversions_WithNull_ThrowArgumentNullException()
+    {
+        BigQueryBreakdown bigQuery = null!;
+
+        Assert.Throws<ArgumentNullException>(() => bigQuery.ToLinqQueryBreakdown());
+        Assert.Throws<ArgumentNullException>(() => bigQuery.ConvertToDialect("sqlserver"));
     }
 
     #endregion

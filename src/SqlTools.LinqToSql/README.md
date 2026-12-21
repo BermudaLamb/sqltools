@@ -88,15 +88,15 @@ Console.WriteLine(sql);
 
 ### Other Dialects
 
-A breakdown can be written in SQL Server, PostgreSQL, Snowflake, Oracle (#170), MySQL (#178), MariaDB (#179) or SQLite (#180) SQL, and converted between them:
+A breakdown can be written in SQL Server, PostgreSQL, Snowflake, Oracle (#170), MySQL (#178), MariaDB (#179), SQLite (#180) or BigQuery (#181) SQL, and converted between them:
 
 ```csharp
 using SqlTools.Converters.LinqToSql;
 
-string oracle = breakdown.ToOracleSql();            // also ToSqlServerSql, ToPostgreSqlSql, ToSnowflakeSql, ToMySqlSql, ToMariaDbSql, ToSqliteSql
+string oracle = breakdown.ToOracleSql();            // also ToSqlServerSql, ToPostgreSqlSql, ToSnowflakeSql, ToMySqlSql, ToMariaDbSql, ToSqliteSql, ToBigQuerySql
 var postgres = breakdown.ConvertToPostgreSqlBreakdown();
 
-// Any dialect's QueryBreakdown to another: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "mariadb", "sqlite" or "linq"
+// Any dialect's QueryBreakdown to another: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "mariadb", "sqlite", "bigquery" or "linq"
 var query = SqlTools.Breakdowns.Oracle.QueryBreakdown.Parse("SELECT id FROM employees WHERE dept_id = :dept FETCH FIRST 5 ROWS ONLY");
 var sqlServer = query.ConvertToDialect("sqlserver");
 ```
@@ -109,7 +109,9 @@ For MariaDB (10.6 and later) it follows MySQL's rules, with MariaDB's own forms 
 
 For SQLite (3.3.5 and later) it writes `"name"` quotes, `?1` and named parameters, `IFNULL`, `LENGTH`, `SUBSTR`, `INSTR`, `CASE WHEN` for `IIF`, `||` for text joined with `+` or `CONCAT`, `GROUP_CONCAT`, `DATETIME(x, '1 day')` for `DATEADD`, and `LIMIT n OFFSET m` (`LIMIT -1` for an offset alone), and drops `dbo.`, `public.` and `FROM DUAL`. SQLite's `CURRENT_TIMESTAMP` is UTC, so `GETDATE()` and `NOW()` become `DATETIME('now', 'localtime')`, and `CURRENT_TIMESTAMP` becomes `GETUTCDATE()` and the like. Going from SQLite, `[names]` and backticks are read, `==` is `=`, `a IS b` compares NULLs too, and `LIMIT m, n` has its offset first. What has no exact form, such as `strftime`, `GLOB` or `date('now', '-30 days')`, is kept as written and listed in `KeptAsWritten` with why, and so is what SQLite has only from a later version, such as `RIGHT JOIN` (3.39).
 
-The C# writers (`ToLinq`, `ToEntityCode`, `ToQueryBreakdownCode`) take any dialect's query. A MySQL, MariaDB or SQLite `?` has no name, so LINQ calls them `p1`, `p2` and so on, and `skip` and `take` in LIMIT. MariaDB's `WITH TIES`, `ROWS EXAMINED` and locks have no LINQ, so they're listed in `NotInLinq`; `ToQueryBreakdownCode` writes them, and `QueryBreakdownCode.Parse` reads them back with `using SqlTools.Breakdowns.MariaDb;`. It reads MySQL's with `using SqlTools.Breakdowns.MySql;`, and `query.IsOffsetFirst = true;` keeps `LIMIT ?, ?` in that order. `ConvertToDialect` leaves those three out.
+For BigQuery (GoogleSQL) it writes backtick names, `@name` and `?` parameters, `\'` and `\\` in strings, `IFNULL`, `IF`, `LENGTH`, `STRPOS`, `SAFE_CAST` for `TRY_CAST`, `STRING`, `INT64` and the like in a CAST, `DATE_ADD(x, INTERVAL n DAY)` for `DATEADD`, `UNION DISTINCT` for a plain `UNION`, `EXCEPT DISTINCT` for `MINUS`, and `LIMIT n OFFSET m` (`LIMIT 9223372036854775807` for an offset alone). Going from BigQuery, `"text"`, `r'…'` and `'''…'''` are strings, `#` starts a comment, `` `project.dataset.table` `` is three names, `CURRENT_TIMESTAMP()` is UTC, and `DATE_ADD`, `DATE_SUB` and `TIMESTAMP_ADD` become each dialect's own. Snowflake has `QUALIFY` and `* EXCLUDE` too; for the others `QUALIFY`, `* EXCEPT (…)`, `SAFE.`, `WINDOW`, bytes and a table's project are kept as written and listed in `KeptAsWritten` with why.
+
+The C# writers (`ToLinq`, `ToEntityCode`, `ToQueryBreakdownCode`) take any dialect's query. A MySQL, MariaDB, SQLite or BigQuery `?` has no name, so LINQ calls them `p1`, `p2` and so on, and `skip` and `take` in LIMIT. BigQuery's `QUALIFY` and `WINDOW` are listed in `NotInLinq`, and `QueryBreakdownCode.Parse` reads them back, with its `SetOperationClause`, from `using SqlTools.Breakdowns.BigQuery;`. MariaDB's `WITH TIES`, `ROWS EXAMINED` and locks have no LINQ, so they're listed in `NotInLinq`; `ToQueryBreakdownCode` writes them, and `QueryBreakdownCode.Parse` reads them back with `using SqlTools.Breakdowns.MariaDb;`. It reads MySQL's with `using SqlTools.Breakdowns.MySql;`, and `query.IsOffsetFirst = true;` keeps `LIMIT ?, ?` in that order. `ConvertToDialect` leaves those three out, and BigQuery's `QUALIFY` and `WINDOW` too.
 
 ## Architecture
 
@@ -155,7 +157,7 @@ string mermaidDiagram = generator.GenerateMermaidDiagram(breakdown, "User Query"
 
 - [SqlTools](../SqlTools/README.md) - Core SQL utilities
 - [SqlTools.SqlServer](../SqlTools.SqlServer/README.md) - SQL Server support
-- [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md), [SqlTools.Oracle](../SqlTools.Oracle/README.md), [SqlTools.MySql](../SqlTools.MySql/README.md), [SqlTools.MariaDb](../SqlTools.MariaDb/README.md) and [SqlTools.Sqlite](../SqlTools.Sqlite/README.md) - PostgreSQL, Oracle, MySQL, MariaDB and SQLite support
+- [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md), [SqlTools.Oracle](../SqlTools.Oracle/README.md), [SqlTools.MySql](../SqlTools.MySql/README.md), [SqlTools.MariaDb](../SqlTools.MariaDb/README.md), [SqlTools.Sqlite](../SqlTools.Sqlite/README.md) and [SqlTools.BigQuery](../SqlTools.BigQuery/README.md) - PostgreSQL, Oracle, MySQL, MariaDB, SQLite and BigQuery support
 - [SqlTools.Markdown](../SqlTools.Markdown/README.md) - Markdown generation
 
 ## License

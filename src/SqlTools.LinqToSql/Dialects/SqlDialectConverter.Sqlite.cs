@@ -91,6 +91,8 @@ public static partial class SqlDialectConverter
             ["BINARY"] = "BLOB",
             ["VARBINARY"] = "BLOB",
             ["BYTEA"] = "BLOB",
+            ["BYTES"] = "BLOB",
+            ["BOOL"] = "INTEGER",
         };
 
         private static readonly HashSet<string> NumericTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -116,6 +118,11 @@ public static partial class SqlDialectConverter
             [(SqlDialect.MySql, "INT")] = "SIGNED",
             [(SqlDialect.MySql, "REAL")] = "DOUBLE",
             [(SqlDialect.MySql, "BLOB")] = "BINARY",
+            [(SqlDialect.BigQuery, "TEXT")] = "STRING",
+            [(SqlDialect.BigQuery, "INTEGER")] = "INT64",
+            [(SqlDialect.BigQuery, "INT")] = "INT64",
+            [(SqlDialect.BigQuery, "REAL")] = "FLOAT64",
+            [(SqlDialect.BigQuery, "BLOB")] = "BYTES",
         };
 
         // The words that end an offset or a row count.
@@ -138,9 +145,9 @@ public static partial class SqlDialectConverter
                     _ => $"${number}",
                 };
 
-                // MySQL and Snowflake have ? too: Placeholders puts it back.
+                // MySQL, Snowflake and BigQuery (#181) have ? too: Placeholders puts it back.
                 _asWritten[text] = written;
-                if (!ToMySql && to != SqlDialect.Snowflake) Change($"{written} → {text}");
+                if (!ToMySql && to is not (SqlDialect.Snowflake or SqlDialect.BigQuery)) Change($"{written} → {text}");
                 return text;
             }
 
@@ -334,7 +341,13 @@ public static partial class SqlDialectConverter
                     return true;
             }
 
-            if (NowWords.Contains(word)) return ReplaceWord(t, Now(word), edits);
+            if (NowWords.Contains(word))
+            {
+                // BigQuery's CURRENT_TIMESTAMP is UTC, as SQLite's is (#181).
+                var now = Now(word);
+                return now == word || ReplaceWord(t, now, edits);
+            }
+
             if (!NotSqliteWords.Contains(word)) return false;
 
             Keep($"{word} has no direct SQLite form, so it is kept as written.");
@@ -346,6 +359,10 @@ public static partial class SqlDialectConverter
         {
             (SqlDialect.Oracle, "CURRENT_DATE") => LocalTime,
             (SqlDialect.Snowflake, "SYSDATE") => UtcTime,
+
+            // #181: BigQuery's are UTC, as SQLite's own are.
+            (SqlDialect.BigQuery, "CURRENT_TIMESTAMP") => UtcTime,
+            (SqlDialect.BigQuery, "CURRENT_DATE" or "CURRENT_TIME") => name,
             _ => SqliteNow[name],
         };
 
@@ -427,11 +444,11 @@ public static partial class SqlDialectConverter
                     return BytesInSqlite(tokens, i, close, edits);
                 case "STRING_AGG" or "LISTAGG" or "GROUP_CONCAT":
                     return GroupConcatToSqlite(sql, tokens, i, close, edits);
-                case "GREATEST" or "LEAST" when arguments.Count > 1 && Source is SqlDialect.MySql or SqlDialect.Snowflake or SqlDialect.Oracle:
+                case "GREATEST" or "LEAST" when arguments.Count > 1 && Source is SqlDialect.MySql or SqlDialect.Snowflake or SqlDialect.Oracle or SqlDialect.BigQuery:
                     return RenameCall(tokens, i, name == "GREATEST" ? "MAX" : "MIN", edits);
                 case "RANDOM" when from == SqlDialect.PostgreSql:
                     return KeepCall(sql, tokens, i);
-                case "CONCAT" when arguments.Count > 0 && Source is SqlDialect.MySql or SqlDialect.Snowflake:
+                case "CONCAT" when arguments.Count > 0 && Source is SqlDialect.MySql or SqlDialect.Snowflake or SqlDialect.BigQuery:
                     return ConcatToSqlite(sql, tokens, i, arguments, edits);
                 case "CONCAT" or "CONCAT_WS":
                     Keep($"{SqlText.Between(sql, tokens, i, close)} is kept as written, but SQLite has {name} only from 3.44. Earlier versions would use a || b, which is NULL when either is.");
@@ -666,7 +683,7 @@ public static partial class SqlDialectConverter
                 case "TIME" when arguments.Count != 1 || !ToMySql:
                     return KeepCall(sql, tokens, i);
                 case "IIF" or "IF" when arguments.Count == 3:
-                    return IfFromSqlite(sql, tokens, i, close, edits);
+                    return IfCall(sql, tokens, i, close, edits);
                 case "INSTR" when arguments.Count == 2 && to is SqlDialect.SqlServer or SqlDialect.Snowflake:
                     return SwapArguments(sql, tokens, i, close, "CHARINDEX", edits);
                 case "INSTR" when to == SqlDialect.PostgreSql:
@@ -677,7 +694,7 @@ public static partial class SqlDialectConverter
                     return ByteLength(tokens, i, edits);
                 case "CONCAT" when ToOracle && arguments.Count > 2:
                     return KeepOracleConcat(sql, tokens, i, close);
-                case "CONCAT" when to == SqlDialect.Snowflake:
+                case "CONCAT" when to is SqlDialect.Snowflake or SqlDialect.BigQuery:
                     KeepNullConcat(sql, tokens, i);
                     return i + 1;
                 case "MAX" or "MIN" when arguments.Count > 1:
@@ -696,11 +713,11 @@ public static partial class SqlDialectConverter
         private void KeepNullConcat(string sql, List<SqlToken> tokens, int i) =>
             Keep($"{SqlText.Between(sql, tokens, i, SqlQueryModel.Close(tokens, i + 1))} is kept as written, but it is NULL in {Name(to)} when any value is, and SQLite leaves NULLs out.");
 
-        private int IfFromSqlite(string sql, List<SqlToken> tokens, int i, int close, List<Edit> edits) => Target switch
+        private int IfCall(string sql, List<SqlToken> tokens, int i, int close, List<Edit> edits) => Target switch
         {
             SqlDialect.SqlServer => RenameCall(tokens, i, "IIF", edits),
             SqlDialect.Snowflake => RenameCall(tokens, i, "IFF", edits),
-            SqlDialect.MySql => RenameCall(tokens, i, "IF", edits),
+            SqlDialect.MySql or SqlDialect.BigQuery => RenameCall(tokens, i, "IF", edits),
             _ => CaseWhen(sql, tokens, i, close, edits),
         };
 
@@ -738,7 +755,7 @@ public static partial class SqlDialectConverter
             // Oracle wants an order until 19c.
             var end = (arguments.Count == 1 ? ", ',')" : ")") + (ToOracle ? " WITHIN GROUP (ORDER BY NULL)" : string.Empty);
             edits.Add(new Edit(tokens[close].Start, tokens[close].End, end));
-            return RenameCall(tokens, i, to is SqlDialect.SqlServer or SqlDialect.PostgreSql ? "STRING_AGG" : "LISTAGG", edits);
+            return RenameCall(tokens, i, to is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.BigQuery ? "STRING_AGG" : "LISTAGG", edits);
         }
 
         private int CastFromSqlite(List<SqlToken> tokens, int i, int close, List<Edit> edits)
@@ -751,7 +768,7 @@ public static partial class SqlDialectConverter
             {
                 ReplaceWord(type, written, edits);
             }
-            else if (type.Is("NUMERIC") && to != SqlDialect.PostgreSql)
+            else if (type.Is("NUMERIC") && to is not (SqlDialect.PostgreSql or SqlDialect.BigQuery))
             {
                 Keep($"CAST(x AS NUMERIC) is kept as written, but it has no decimals in {Name(to)}, where SQLite keeps them. Give it a size, such as NUMERIC(18, 4).");
             }

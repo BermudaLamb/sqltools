@@ -6,6 +6,7 @@ using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
+using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -489,6 +490,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         return CopyClausesTo(new SqliteBreakdown());
     }
 
+    /// <summary>
+    /// Converts this LINQ breakdown to a BigQuery QueryBreakdown (#181).
+    /// </summary>
+    /// <returns>A BigQuery QueryBreakdown with the same clauses as this breakdown.</returns>
+    public BigQueryBreakdown ConvertToBigQueryBreakdown()
+    {
+        return CopyClausesTo(new BigQueryBreakdown());
+    }
+
     // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
     private T CopyClausesTo<T>(T target) where T : QueryBreakdown
     {
@@ -574,6 +584,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToSqliteSql()
     {
         return ConvertToSqliteBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates BigQuery SQL from this breakdown (#181).
+    /// </summary>
+    /// <returns>BigQuery formatted SQL statement.</returns>
+    public string ToBigQuerySql()
+    {
+        return ConvertToBigQueryBreakdown().GetSql();
     }
 
     #endregion

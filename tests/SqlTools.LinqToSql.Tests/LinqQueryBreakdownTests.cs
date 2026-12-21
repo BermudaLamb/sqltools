@@ -1039,6 +1039,29 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToBigQueryBreakdown_CopiesClausesAndWritesBigQuerysPaging()
+    {
+        // #181: LIMIT needs no ORDER BY, and an offset alone gets the most rows an INT64 can count.
+        var page = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        page.OffsetClause.Clause = "10";
+        page.FetchClause.Clause = "5";
+        var rest = new LinqQueryBreakdown("id", "employees", "dept_id = @dept");
+        rest.OffsetClause.Clause = "10";
+
+        var bigQuery = page.ConvertToBigQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(bigQuery.SelectClause.Clause, Is.EqualTo("id"));
+            Assert.That(bigQuery.FromClause.Clause, Is.EqualTo("employees"));
+            Assert.That(bigQuery.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(page.ToBigQuerySql(), Does.Contain("LIMIT 5 OFFSET 10"));
+            Assert.That(page.ToBigQuerySql(), Does.Not.Contain("ORDER BY"));
+            Assert.That(rest.ToBigQuerySql(), Does.Contain("LIMIT 9223372036854775807 OFFSET 10"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqlServerBreakdown_InstancesAreIndependent()
     {
         // Arrange

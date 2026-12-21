@@ -427,6 +427,7 @@ public class QueryCSharpTests
         yield return Case("MySQL", SqlTools.Breakdowns.MySql.QueryBreakdown.Parse, "a = \"it\\\"s\n  y\"");
         yield return Case("MariaDB", SqlTools.Breakdowns.MariaDb.QueryBreakdown.Parse, "a = 'it\\'s\n  y'");
         yield return Case("SQLite", SqlTools.Breakdowns.Sqlite.QueryBreakdown.Parse, "a = 'x\n  y'");
+        yield return Case("BigQuery", SqlTools.Breakdowns.BigQuery.QueryBreakdown.Parse, "a = '''it's\n  y'''");
     }
 
     [TestCaseSource(nameof(TextOverLines))]
@@ -826,6 +827,86 @@ public class QueryCSharpTests
             Assert.That(linq, Does.Contain("e.id > p2"), linq);
             Assert.That(sqlite.ToEntityCode(), Does.Contain("public partial class Employee\n"));
             Assert.That(sqlite.ToDbContextCode(), Does.Contain("employees"));
+        });
+    }
+
+    private static SqlTools.Breakdowns.BigQuery.QueryBreakdown BigQuery(string sql) => SqlTools.Breakdowns.BigQuery.QueryBreakdown.Parse(sql);
+
+    [Test]
+    public void A_BigQuery_query_names_its_positional_parameters_in_LINQ()
+    {
+        // #181: its strings, backticks and ? are read as plain SQL first.
+        var linq = BigQuery(
+            "SELECT e.id FROM `employees` e WHERE e.dept_id = ? AND e.note = \"it\\'s\" AND e.code <> ? ORDER BY e.name LIMIT ? OFFSET ?").ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.Code, Does.Contain("e.dept_id == p1 && e.note == \"it's\" && e.code != p2"), linq.Code);
+            Assert.That(linq.Code, Does.Contain("int skip = default;"), linq.Code);
+            Assert.That(linq.Code, Does.Contain("int take = default;"), linq.Code);
+            Assert.That(linq.Code, Does.EndWith("\n    .Skip(skip)\n    .Take(take);"), linq.Code);
+            Assert.That(linq.Code, Does.Not.Contain("?"), linq.Code);
+            Assert.That(linq.NotInLinq, Is.Empty, linq.Code);
+        });
+    }
+
+    [Test]
+    public void What_LINQ_lacks_of_BigQuerys_own_clauses_is_noted()
+    {
+        var windows = BigQuery("SELECT e.id FROM employees e WHERE e.id > 1 QUALIFY ROW_NUMBER() OVER w = 1 WINDOW w AS (PARTITION BY e.dept ORDER BY e.id)").ToLinq();
+        var union = BigQuery("SELECT e.id FROM employees e WHERE e.id > 1 UNION ALL SELECT b.id FROM b").ToLinq();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(windows.NotInLinq, Has.Some.EqualTo("QUALIFY ROW_NUMBER() OVER w = 1 (LINQ has no window functions)"));
+            Assert.That(windows.NotInLinq, Has.Some.EqualTo("WINDOW w AS (PARTITION BY e.dept ORDER BY e.id) (LINQ has no window functions)"));
+            Assert.That(windows.Code, Does.Contain("// Not in LINQ: QUALIFY ROW_NUMBER() OVER w = 1 (LINQ has no window functions)\n"));
+            Assert.That(union.NotInLinq, Has.Some.Contains("UNION ALL SELECT b.id FROM b (it has UNION, EXCEPT or INTERSECT)"));
+        });
+    }
+
+    [TestCase("SELECT team, RANK() OVER w AS r FROM players WHERE score > ? QUALIFY r = 1 WINDOW w AS (PARTITION BY team ORDER BY score DESC) ORDER BY team LIMIT 5 OFFSET 10")]
+    [TestCase("SELECT id FROM a WHERE x = ? INTERSECT DISTINCT SELECT id FROM b ORDER BY id LIMIT 5")]
+    [TestCase("WITH r AS (SELECT id FROM t WHERE y = 1) SELECT id FROM r LIMIT 5")]
+    public void A_BigQuery_query_writes_QueryBreakdown_code_that_reads_back(string sql)
+    {
+        var query = BigQuery(sql);
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.BigQuery;\n"));
+            Assert.That(read, Is.TypeOf<SqlTools.Breakdowns.BigQuery.QueryBreakdown>());
+            Assert.That(OneLine(read.GetSql()), Is.EqualTo(OneLine(query.GetSql())), code);
+        });
+    }
+
+    [Test]
+    public void BigQuerys_own_clauses_are_read_only_for_BigQuery()
+    {
+        const string code = "var query = new QueryBreakdown(\"a\", \"t\");\n";
+        const string bigQuery = "using SqlTools.Breakdowns.BigQuery;\n" + code;
+        var written = BigQuery("SELECT a FROM t QUALIFY RANK() OVER (ORDER BY a) = 1").ToQueryBreakdownCode();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(written, Does.Contain("query.QualifyClause = \"RANK() OVER (ORDER BY a) = 1\";"));
+            Assert.That(() => QueryBreakdownCode.Parse(code + "query.QualifyClause = \"x = 1\";"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(QueryBreakdownCode.Parse(bigQuery + "query.QualifyClause = \"x = 1\";").GetSql(), Does.Contain("QUALIFY"));
+        });
+    }
+
+    [Test]
+    public void A_BigQuery_query_writes_its_entities()
+    {
+        var bigQuery = BigQuery("SELECT e.id FROM `employees` e WHERE e.name = \"Ann\"");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(bigQuery.ToEntityCode(), Does.Contain("public partial class Employee\n"));
+            Assert.That(bigQuery.ToDbContextCode(), Does.Contain("employees"));
         });
     }
 

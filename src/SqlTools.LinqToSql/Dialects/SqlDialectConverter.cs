@@ -27,6 +27,9 @@ public enum SqlDialect
 
     /// <summary>MariaDB (10.6 and later) (#179).</summary>
     MariaDb,
+
+    /// <summary>BigQuery's GoogleSQL (#181).</summary>
+    BigQuery,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -39,7 +42,7 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 /// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
 /// OFFSET), quoted names, parameters, the default schema and common functions, with Oracle's DUAL and
 /// SYSDATE (#170), MySQL's strings, CONCAT and ? (#178), SQLite's parameters, UTC times and CASE (#180),
-/// and MariaDB's sequences and OFFSET … FETCH (#179).
+/// MariaDB's sequences and OFFSET … FETCH (#179), and BigQuery's strings, backtick names, @name and ? (#181).
 /// It rewrites only the tokens that differ, so comments and layout are kept. Anything with no direct form in the
 /// target dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
@@ -86,6 +89,7 @@ public static partial class SqlDialectConverter
         SqlDialect.MySql => "MySQL",
         SqlDialect.Sqlite => "SQLite",
         SqlDialect.MariaDb => "MariaDB",
+        SqlDialect.BigQuery => "BigQuery",
         // #239: Convert has already refused a dialect that isn't one of these.
         _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, null),
     };
@@ -158,9 +162,13 @@ public static partial class SqlDialectConverter
         // IsSuffix: the text belongs to the value before it, so it comes before any other added at the same place.
         private readonly record struct Edit(int Start, int End, string Text, bool IsSuffix = false);
 
+        // Snowflake has ?, as MySQL, SQLite and BigQuery do (#181).
+        private bool ToSnowflakePlaceholders =>
+            to == SqlDialect.Snowflake && from is SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite or SqlDialect.BigQuery;
+
         /// <summary>
-        /// The whole conversion: MySQL's and SQLite's own text is read first and written last (#178, #180). Between
-        /// MySQL and MariaDB only what differs is rewritten (#179).
+        /// The whole conversion: MySQL's, SQLite's and BigQuery's own text is read first and written last (#178, #180,
+        /// #181). Between MySQL and MariaDB only what differs is rewritten (#179).
         /// </summary>
         public string Convert(string sql)
         {
@@ -170,10 +178,11 @@ public static partial class SqlDialectConverter
             {
                 SqlDialect.MySql => ReadMySql(sql),
                 SqlDialect.Sqlite => ReadSqlite(sql),
+                SqlDialect.BigQuery => ReadBigQuery(sql),
                 _ => sql,
             };
             text = Rewrite(ToMySql || ToSqlite ? JoinText(text) : text);
-            return ToMySql || ((FromMySql || FromSqlite) && to == SqlDialect.Snowflake) ? Placeholders(text) : text;
+            return ToMySql || ToBigQuery || ToSnowflakePlaceholders ? Placeholders(text) : text;
         }
 
         private string Rewrite(string sql)
@@ -232,9 +241,7 @@ public static partial class SqlDialectConverter
                     Quote(sql, t, edits);
                     break;
                 case SqlTokenKind.String:
-                    // MySQL's text to Snowflake keeps its escapes as it's read (#178).
-                    if (ToMySql || (to == SqlDialect.Snowflake && !FromMySql)) Backslashes(sql, t, previous, edits);
-                    else if (ToSqlite) TextToSqlite(sql, t, previous, next, edits);
+                    Text(sql, t, previous, next, edits);
                     break;
                 case SqlTokenKind.Parameter:
                     // @@ROWCOUNT is a system function, not a parameter.
@@ -248,6 +255,15 @@ public static partial class SqlDialectConverter
                     Symbol(tokens, i, edits);
                     break;
             }
+        }
+
+        // A string, as the target writes it.
+        private void Text(string sql, SqlToken t, SqlToken? previous, SqlToken? next, List<Edit> edits)
+        {
+            if (ToBigQuery) TextToBigQuery(sql, t, previous, edits);
+            else if (ToSqlite) TextToSqlite(sql, t, previous, next, edits);
+            // MySQL's and BigQuery's text to Snowflake keeps its escapes as it's read (#178, #181).
+            else if (ToMySql || (to == SqlDialect.Snowflake && !FromMySql && !FromBigQuery)) Backslashes(sql, t, previous, edits);
         }
 
         // A word at tokens[i]: SELECT and its TOP, ORDER BY, paging, a function call, or a word to rename.
@@ -342,7 +358,7 @@ public static partial class SqlDialectConverter
         private int From(List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
             scope.NeedsFrom = false;
-            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.Sqlite;
+            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.Sqlite or SqlDialect.BigQuery;
             if (!dropsDual || i + 1 >= tokens.Count || !tokens[i + 1].Is("DUAL"))
             {
                 return i;
@@ -375,15 +391,15 @@ public static partial class SqlDialectConverter
         private void Quote(string sql, SqlToken t, List<Edit> edits)
         {
             var bracket = sql[t.Start] == '[';
-            if (ToMySql)
+
+            // #178: MySQL's backticks are no other dialect's, but SQLite's (#180), which reads every quote, and BigQuery's (#181).
+            var backtick = sql[t.Start] == '`' && from is SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite or SqlDialect.BigQuery;
+            if (ToMySql || ToBigQuery)
             {
-                if (FromSqlite && sql[t.Start] == '`') return;
-                MySqlQuote(t, bracket, edits);
+                if (!backtick) MySqlQuote(t, bracket, edits);
                 return;
             }
 
-            // #178: MySQL's backticks are no other dialect's, but SQLite's (#180), which reads every quote.
-            var backtick = (FromMySql || FromSqlite) && sql[t.Start] == '`';
             if (ToSqlServer == bracket && !backtick) return;
 
             edits.Add(new Edit(t.Start, t.End, ToSqlServer
@@ -416,6 +432,7 @@ public static partial class SqlDialectConverter
             var sigil = parameter[0];
             var name = parameter[1..];
             if (ToSqlite) return ToSqliteParameter(parameter);
+            if (ToBigQuery) return BigQueryParameter(parameter);
             if (FromSqlite && sigil == '$' && !IsPositional(parameter)) return ToSqlServer || ToMySql ? $"@{name}" : $":{name}";
             if (ToMySql) return UserVariable(parameter);
             if (ToSqlServer)
@@ -431,7 +448,8 @@ public static partial class SqlDialectConverter
             if (sigil == '@') return $":{name}";
             return to switch
             {
-                SqlDialect.Snowflake when sigil == '$' && !FromMySql && !FromSqlite => $":p{name}",
+                // A $1 that was a ? is left for Placeholders to put back (#181).
+                SqlDialect.Snowflake when sigil == '$' && !ToSnowflakePlaceholders => $":p{name}",
 
                 // Oracle binds by position as :1, :2 (#170).
                 SqlDialect.Oracle when sigil == '$' => $":{name}",
@@ -458,7 +476,7 @@ public static partial class SqlDialectConverter
                 edits.Add(new Edit(t.Start, t.End, "||"));
                 Change("+ → || to join text");
             }
-            else if (t.Value == "::" && (ToSqlServer || ToOracle || ToMySql || ToSqlite))
+            else if (t.Value == "::" && to is not (SqlDialect.PostgreSql or SqlDialect.Snowflake))
             {
                 Keep($"A :: cast has no {Name(to)} form, so it is kept as written. {Name(to)} would use CAST(value AS type).");
             }
@@ -482,8 +500,7 @@ public static partial class SqlDialectConverter
                 return;
             }
 
-            if ((ToSqlite && ToSqliteWord(tokens, i, edits)) || (FromSqlite && FromSqliteWord(tokens, i, edits))
-                || (ToMariaDb && ToMariaDbWord(tokens, i, edits)) || (FromMariaDb && FromMariaDbWord(tokens, i, edits)))
+            if (WordRules().Any(rule => rule(tokens, i, edits)))
             {
                 return;
             }
@@ -500,6 +517,18 @@ public static partial class SqlDialectConverter
             {
                 KeepWord(t);
             }
+        }
+
+        // The rules for a dialect's own words that this conversion has, in the order they're tried. One that takes the
+        // word gives true.
+        private IEnumerable<Func<List<SqlToken>, int, List<Edit>, bool>> WordRules()
+        {
+            if (ToSqlite) yield return ToSqliteWord;
+            if (FromSqlite) yield return FromSqliteWord;
+            if (ToMariaDb) yield return ToMariaDbWord;
+            if (FromMariaDb) yield return FromMariaDbWord;
+            if (ToBigQuery) yield return ToBigQueryWord;
+            if (FromBigQuery) yield return FromBigQueryWord;
         }
 
         // A name before a dot and one more name, as dbo in dbo.Orders, but not a in a.b.c.
@@ -537,7 +566,8 @@ public static partial class SqlDialectConverter
                 return true;
             }
 
-            if (!ToSqlServer && !none && from == SqlDialect.SqlServer && dbo)
+            // #181: BigQuery's is a dataset, which ToBigQueryWord keeps.
+            if (to is SqlDialect.PostgreSql or SqlDialect.Snowflake && from == SqlDialect.SqlServer && dbo)
             {
                 var schema = to == SqlDialect.Snowflake ? "PUBLIC" : "public";
                 edits.Add(new Edit(t.Start, t.End, schema));
@@ -603,14 +633,28 @@ public static partial class SqlDialectConverter
 
         private int Function(string sql, List<SqlToken> tokens, int i, List<Edit> edits)
         {
-            var done = ToSqlite ? ToSqliteFunction(sql, tokens, i, edits) : -1;
-            if (done < 0 && FromMariaDb) done = FromMariaDbFunction(sql, tokens, i, edits);
-            if (done < 0 && FromMySql) done = FromMySqlFunction(sql, tokens, i, edits);
-            if (done < 0 && FromSqlite) done = FromSqliteFunction(sql, tokens, i, edits);
-            if (done < 0 && ToOracle) done = OracleFunction(sql, tokens, i, edits);
-            if (done < 0 && ToMariaDb) done = ToMariaDbFunction(sql, tokens, i, edits);
-            if (done < 0 && ToMySql) done = ToMySqlFunction(sql, tokens, i, edits);
-            return done >= 0 ? done : CommonFunction(sql, tokens, i, edits);
+            foreach (var rule in FunctionRules())
+            {
+                var done = rule(sql, tokens, i, edits);
+                if (done >= 0) return done;
+            }
+
+            return CommonFunction(sql, tokens, i, edits);
+        }
+
+        // The rules for functions that this conversion has, in the order they're tried. Each gives where to go on, or
+        // -1 for a function it leaves to the next.
+        private IEnumerable<Func<string, List<SqlToken>, int, List<Edit>, int>> FunctionRules()
+        {
+            if (ToSqlite) yield return ToSqliteFunction;
+            if (FromMariaDb) yield return FromMariaDbFunction;
+            if (FromMySql) yield return FromMySqlFunction;
+            if (FromSqlite) yield return FromSqliteFunction;
+            if (FromBigQuery) yield return FromBigQueryFunction;
+            if (ToOracle) yield return OracleFunction;
+            if (ToMariaDb) yield return ToMariaDbFunction;
+            if (ToMySql) yield return ToMySqlFunction;
+            if (ToBigQuery) yield return ToBigQueryFunction;
         }
 
         // To Oracle (#170): NVL for ISNULL and IFNULL, SYSDATE and SYSTIMESTAMP for the current time, and what
@@ -736,9 +780,14 @@ public static partial class SqlDialectConverter
             }
 
             var unit = part.ToUpperInvariant();
-            var text = ToMySql ? $"DATE_ADD({converted}, INTERVAL {amount} {unit})" : $"({converted} + INTERVAL '{amount} {part}')";
+            var (text, form) = Target switch
+            {
+                SqlDialect.MySql => ($"DATE_ADD({converted}, INTERVAL {amount} {unit})", $"DATE_ADD(x, INTERVAL n {unit})"),
+                SqlDialect.BigQuery => DateAddInBigQuery(converted, amount, unit),
+                _ => ($"({converted} + INTERVAL '{amount} {part}')", $"x + INTERVAL 'n {part}'"),
+            };
             edits.Add(new Edit(tokens[i].Start, tokens[close].End, text));
-            Change($"DATEADD({part}, n, x) → " + (ToMySql ? $"DATE_ADD(x, INTERVAL n {unit})" : $"x + INTERVAL 'n {part}'"));
+            Change($"DATEADD({part}, n, x) → {form}");
             return close + 1;
         }
 
@@ -834,6 +883,11 @@ public static partial class SqlDialectConverter
             if (ToMySql)
             {
                 return PagingToMySql(sql, tokens, i, tail, edits);
+            }
+
+            if (ToBigQuery)
+            {
+                return PagingToBigQuery(sql, tokens, i, tail, edits);
             }
 
             if (ToSqlServer)
@@ -937,7 +991,7 @@ public static partial class SqlDialectConverter
 
             var negative = at + 1 < tokens.Count && tokens[at].IsSymbol("-") && tokens[at + 1].Kind == SqlTokenKind.Number;
             if (negative) at++;
-            tail.NoLimitCount = negative || tokens[at].Value == MySqlStatementParser.AllRows;
+            tail.NoLimitCount = negative || tokens[at].Value is MySqlStatementParser.AllRows or BigQueryAllRows;
             tail.LimitAll = tail.NoLimitCount || tokens[at].Is("ALL");
             tail.Limit = tail.LimitAll ? null : tokens[at].Value;
             return at + 1;
@@ -986,6 +1040,12 @@ public static partial class SqlDialectConverter
         // as any other SQL. Snowflake's paging takes only a number, so there it's kept as written. Returns where to go on.
         private int PagingExpression(string sql, List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
+            // #181: BigQuery's, like Snowflake's, takes no count or offset that's worked out.
+            if (ToBigQuery)
+            {
+                return KeepPaging(sql, tokens, i, "BigQuery's LIMIT and OFFSET take a number or a parameter, not an expression.");
+            }
+
             var tail = to == SqlDialect.Snowflake ? null : ReadPagingExpressions(sql, tokens, i);
             if (tail is null)
             {

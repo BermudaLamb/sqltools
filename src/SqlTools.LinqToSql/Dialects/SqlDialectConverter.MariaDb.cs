@@ -200,7 +200,7 @@ public static partial class SqlDialectConverter
                 return true;
             }
 
-            if (!t.Is("RETURNING") || !(ToSqlServer || to == SqlDialect.Snowflake)) return false;
+            if (!t.Is("RETURNING") || to is not (SqlDialect.SqlServer or SqlDialect.Snowflake or SqlDialect.BigQuery)) return false;
 
             Keep($"RETURNING has no direct {Name(to)} form, so it is kept as written.");
             return true;

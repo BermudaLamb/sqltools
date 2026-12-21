@@ -43,4 +43,9 @@
     <ProjectReference Include="..\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- #181: the C# writers and the dialect converter read GoogleSQL's strings, names and comments with BigQueryText. -->
+    <InternalsVisibleTo Include="SqlTools.LinqToSql" />
+  </ItemGroup>
+
 </Project>

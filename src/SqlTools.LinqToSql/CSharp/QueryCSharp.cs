@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Utilities;
+using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
+using BigQueryText = SqlTools.Statements.BigQuery.BigQueryText;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
@@ -81,7 +83,7 @@ public static class QueryCSharp
     public static LinqCode ToLinq(this SqlServerQueryBreakdown query, LinqSyntax syntax, LinqJoins joins)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return LinqWriter.Write(StandardQuery.Of(query), syntax, joins, query is MariaDbBreakdown mariaDb ? MariaDbQuery.NotInLinq(mariaDb) : []);
+        return LinqWriter.Write(StandardQuery.Of(query), syntax, joins, StandardQuery.NotInLinq(query));
     }
 
     /// <summary>
@@ -123,7 +125,7 @@ public static class QueryCSharp
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
         var rules = TextRules(query);
-        // #75, #170, #178, #179, #180: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
+        // #75, #170, #178, #179, #180, #181: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
         var orderBy = OrderByText.Columns(query.OrderByClause.Clause ?? string.Empty, rules);
         var usings = $"using {query.GetType().Namespace};\n";
         if (orderBy?.Exists(c => c.Direction == SortDirection.Descending) == true)
@@ -166,10 +168,10 @@ public static class QueryCSharp
         Set("HavingClause", query.HavingClause.Clause);
         Set("SetOperationClause", query.SetOperationClause.Clause);
 
-        // #179: what only MariaDB's breakdown has.
+        // #179, #181: what only MariaDB's or BigQuery's breakdown has.
+        foreach (var (property, clause) in OwnClauses(query)) Set(property, clause);
         if (query is MariaDbBreakdown mariaDb)
         {
-            foreach (var (property, clause) in MariaDbQuery.Clauses) Set(property, clause(mariaDb).Clause);
             lines.AddRange(MariaDbQuery.Switches.Where(s => s.Value.Get(mariaDb)).Select(s => $"query.{s.Key} = true;"));
         }
 
@@ -212,10 +214,19 @@ public static class QueryCSharp
         return text.ToString().TrimEnd('\n');
     }
 
+    // The clauses only the query's dialect has, by their names in C#, with their text.
+    private static IEnumerable<(string Property, string? Clause)> OwnClauses(SqlServerQueryBreakdown query) => query switch
+    {
+        MariaDbBreakdown mariaDb => MariaDbQuery.Clauses.Select(c => (c.Key, c.Value(mariaDb).Clause)),
+        BigQueryBreakdown bigQuery => BigQueryQuery.Clauses.Select(c => (c.Key, c.Value(bigQuery).Clause)),
+        _ => [],
+    };
+
     private static SqlTextRules TextRules(SqlServerQueryBreakdown query) => query switch
     {
         MySqlBreakdown => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments,
         SnowflakeBreakdown => SqlTextRules.BackslashEscapes,
+        BigQueryBreakdown => BigQueryText.Rules,
         _ => SqlTextRules.None,
     };
 

@@ -1,4 +1,5 @@
 using SqlTools.SqlBreakdown.Classes;
+using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
@@ -6,15 +7,16 @@ using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
-/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #179, #180).</summary>
+/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #179, #180, #181).</summary>
 internal static class StandardQuery
 {
-    /// <summary>A copy of a MySQL, MariaDB or SQLite query in plain SQL. Any other dialect's query is given back as it is.</summary>
+    /// <summary>A copy of a MySQL, MariaDB, SQLite or BigQuery query in plain SQL. Any other dialect's query is given back as it is.</summary>
     internal static SqlServerQueryBreakdown Of(SqlServerQueryBreakdown query) => query switch
     {
         MariaDbBreakdown mariaDb => MySqlQuery.AsStandard(MariaDbQuery.ForLinq(mariaDb)),
         MySqlBreakdown => MySqlQuery.AsStandard(WithSetOperations(query)),
         SqliteBreakdown => SqliteQuery.AsStandard(WithSetOperations(query)),
+        BigQueryBreakdown bigQuery => BigQueryQuery.AsStandard(bigQuery),
         _ => WithSetOperations(query),
     };
 
@@ -33,6 +35,14 @@ internal static class StandardQuery
         copy.SetOperationClause = new SqlClause();
         return copy;
     }
+
+    /// <summary>What LINQ can't say of the clauses that only the query's dialect has, each with why.</summary>
+    internal static List<string> NotInLinq(SqlServerQueryBreakdown query) => query switch
+    {
+        MariaDbBreakdown mariaDb => MariaDbQuery.NotInLinq(mariaDb),
+        BigQueryBreakdown bigQuery => BigQueryQuery.NotInLinq(bigQuery),
+        _ => [],
+    };
 
     /// <summary>The query's clauses, each read in the order they come in the SQL. Its parameters are left to the caller.</summary>
     internal static SqlServerQueryBreakdown Copy(
@@ -65,7 +75,7 @@ internal static class StandardQuery
         query.SelectClause, query.FromClause, query.WhereClause, query.GroupByClause, query.HavingClause, query.OrderByClause,
     ];
 
-    // The WITH text as it was parsed, or one with the CTEs that were added in code. MySQL and SQLite both read backticks.
+    // The WITH text as it was parsed, or one with the CTEs that were added in code. MySQL, SQLite and BigQuery all read backticks.
     private static string? With(SqlServerQueryBreakdown query) => query.AddedWithClauses.Count == 0
         ? query.GetWithClauseValue()
         : string.Join(", ", LinqWriter.Ctes(query).Select(c => $"`{c.Name}`{Columns(c.Columns)} AS ({c.Text})"));

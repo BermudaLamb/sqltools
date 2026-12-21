@@ -12,7 +12,15 @@ internal static class MySqlQuery
     /// A copy of a MySQL query in plain SQL, with a name for each <c>?</c> that C# can use: <c>@p1</c>, <c>@p2</c> …
     /// in order, and <c>@skip</c> and <c>@take</c> in its LIMIT.
     /// </summary>
-    internal static SqlServerQueryBreakdown AsStandard(SqlServerQueryBreakdown query)
+    internal static SqlServerQueryBreakdown AsStandard(SqlServerQueryBreakdown query) =>
+        WithNamedPlaceholders(query, placeholder => new MySqlSource(placeholder).Read);
+
+    /// <summary>
+    /// A copy of a query whose parameters include <c>?</c>, MySQL's or BigQuery's (#181), in the plain SQL that
+    /// <paramref name="reader"/> writes with the <c>?</c> it's given: <c>@p1</c>, <c>@p2</c> … in order, and
+    /// <c>@skip</c> and <c>@take</c> in its paging.
+    /// </summary>
+    internal static SqlServerQueryBreakdown WithNamedPlaceholders(SqlServerQueryBreakdown query, Func<Func<string>, Func<string, string>> reader)
     {
         var all = StandardQuery.Text(query);
         var last = 0;
@@ -30,9 +38,9 @@ internal static class MySqlQuery
 
         var standard = StandardQuery.Copy(
             query,
-            new MySqlSource(Next).Read,
-            new MySqlSource(() => "@" + StandardQuery.Free("skip", all)).Read,
-            new MySqlSource(() => "@" + StandardQuery.Free("take", all)).Read);
+            reader(Next),
+            reader(() => "@" + StandardQuery.Free("skip", all)),
+            reader(() => "@" + StandardQuery.Free("take", all)));
         foreach (var (name, value) in query.GetMergedParameters().Where(p => p.Key.TrimStart('@') != Placeholder))
         {
             standard.Parameters[name] = value;

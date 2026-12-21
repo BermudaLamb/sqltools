@@ -1,5 +1,6 @@
 using SqlTools.Breakdowns.LinqToSql;
 using SqlTools.Breakdowns.SqlServer;
+using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using OracleBreakdown = SqlTools.Breakdowns.Oracle.QueryBreakdown;
@@ -22,6 +23,7 @@ public static class ReverseConverterExtensions
     private const string MySqlName = "mysql";
     private const string SqliteName = "sqlite";
     private const string MariaDbName = "mariadb";
+    private const string BigQueryName = "bigquery";
 
     /// <summary>
     /// Converts a SQL Server QueryBreakdown to a LinqQueryBreakdown.
@@ -102,11 +104,23 @@ public static class ReverseConverterExtensions
         return BuildLinqBreakdownFrom(breakdown);
     }
 
+    /// <summary>
+    /// Converts a BigQuery QueryBreakdown to a LinqQueryBreakdown (#181). Its set operations go after its last clause
+    /// before the ORDER BY. QUALIFY and WINDOW, which other dialects' breakdowns have no place for, are left out.
+    /// </summary>
+    /// <param name="breakdown">The BigQuery breakdown to convert.</param>
+    /// <returns>A new LinqQueryBreakdown with the same clauses.</returns>
+    public static LinqQueryBreakdown ToLinqQueryBreakdown(this BigQueryBreakdown breakdown)
+    {
+        ArgumentNullException.ThrowIfNull(breakdown);
+        return BuildLinqBreakdownFrom(breakdown);
+    }
+
     // Shared body — every dialect's QueryBreakdown derives from SqlServer.QueryBreakdown,
     // so all the public overloads can flow through this single helper.
     private static LinqQueryBreakdown BuildLinqBreakdownFrom(QueryBreakdown breakdown)
     {
-        // #179, #219: a breakdown keeps its UNION and the like apart.
+        // #179, #181, #219: a breakdown, BigQuery's too, keeps its UNION and the like apart.
         breakdown = StandardQuery.WithSetOperations(breakdown);
 
         var linq = new LinqQueryBreakdown(
@@ -148,7 +162,7 @@ public static class ReverseConverterExtensions
     /// Converts a SQL Server QueryBreakdown to a different dialect.
     /// </summary>
     /// <param name="breakdown">The SQL Server breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "postgresql", "snowflake", "oracle", "mysql", "mariadb", "sqlite", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "postgresql", "snowflake", "oracle", "mysql", "mariadb", "sqlite", "bigquery", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
     public static object ConvertToDialect(this QueryBreakdown breakdown, string targetDialect) =>
         ConvertThroughLinq(breakdown, targetDialect, SqlServerName);
@@ -157,7 +171,7 @@ public static class ReverseConverterExtensions
     /// Converts a PostgreSQL QueryBreakdown to a different dialect.
     /// </summary>
     /// <param name="breakdown">The PostgreSQL breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "snowflake", "oracle", "mysql", "mariadb", "sqlite", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "snowflake", "oracle", "mysql", "mariadb", "sqlite", "bigquery", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
     public static object ConvertToDialect(this PostgreSqlBreakdown breakdown, string targetDialect) =>
         ConvertThroughLinq(breakdown, targetDialect, PostgreSqlName);
@@ -166,7 +180,7 @@ public static class ReverseConverterExtensions
     /// Converts a Snowflake QueryBreakdown to a different dialect.
     /// </summary>
     /// <param name="breakdown">The Snowflake breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "oracle", "mysql", "mariadb", "sqlite", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "oracle", "mysql", "mariadb", "sqlite", "bigquery", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
     public static object ConvertToDialect(this SnowflakeBreakdown breakdown, string targetDialect) =>
         ConvertThroughLinq(breakdown, targetDialect, SnowflakeName);
@@ -175,7 +189,7 @@ public static class ReverseConverterExtensions
     /// Converts an Oracle QueryBreakdown to a different dialect (#170).
     /// </summary>
     /// <param name="breakdown">The Oracle breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "mysql", "mariadb", "sqlite", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "mysql", "mariadb", "sqlite", "bigquery", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
     public static object ConvertToDialect(this OracleBreakdown breakdown, string targetDialect) =>
         ConvertThroughLinq(breakdown, targetDialect, OracleName);
@@ -184,7 +198,7 @@ public static class ReverseConverterExtensions
     /// Converts a MySQL QueryBreakdown to a different dialect (#178).
     /// </summary>
     /// <param name="breakdown">The MySQL breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "oracle", "mariadb", "sqlite", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "oracle", "mariadb", "sqlite", "bigquery", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
     public static object ConvertToDialect(this MySqlBreakdown breakdown, string targetDialect) =>
         ConvertThroughLinq(breakdown, targetDialect, MySqlName);
@@ -194,7 +208,7 @@ public static class ReverseConverterExtensions
     /// <see cref="ToLinqQueryBreakdown(MariaDbBreakdown)"/> keeps of it.
     /// </summary>
     /// <param name="breakdown">The MariaDB breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "sqlite", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "sqlite", "bigquery", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
     public static object ConvertToDialect(this MariaDbBreakdown breakdown, string targetDialect) =>
         ConvertThroughLinq(breakdown, targetDialect, MariaDbName);
@@ -203,10 +217,20 @@ public static class ReverseConverterExtensions
     /// Converts a SQLite QueryBreakdown to a different dialect (#180).
     /// </summary>
     /// <param name="breakdown">The SQLite breakdown to convert.</param>
-    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "mariadb", or "linq".</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "mariadb", "bigquery", or "linq".</param>
     /// <returns>A new breakdown in the target dialect format.</returns>
     public static object ConvertToDialect(this SqliteBreakdown breakdown, string targetDialect) =>
         ConvertThroughLinq(breakdown, targetDialect, SqliteName);
+
+    /// <summary>
+    /// Converts a BigQuery QueryBreakdown to a different dialect (#181), with what
+    /// <see cref="ToLinqQueryBreakdown(BigQueryBreakdown)"/> keeps of it.
+    /// </summary>
+    /// <param name="breakdown">The BigQuery breakdown to convert.</param>
+    /// <param name="targetDialect">The target dialect: "sqlserver", "postgresql", "snowflake", "oracle", "mysql", "mariadb", "sqlite", or "linq".</param>
+    /// <returns>A new breakdown in the target dialect format.</returns>
+    public static object ConvertToDialect(this BigQueryBreakdown breakdown, string targetDialect) =>
+        ConvertThroughLinq(breakdown, targetDialect, BigQueryName);
 
     // One switch for every dialect: the breakdown itself when it is already in the target dialect,
     // otherwise its clauses copied through a LinqQueryBreakdown.
@@ -235,6 +259,7 @@ public static class ReverseConverterExtensions
             MySqlName => breakdown.ToLinqQueryBreakdown().ConvertToMySqlBreakdown(),
             MariaDbName => breakdown.ToLinqQueryBreakdown().ConvertToMariaDbBreakdown(),
             SqliteName => breakdown.ToLinqQueryBreakdown().ConvertToSqliteBreakdown(),
+            BigQueryName => breakdown.ToLinqQueryBreakdown().ConvertToBigQueryBreakdown(),
             "linq" => breakdown.ToLinqQueryBreakdown(),
             _ => throw new ArgumentException($"Unknown target dialect: {targetDialect}", nameof(targetDialect))
         };
