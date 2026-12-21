@@ -18,13 +18,13 @@ This project provides seamless integration between the SqlTools query analysis f
 Add the NuGet package reference:
 
 ```xml
-<PackageReference Include="SqlTools.EFCore" Version="1.0.0" />
+<PackageReference Include="SqlTools.QueryBreakdown.EFCore" Version="1.0.0" />
 ```
 
 Or via the .NET CLI:
 
 ```bash
-dotnet add package SqlTools.EFCore
+dotnet add package SqlTools.QueryBreakdown.EFCore
 ```
 
 ## Quick Start

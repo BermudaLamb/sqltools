@@ -21,13 +21,13 @@ SqlTools.PostgreSQL extends the SQL Tools framework to provide PostgreSQL-specif
 Add the package to your project:
 
 ```bash
-dotnet add package SqlTools.PostgreSQL
+dotnet add package SqlTools.QueryBreakdown.PostgreSql
 ```
 
 Or via NuGet Package Manager:
 
 ```
-Install-Package SqlTools.PostgreSQL
+Install-Package SqlTools.QueryBreakdown.PostgreSql
 ```
 
 ## Quick Start

@@ -16,7 +16,7 @@ Snowflake SQL specific implementations for the SqlTools library.
 ## Installation
 
 ```bash
-dotnet add package SqlTools.Snowflake
+dotnet add package SqlTools.QueryBreakdown.Snowflake
 ```
 
 ## Usage

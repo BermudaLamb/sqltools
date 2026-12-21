@@ -15,7 +15,7 @@ Microsoft SQL Server T-SQL specific implementations for the SqlTools library.
 ## Installation
 
 ```bash
-dotnet add package SqlTools.SqlServer
+dotnet add package SqlTools.QueryBreakdown.SqlServer
 ```
 
 ## Usage

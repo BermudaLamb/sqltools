@@ -24,7 +24,7 @@ The `SqlTools.PostgreSql` package provides comprehensive support for parsing, an
 ## Installation
 
 ```bash
-dotnet add package SqlTools.PostgreSql
+dotnet add package SqlTools.QueryBreakdown.PostgreSql
 ```
 
 **Dependencies:**
@@ -236,7 +236,7 @@ The `SqlTools.Markdown` package includes PostgreSQL-specific generators.
 ### Installation
 
 ```bash
-dotnet add package SqlTools.Markdown
+dotnet add package SqlTools.QueryBreakdown.Markdown
 ```
 
 ### QueryBreakdownGenerator

@@ -24,7 +24,7 @@ The `SqlTools.Markdown` package provides comprehensive visualization tools for S
 ## Installation
 
 ```bash
-dotnet add package SqlTools.Markdown
+dotnet add package SqlTools.QueryBreakdown.Markdown
 ```
 
 **Dependencies:**

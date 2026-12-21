@@ -29,7 +29,7 @@ This package is particularly useful for:
 ## Installation
 
 ```bash
-dotnet add package SqlTools.LinqToSql
+dotnet add package SqlTools.QueryBreakdown.LinqToSql
 ```
 
 **Dependencies:**
@@ -259,7 +259,7 @@ The `SqlTools.Markdown` package includes specialized generators for LinqToSql.
 ### Installation
 
 ```bash
-dotnet add package SqlTools.Markdown
+dotnet add package SqlTools.QueryBreakdown.Markdown
 ```
 
 ### QueryBreakdownGenerator

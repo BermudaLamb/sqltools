@@ -32,7 +32,7 @@ This library extends SqlTools to work with LINQ to SQL queries, allowing you to:
 ## Installation
 
 ```bash
-dotnet add package SqlTools.LinqToSql
+dotnet add package SqlTools.QueryBreakdown.LinqToSql
 ```
 
 ## Usage

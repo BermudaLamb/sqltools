@@ -22,7 +22,7 @@ SqlTools.Oracle extends the SQL Tools framework to provide Oracle-specific funct
 Add the package to your project:
 
 ```bash
-dotnet add package SqlTools.Oracle
+dotnet add package SqlTools.QueryBreakdown.Oracle
 ```
 
 ## Quick Start

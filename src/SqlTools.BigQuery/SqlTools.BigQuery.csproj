@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
 
     <!-- NuGet Package Metadata -->
-    <PackageId>SqlTools.BigQuery</PackageId>
+    <PackageId>SqlTools.QueryBreakdown.BigQuery</PackageId>
     <Version>1.0.0</Version>
     <Authors>Lambda Associates</Authors>
     <Company>Lambda Associates</Company>
