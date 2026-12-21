@@ -17,6 +17,7 @@ The `SqlTools.Markdown` package provides comprehensive visualization tools for S
 - ✅ **MySQL** - MySQL query visualization with parameter analysis
 - ✅ **MariaDB** - MariaDB query visualization with parameter analysis
 - ✅ **SQLite** - SQLite query visualization with parameter analysis
+- ✅ **BigQuery** - BigQuery (GoogleSQL) query visualization with QUALIFY, WINDOW and set operations
 - ✅ **LINQ to SQL** - LINQ expression tree and execution pipeline visualization
 
 ---
@@ -36,6 +37,7 @@ dotnet add package SqlTools.QueryBreakdown.Markdown
 - `SqlTools.MySql` (for MySQL visualizations)
 - `SqlTools.MariaDb` (for MariaDB visualizations)
 - `SqlTools.Sqlite` (for SQLite visualizations)
+- `SqlTools.BigQuery` (for BigQuery visualizations)
 - `SqlTools.LinqToSql` (for LINQ visualizations)
 
 ---
@@ -553,6 +555,7 @@ foreach (var cte in mainQuery.WithClauses)
 | `SqlTools.Markdown.MySql` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 | `SqlTools.Markdown.MariaDb` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 | `SqlTools.Markdown.Sqlite` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
+| `SqlTools.Markdown.BigQuery` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 | `SqlTools.Markdown.LinqToSql` | `QueryBreakdownGenerator`, `SqlStatementGenerator` |
 
 ### Common Methods

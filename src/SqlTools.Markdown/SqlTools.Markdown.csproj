@@ -47,6 +47,7 @@
     <ProjectReference Include="..\SqlTools.MySql\SqlTools.MySql.csproj" />
     <ProjectReference Include="..\SqlTools.MariaDb\SqlTools.MariaDb.csproj" />
     <ProjectReference Include="..\SqlTools.Sqlite\SqlTools.Sqlite.csproj" />
+    <ProjectReference Include="..\SqlTools.BigQuery\SqlTools.BigQuery.csproj" />
     <ProjectReference Include="..\SqlTools.LinqToSql\SqlTools.LinqToSql.csproj" />
   </ItemGroup>
 

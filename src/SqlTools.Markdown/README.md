@@ -165,6 +165,23 @@ script.ParseScript("SELECT name FROM employees WHERE dept_id = :dept; SELECT dat
 string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
 ```
 
+### BigQuery Folder - BigQuery Support
+
+`SqlTools.Markdown.BigQuery` has the same generators for BigQuery's GoogleSQL. Its flowchart also shows QUALIFY, WINDOW and the queries a UNION, INTERSECT or EXCEPT adds, which are clauses of their own in a BigQuery breakdown, and its report has a BigQuery Features section that counts them. Parameters are `@name` or `?`. Blocks, transactions and the other statements of a script aren't queries, so the report leaves them out.
+
+**Example Usage:**
+```csharp
+using SqlTools.Breakdowns.BigQuery;
+using SqlTools.Markdown.BigQuery;
+
+var query = QueryBreakdown.Parse("SELECT name FROM `my-project.hr.employees` WHERE dept_id = @dept LIMIT 10");
+string diagram = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Employees");
+
+var script = new QueryBreakdownCollection();
+script.ParseScript("SELECT name FROM hr.employees WHERE dept_id = @dept; BEGIN TRANSACTION; DELETE hr.log WHERE TRUE; COMMIT;");
+string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
+```
+
 ### Expressions Folder - Expression Documentation
 
 #### ExpressionGenerator
@@ -275,6 +292,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools.MySql - MySQL specific implementations
 - SqlTools.MariaDb - MariaDB specific implementations
 - SqlTools.Sqlite - SQLite specific implementations
+- SqlTools.BigQuery - BigQuery (GoogleSQL) specific implementations
 - .NET 9.0 or later
 
 ## Use Cases
