@@ -192,6 +192,7 @@ public static partial class SqlDialectConverter
             var scopes = new Stack<Scope>();
             scopes.Push(new Scope());
             var multiline = sql.Contains('\n', StringComparison.Ordinal);
+            RecursiveCtes(sql, tokens, edits);
 
             for (var i = 0; i < tokens.Count; i++)
             {
