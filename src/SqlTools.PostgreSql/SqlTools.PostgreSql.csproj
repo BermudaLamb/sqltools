@@ -43,4 +43,9 @@
     <ProjectReference Include="..\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- #182: Redshift's query derives from PostgreSQL's, and reads and numbers its parameters the same way. -->
+    <InternalsVisibleTo Include="SqlTools.Redshift" />
+  </ItemGroup>
+
 </Project>

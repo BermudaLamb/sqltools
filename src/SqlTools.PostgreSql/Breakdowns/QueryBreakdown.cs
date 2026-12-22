@@ -151,7 +151,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     // The parameter's number: the one it has, the one its name gives ($2), or the next after all that the query uses.
-    private int NumberOf(string parameterName)
+    internal int NumberOf(string parameterName)
     {
         var name = parameterName.TrimStart('@', ':');
         if (PositionOf(name) is { } position) return position;
@@ -233,9 +233,29 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             return false;
         }
 
+        var query = new QueryBreakdown();
+        if (query.TryReadStatement(sql, out errorMessage))
+        {
+            result = query;
+            return true;
+        }
+
+        result = new QueryBreakdown();
+        return false;
+    }
+
+    /// <summary>
+    /// Reads a SELECT statement into this query with <see cref="DialectParser"/>, so a dialect built on PostgreSQL's,
+    /// such as Redshift's (#182), reads it by its own rules. A query that isn't read may be part-filled.
+    /// </summary>
+    /// <param name="sql">The SQL statement, which isn't empty.</param>
+    /// <param name="errorMessage">Why it isn't read, or empty.</param>
+    /// <returns>True if it was read; false otherwise.</returns>
+    internal bool TryReadStatement(string sql, out string errorMessage)
+    {
         try
         {
-            var parser = PostgreSqlParserInstance;
+            var parser = DialectParser;
             var setupClauses = new List<string>();
             sql = parser.ExtractSetupClauses(sql, setupClauses);
 
@@ -251,38 +271,33 @@ public class QueryBreakdown : SqlServerQueryBreakdown
 
             if (!parser.TryParseSelectStatement(mainQuery, out var clauses, out errorMessage))
             {
-                result = new QueryBreakdown();
                 return false;
             }
 
-            result = new QueryBreakdown
-            {
-                Comment = comment,
-                WithClause = withClause?.Trim(),
-                SelectClause = clauses?.SelectClause ?? new SqlExpressionClause(splitOnComma: true),
-                FromClause = clauses?.FromClause ?? new SqlClause(),
-                WhereClause = clauses?.WhereClause ?? new SqlExpressionClause(splitOnComma: false),
-                GroupByClause = clauses?.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
-                HavingClause = clauses?.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
-                OrderByClause = clauses?.OrderByClause ?? new OrderByClause(),
-                OffsetClause = clauses?.OffsetClause ?? new RowCountClause(),
-                FetchClause = clauses?.FetchClause ?? new RowCountClause(),
-                SetOperationClause = clauses?.SetOperationClause ?? new SqlClause(),
-                SetupClauses = setupClauses,
-                FinishClauses = finishClauses,
-                RawSql = rawSql
-            };
+            Comment = comment;
+            WithClause = withClause?.Trim();
+            SelectClause = clauses?.SelectClause ?? new SqlExpressionClause(splitOnComma: true);
+            FromClause = clauses?.FromClause ?? new SqlClause();
+            WhereClause = clauses?.WhereClause ?? new SqlExpressionClause(splitOnComma: false);
+            GroupByClause = clauses?.GroupByClause ?? new SqlExpressionClause(splitOnComma: true);
+            HavingClause = clauses?.HavingClause ?? new SqlExpressionClause(splitOnComma: false);
+            OrderByClause = clauses?.OrderByClause ?? new OrderByClause();
+            OffsetClause = clauses?.OffsetClause ?? new RowCountClause();
+            FetchClause = clauses?.FetchClause ?? new RowCountClause();
+            SetOperationClause = clauses?.SetOperationClause ?? new SqlClause();
+            SetupClauses = setupClauses;
+            FinishClauses = finishClauses;
+            RawSql = rawSql;
 
-            // Extract parameters using PostgreSQL parser
-            parser.ExtractParameters(result.Parameters, sql);
-            result.ListParsedParameters(result.Parameters.Keys);
+            // Extract parameters using the dialect's parser
+            parser.ExtractParameters(Parameters, sql);
+            ListParsedParameters(Parameters.Keys);
 
             errorMessage = string.Empty;
             return true;
         }
         catch (Exception ex)
         {
-            result = new QueryBreakdown();
             errorMessage = ex.Message;
             return false;
         }

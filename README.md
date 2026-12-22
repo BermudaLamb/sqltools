@@ -44,6 +44,7 @@ foreach (var note in result.KeptAsWritten) Console.WriteLine(note);
 * **MariaDB**: MariaDB 10.6 and later: what MySQL has, with RETURNING, OFFSET ... FETCH, INTERSECT and EXCEPT, FOR PORTION OF, SET STATEMENT and BEGIN NOT ATOMIC
 * **SQLite**: SQLite syntax with ?, :name, @name and $name parameters, LIMIT ... OFFSET paging, upserts, triggers and scripts
 * **BigQuery**: GoogleSQL with backtick names, @name and ? parameters, LIMIT ... OFFSET paging, QUALIFY, set operations, BEGIN ... END blocks and scripts
+* **Amazon Redshift**: Redshift on its PostgreSQL base, with $n parameters, TOP or LIMIT paging, DML without RETURNING, COPY and UNLOAD, PL/pgSQL blocks and scripts
 * **LINQ to SQL**: Expression tree analysis for IQueryable queries
 
 ### Visualization
@@ -73,6 +74,7 @@ Comprehensive documentation is available in the [docs](docs/) folder:
 ### Dialect-Specific Guides
 - **[SQL Server Guide](docs/SqlUtilities.SqlServer.md)** - T-SQL specific features
 - **[PostgreSQL Guide](docs/SqlUtilities.PostgreSql.md)** - PostgreSQL syntax and parameter support
+- **[Amazon Redshift Guide](docs/SqlUtilities.Redshift.md)** - Redshift on its PostgreSQL base: TOP, COPY, UNLOAD and what Redshift refuses
 - **[Snowflake Guide](docs/SqlUtilities.Snowflake.md)** - Snowflake SQL specific features
 - **[LINQ to SQL Guide](docs/SqlUtilities.LinqToSql.md)** - LINQ query analysis and expression trees
 
@@ -139,6 +141,7 @@ dotnet test testContainers/SqlTools.PostgreSql.TestContainers
 * **SqlTools.MariaDb** - MariaDB specific implementations, built on SqlTools.MySql: queries, DML with RETURNING, compound statements, CALL and scripts
 * **SqlTools.Sqlite** - SQLite specific implementations: queries, DML with upsert and RETURNING, triggers, transaction statements and scripts
 * **SqlTools.BigQuery** - BigQuery (GoogleSQL) specific implementations: queries, DML, blocks, CALL, transaction statements and scripts
+* **SqlTools.Redshift** - Amazon Redshift specific implementations, built on SqlTools.PostgreSql: queries, DML, COPY, UNLOAD, PL/pgSQL blocks, CALL, transaction statements and scripts
 * **SqlTools.LinqToSql** - LINQ to SQL query analysis and expression tree parsing
 
 #### Integration & Visualization Packages
