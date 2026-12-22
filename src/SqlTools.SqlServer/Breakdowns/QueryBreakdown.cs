@@ -637,9 +637,10 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
 
     /// <summary>
     /// Recursively collects parameters from a single CTE query and its nested CTEs.
-    /// Parameters are added with an '@' prefix via TryAdd, so existing entries take precedence.
+    /// Parameters are added under this query's <see cref="ParameterKey"/> via TryAdd, so existing entries take
+    /// precedence (#239): Oracle's <c>:x</c> stays <c>:x</c>, not <c>@:x</c>.
     /// </summary>
-    private static void CollectFromCteQuery(IQueryBreakdown? query, Dictionary<string, object> allCollectedParams)
+    private void CollectFromCteQuery(IQueryBreakdown? query, Dictionary<string, object> allCollectedParams)
     {
         if (query == null)
         {
@@ -655,8 +656,7 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
         // Add the query's own parameters (TryAdd means existing params take precedence)
         foreach (var param in query.ParameterList)
         {
-            var paramName = param.Name.StartsWith('@') ? param.Name : $"@{param.Name}";
-            allCollectedParams.TryAdd(paramName, param.Value);
+            allCollectedParams.TryAdd(ParameterKey(param.Name), param.Value);
         }
     }
 

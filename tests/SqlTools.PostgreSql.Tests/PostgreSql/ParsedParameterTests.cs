@@ -1,4 +1,5 @@
 using SqlTools.Breakdowns.PostgreSql;
+using SqlTools.SqlBreakdown.Expressions.Literals;
 
 namespace SqlTools.PostgreSql.Tests;
 
@@ -33,4 +34,16 @@ public class ParsedParameterTests
     [Test]
     public void Parse_NoParameters_ListsNone() =>
         Assert.That(QueryBreakdown.Parse("SELECT id FROM users WHERE id = 1").ParameterList, Is.Empty);
+
+    // #239: the clauses are read back with PostgreSQL's expression parser, through the base type too.
+    [Test]
+    public void GetSelectExpressions_ThroughTheBaseType_ReadsAPositionalParameter()
+    {
+        SqlTools.Breakdowns.SqlServer.QueryBreakdown query = QueryBreakdown.Parse("SELECT $1 FROM users");
+
+        var expressions = query.GetSelectExpressions().ToList();
+
+        Assert.That(expressions, Has.Count.EqualTo(1));
+        Assert.That((expressions[0] as ParameterLiteralExpression)?.Value, Is.EqualTo("$1"));
+    }
 }

@@ -1,3 +1,4 @@
+using SqlTools.Breakdowns.SqlServer;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Expressions;
 
@@ -123,5 +124,64 @@ public abstract class ContractTests<TDialect> : DialectFixture<TDialect>
         other.FetchClause.Clause = "5";
 
         Assert.That(query.GetSql(), Is.EqualTo(other.GetSql()).And.Contains("COUNT(*) > 1"));
+    }
+
+    [Test]
+    public void GetMergedParameters_ParameterOfACteAddedInCode_HasTheDialectsKey()
+    {
+        var cte = SelectIdFromT();
+        cte.AddParameter("since", 1);
+        var query = SelectIdFromT();
+        query.AddWithClause("c", cte);
+
+        var merged = query.GetMergedParameters();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(merged, Does.ContainKey(Dialect.Key));
+            Assert.That(merged[Dialect.Key], Is.EqualTo(1));
+            Assert.That(merged.Keys, Has.None.StartsWith("@:").And.None.StartsWith("@$").And.None.StartsWith("@?"));
+        }
+    }
+
+    // #239: the calls in one query held as the SQL Server type, then cloned and written. Every part of the SQL is in
+    // the dialect, and so is every parameter key.
+    [Test]
+    public void BaseTypeCalls_InOneQuery_AreAllWrittenInTheDialect()
+    {
+        QueryBreakdown query = Dialect.Create();
+        query.AddWithClause("c", $"SELECT id FROM t ORDER BY id {Dialect.FiveRows}");
+        query.AddSelectExpression(Id);
+        query.FromClause.Clause = "t";
+        query.AddWhereExpression(Id == new ParameterExpression("since"));
+        query.AddGroupByExpression(Id);
+        query.AddHavingExpression(Id == new ParameterExpression("since"));
+        query.AddOrderByExpression(Id, SortDirection.Descending);
+        query.AddParameter("since", 1);
+        query.SetParameterValue("since", 2);
+        var other = Dialect.Create();
+        other.AddParameter("until", 3);
+        query.MergeWith(other);
+
+        var clone = (QueryBreakdown)query.Clone();
+        var sql = OneLine(clone.GetSql());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(clone, Is.TypeOf(query.GetType()));
+            Assert.That(clone.GetSql(), Is.EqualTo(query.GetSql()));
+            Assert.That(sql, Does.Contain($"ORDER BY id {Dialect.FiveRows}"));
+            Assert.That(sql, Does.Contain($"SELECT {Dialect.Column}").And.Contain($"{Dialect.Column} DESC"));
+            Assert.That(sql, Does.Contain(Dialect.Parameter));
+            if (Dialect.Column != "[t].[id]") Assert.That(sql, Does.Not.Contain("[t]"));
+            if (!Dialect.FiveRows.Contains("OFFSET 0 ROWS")) Assert.That(sql, Does.Not.Contain("OFFSET 0 ROWS"));
+            if (!Dialect.Parameter.StartsWith('@')) Assert.That(sql, Does.Not.Contain("@since"));
+
+            Assert.That(clone.Parameters, Is.EqualTo(query.Parameters).And.ContainKey(Dialect.Key));
+            Assert.That(clone.Parameters.Keys, Has.None.StartsWith("@:").And.None.StartsWith("@$"));
+            Assert.That(clone.GetParameterValue("since"), Is.EqualTo(2));
+            Assert.That(clone.GetParameterValue("until"), Is.EqualTo(3));
+            Assert.That(clone.ParameterList.Select(p => p.Name), Is.EqualTo(query.ParameterList.Select(p => p.Name)).And.Not.Empty);
+        }
     }
 }

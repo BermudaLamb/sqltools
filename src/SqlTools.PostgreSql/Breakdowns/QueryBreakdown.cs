@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using SqlTools.SqlBreakdown.Expressions;
+using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Interfaces.Core;
 using SqlTools.SqlBreakdown.Utilities;
 using CommandVisitor = SqlTools.Visitors.PostgreSql.CommandVisitor;
@@ -10,6 +11,7 @@ using SqlClause = SqlTools.SqlBreakdown.Classes.SqlClause;
 using SqlExpressionClause = SqlTools.SqlBreakdown.Classes.SqlExpressionClause;
 using SqlServerCommandVisitor = SqlTools.Visitors.SqlServer.CommandVisitor;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
+using StatementExpressionParser = SqlTools.Statements.PostgreSql.StatementExpressionParser;
 using StatementParser = SqlTools.Statements.PostgreSql.StatementParser;
 
 namespace SqlTools.Breakdowns.PostgreSql;
@@ -118,6 +120,13 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     /// <inheritdoc/>
     protected override SqlServerQueryBreakdown ParseQuery(string sql, bool isMicrosoftSql)
         => isMicrosoftSql ? SqlServerQueryBreakdown.Parse(sql) : Parse(sql);
+
+    /// <summary>
+    /// Creates PostgreSQL's expression parser, so <c>GetSelectExpressions</c>, <c>GetWhereExpression</c> and
+    /// <c>GetHavingExpression</c> read the clauses as PostgreSQL, with its <c>$1</c> parameters, not as T-SQL (#239).
+    /// </summary>
+    /// <returns>A PostgreSQL expression parser.</returns>
+    protected override IStatementExpressionParser CreateExpressionParser() => new StatementExpressionParser();
 
     // The parameter's value under its position, for reference, and under its name.
     private void SetNames(string cleanName, object value)
