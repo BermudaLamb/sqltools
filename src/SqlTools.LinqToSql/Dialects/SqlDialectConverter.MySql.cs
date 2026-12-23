@@ -86,7 +86,7 @@ public static partial class SqlDialectConverter
                 return written;
             }
 
-            var source = new MySqlSource(Placeholder, Change, escapes: to == SqlDialect.Snowflake, mariaDb: FromMariaDb);
+            var source = new MySqlSource(Placeholder, Change, escapes: ReadsBackslashEscapes, mariaDb: FromMariaDb);
             var text = source.Read(sql);
             if (source.HasVersionComment)
             {
@@ -474,7 +474,7 @@ public static partial class SqlDialectConverter
         // MySQL's current time, which can be given how many digits of a second it has: NOW(3).
         private int CurrentTime(string sql, List<SqlToken> tokens, int i, int close, int arguments, List<Edit> edits)
         {
-            if (arguments > 0 && to is SqlDialect.SqlServer or SqlDialect.BigQuery) return KeepCall(sql, tokens, i);
+            if (arguments > 0 && to is SqlDialect.SqlServer or SqlDialect.BigQuery or SqlDialect.Redshift) return KeepCall(sql, tokens, i);
             if (arguments == 0 && ToOracle) return NoBrackets(tokens, i, close, "SYSTIMESTAMP", edits);
 
             var now = to switch

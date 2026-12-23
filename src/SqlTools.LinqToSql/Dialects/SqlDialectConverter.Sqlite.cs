@@ -377,7 +377,7 @@ public static partial class SqlDialectConverter
                     && DropMain(t, tokens[i + 1], edits);
             }
 
-            if (SqliteTime.Read(tokens, i, Target) is { } now) return ReplaceWord(t, now.Text, edits);
+            if (SqliteTime.Read(tokens, i, ToRedshift ? to : Target) is { } now) return ReplaceWord(t, now.Text, edits);
 
             switch (word)
             {
@@ -446,7 +446,7 @@ public static partial class SqlDialectConverter
                     return GroupConcatToSqlite(sql, tokens, i, close, edits);
                 case "GREATEST" or "LEAST" when arguments.Count > 1 && Source is SqlDialect.MySql or SqlDialect.Snowflake or SqlDialect.Oracle or SqlDialect.BigQuery:
                     return RenameCall(tokens, i, name == "GREATEST" ? "MAX" : "MIN", edits);
-                case "RANDOM" when from == SqlDialect.PostgreSql:
+                case "RANDOM" when Source == SqlDialect.PostgreSql:
                     return KeepCall(sql, tokens, i);
                 case "CONCAT" when arguments.Count > 0 && Source is SqlDialect.MySql or SqlDialect.Snowflake or SqlDialect.BigQuery:
                     return ConcatToSqlite(sql, tokens, i, arguments, edits);
@@ -666,7 +666,7 @@ public static partial class SqlDialectConverter
             var close = SqlQueryModel.Close(tokens, i + 1);
             if (!tokens[close].IsSymbol(")")) return -1;
 
-            if (SqliteTime.Read(tokens, i, Target) is { } now)
+            if (SqliteTime.Read(tokens, i, ToRedshift ? to : Target) is { } now)
             {
                 edits.Add(new Edit(tokens[i].Start, tokens[close].End, now.Text));
                 Change($"{SqlText.Between(sql, tokens, i, close)} → {now.Text}");
@@ -686,7 +686,7 @@ public static partial class SqlDialectConverter
                     return IfCall(sql, tokens, i, close, edits);
                 case "INSTR" when arguments.Count == 2 && to is SqlDialect.SqlServer or SqlDialect.Snowflake:
                     return SwapArguments(sql, tokens, i, close, "CHARINDEX", edits);
-                case "INSTR" when to == SqlDialect.PostgreSql:
+                case "INSTR" when Target == SqlDialect.PostgreSql:
                     return RenameCall(tokens, i, "STRPOS", edits);
                 case "SUBSTR" or "SUBSTRING":
                     return Substring(sql, tokens, i, arguments, edits);
@@ -699,7 +699,7 @@ public static partial class SqlDialectConverter
                     return i + 1;
                 case "MAX" or "MIN" when arguments.Count > 1:
                     // Of two values or more, not of rows. SQL Server's and PostgreSQL's pass over a NULL; SQLite's is NULL.
-                    if (to is SqlDialect.SqlServer or SqlDialect.PostgreSql) return KeepCall(sql, tokens, i);
+                    if (Target is SqlDialect.SqlServer or SqlDialect.PostgreSql) return KeepCall(sql, tokens, i);
                     return RenameCall(tokens, i, name == "MAX" ? "GREATEST" : "LEAST", edits);
                 case "GROUP_CONCAT" or "STRING_AGG":
                     return GroupConcatFromSqlite(sql, tokens, i, close, edits);
@@ -726,7 +726,7 @@ public static partial class SqlDialectConverter
         private int Substring(string sql, List<SqlToken> tokens, int i, List<(int First, int Last)> arguments, List<Edit> edits)
         {
             var fromEnd = arguments.Count > 1 && tokens[arguments[1].First].IsSymbol("-");
-            if ((ToSqlServer && arguments.Count != 3) || (fromEnd && to is SqlDialect.SqlServer or SqlDialect.PostgreSql))
+            if ((ToSqlServer && arguments.Count != 3) || (fromEnd && Target is SqlDialect.SqlServer or SqlDialect.PostgreSql))
             {
                 return KeepCall(sql, tokens, i);
             }

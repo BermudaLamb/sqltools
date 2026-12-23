@@ -30,6 +30,9 @@ public enum SqlDialect
 
     /// <summary>BigQuery's GoogleSQL (#181).</summary>
     BigQuery,
+
+    /// <summary>Amazon Redshift, built on PostgreSQL 8 (#182).</summary>
+    Redshift,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -42,7 +45,8 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 /// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
 /// OFFSET), quoted names, parameters, the default schema and common functions, with Oracle's DUAL and
 /// SYSDATE (#170), MySQL's strings, CONCAT and ? (#178), SQLite's parameters, UTC times and CASE (#180),
-/// MariaDB's sequences and OFFSET … FETCH (#179), and BigQuery's strings, backtick names, @name and ? (#181).
+/// MariaDB's sequences and OFFSET … FETCH (#179), BigQuery's strings, backtick names, @name and ? (#181), and
+/// Redshift's strings, TOP and the functions it shares with SQL Server (#182).
 /// It rewrites only the tokens that differ, so comments and layout are kept. Anything with no direct form in the
 /// target dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
@@ -90,6 +94,7 @@ public static partial class SqlDialectConverter
         SqlDialect.Sqlite => "SQLite",
         SqlDialect.MariaDb => "MariaDB",
         SqlDialect.BigQuery => "BigQuery",
+        SqlDialect.Redshift => "Redshift",
         // #239: Convert has already refused a dialect that isn't one of these.
         _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, null),
     };
@@ -125,10 +130,21 @@ public static partial class SqlDialectConverter
 
         private bool FromMariaDb => from == SqlDialect.MariaDb;
 
-        // The dialects whose rules are used: MySQL's for MariaDB.
-        private SqlDialect Target => ToMySql ? SqlDialect.MySql : to;
+        // The dialects whose rules are used: MySQL's for MariaDB, and PostgreSQL's for Redshift (#182), whose own rules
+        // come first where it differs.
+        private SqlDialect Target => to switch
+        {
+            SqlDialect.MariaDb => SqlDialect.MySql,
+            SqlDialect.Redshift => SqlDialect.PostgreSql,
+            _ => to,
+        };
 
-        private SqlDialect Source => FromMySql ? SqlDialect.MySql : from;
+        private SqlDialect Source => from switch
+        {
+            SqlDialect.MariaDb => SqlDialect.MySql,
+            SqlDialect.Redshift => SqlDialect.PostgreSql,
+            _ => from,
+        };
 
         private bool ToSqlite => to == SqlDialect.Sqlite;
 
@@ -174,11 +190,12 @@ public static partial class SqlDialectConverter
         {
             if (FromMySql && ToMySql) return BetweenMySqlAndMariaDb(sql);
 
-            var text = Source switch
+            var text = from switch
             {
-                SqlDialect.MySql => ReadMySql(sql),
+                SqlDialect.MySql or SqlDialect.MariaDb => ReadMySql(sql),
                 SqlDialect.Sqlite => ReadSqlite(sql),
                 SqlDialect.BigQuery => ReadBigQuery(sql),
+                SqlDialect.Redshift => ReadRedshift(sql),
                 _ => sql,
             };
             text = Rewrite(ToMySql || ToSqlite ? JoinText(text) : text);
@@ -263,8 +280,9 @@ public static partial class SqlDialectConverter
         {
             if (ToBigQuery) TextToBigQuery(sql, t, previous, edits);
             else if (ToSqlite) TextToSqlite(sql, t, previous, next, edits);
-            // MySQL's and BigQuery's text to Snowflake keeps its escapes as it's read (#178, #181).
-            else if (ToMySql || (to == SqlDialect.Snowflake && !FromMySql && !FromBigQuery)) Backslashes(sql, t, previous, edits);
+            // MySQL's, BigQuery's and Redshift's text to Snowflake or Redshift keeps its escapes as it's read (#178, #181,
+            // #182); any other's has its backslashes doubled there.
+            else if (ToMySql || (ReadsBackslashEscapes && !FromMySql && !FromBigQuery && !FromRedshift)) Backslashes(sql, t, previous, edits);
         }
 
         // A word at tokens[i]: SELECT and its TOP, ORDER BY, paging, a function call, or a word to rename.
@@ -359,7 +377,7 @@ public static partial class SqlDialectConverter
         private int From(List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
             scope.NeedsFrom = false;
-            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.Sqlite or SqlDialect.BigQuery;
+            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.Sqlite or SqlDialect.BigQuery or SqlDialect.Redshift;
             if (!dropsDual || i + 1 >= tokens.Count || !tokens[i + 1].Is("DUAL"))
             {
                 return i;
@@ -392,6 +410,13 @@ public static partial class SqlDialectConverter
         private void Quote(string sql, SqlToken t, List<Edit> edits)
         {
             var bracket = sql[t.Start] == '[';
+
+            // #182: Redshift's [ ] is a SUPER path's subscript, as in c.orders[0], not a name.
+            if (bracket && FromRedshift)
+            {
+                KeepSubscript(sql, t);
+                return;
+            }
 
             // #178: MySQL's backticks are no other dialect's, but SQLite's (#180), which reads every quote, and BigQuery's (#181).
             var backtick = sql[t.Start] == '`' && from is SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite or SqlDialect.BigQuery;
@@ -477,7 +502,7 @@ public static partial class SqlDialectConverter
                 edits.Add(new Edit(t.Start, t.End, "||"));
                 Change("+ → || to join text");
             }
-            else if (t.Value == "::" && to is not (SqlDialect.PostgreSql or SqlDialect.Snowflake))
+            else if (t.Value == "::" && to is not (SqlDialect.PostgreSql or SqlDialect.Snowflake or SqlDialect.Redshift))
             {
                 Keep($"A :: cast has no {Name(to)} form, so it is kept as written. {Name(to)} would use CAST(value AS type).");
             }
@@ -529,6 +554,8 @@ public static partial class SqlDialectConverter
             if (ToMariaDb) yield return ToMariaDbWord;
             if (FromMariaDb) yield return FromMariaDbWord;
             if (ToBigQuery) yield return ToBigQueryWord;
+            if (ToRedshift) yield return ToRedshiftWord;
+            if (FromRedshift) yield return FromRedshiftWord;
             if (FromBigQuery) yield return FromBigQueryWord;
         }
 
@@ -568,7 +595,7 @@ public static partial class SqlDialectConverter
             }
 
             // #181: BigQuery's is a dataset, which ToBigQueryWord keeps.
-            if (to is SqlDialect.PostgreSql or SqlDialect.Snowflake && from == SqlDialect.SqlServer && dbo)
+            if (to is SqlDialect.PostgreSql or SqlDialect.Snowflake or SqlDialect.Redshift && from == SqlDialect.SqlServer && dbo)
             {
                 var schema = to == SqlDialect.Snowflake ? "PUBLIC" : "public";
                 edits.Add(new Edit(t.Start, t.End, schema));
@@ -597,7 +624,10 @@ public static partial class SqlDialectConverter
         // Oracle's SYSDATE and SYSTIMESTAMP, written without brackets, as the target's current time (#170).
         private void SysDate(SqlToken t, List<Edit> edits)
         {
-            var now = Target switch
+            // #182: Redshift has SYSDATE, and GETDATE() for SYSTIMESTAMP.
+            if (ToRedshift && t.Is("SYSDATE")) return;
+
+            var now = ToRedshift ? RedshiftNow : Target switch
             {
                 SqlDialect.SqlServer => "GETDATE()",
                 SqlDialect.PostgreSql or SqlDialect.MySql => "NOW()",
@@ -647,6 +677,9 @@ public static partial class SqlDialectConverter
         // -1 for a function it leaves to the next.
         private IEnumerable<Func<string, List<SqlToken>, int, List<Edit>, int>> FunctionRules()
         {
+            // #182: Redshift's own current time and the functions it shares with SQL Server come before the others' rules.
+            if (ToRedshift) yield return ToRedshiftFunction;
+            if (FromRedshift) yield return FromRedshiftFunction;
             if (ToSqlite) yield return ToSqliteFunction;
             if (FromMariaDb) yield return FromMariaDbFunction;
             if (FromMySql) yield return FromMySqlFunction;
@@ -1045,6 +1078,12 @@ public static partial class SqlDialectConverter
             if (ToBigQuery)
             {
                 return KeepPaging(sql, tokens, i, "BigQuery's LIMIT and OFFSET take a number or a parameter, not an expression.");
+            }
+
+            // #182: and neither does Redshift's.
+            if (ToRedshift)
+            {
+                return KeepPaging(sql, tokens, i, "Redshift's LIMIT and OFFSET take a number or a parameter, not an expression.");
             }
 
             var tail = to == SqlDialect.Snowflake ? null : ReadPagingExpressions(sql, tokens, i);

@@ -6,6 +6,8 @@ using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using BigQueryText = SqlTools.Statements.BigQuery.BigQueryText;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
+using RedshiftText = SqlTools.Statements.Redshift.RedshiftText;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
@@ -125,7 +127,7 @@ public static class QueryCSharp
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
         var rules = TextRules(query);
-        // #75, #170, #178, #179, #180, #181: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
+        // #75, #170, #178, #179, #180, #181, #182: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
         var orderBy = OrderByText.Columns(query.OrderByClause.Clause ?? string.Empty, rules);
         var usings = $"using {query.GetType().Namespace};\n";
         if (orderBy?.Exists(c => c.Direction == SortDirection.Descending) == true)
@@ -181,6 +183,12 @@ public static class QueryCSharp
             lines.Add("query.IsOffsetFirst = true;");
         }
 
+        // #182: Redshift's SELECT TOP n is written back as TOP, not LIMIT.
+        if (query is RedshiftBreakdown { IsTopPaging: true })
+        {
+            lines.Add("query.IsTopPaging = true;");
+        }
+
         if (orderBy is null)
         {
             Set("OrderByClause", query.OrderByClause.Clause);
@@ -227,6 +235,7 @@ public static class QueryCSharp
         MySqlBreakdown => SqlTextRules.BackslashEscapes | SqlTextRules.HashComments,
         SnowflakeBreakdown => SqlTextRules.BackslashEscapes,
         BigQueryBreakdown => BigQueryText.Rules,
+        RedshiftBreakdown => RedshiftText.Rules,
         _ => SqlTextRules.None,
     };
 

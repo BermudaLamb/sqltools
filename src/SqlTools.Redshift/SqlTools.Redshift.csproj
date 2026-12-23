@@ -43,4 +43,9 @@
     <ProjectReference Include="..\SqlTools.PostgreSql\SqlTools.PostgreSql.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- #182: the C# writers and the dialect converter read Redshift's strings, names and comments with RedshiftText. -->
+    <InternalsVisibleTo Include="SqlTools.LinqToSql" />
+  </ItemGroup>
+
 </Project>

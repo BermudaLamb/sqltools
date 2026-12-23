@@ -7,6 +7,7 @@ using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
+using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -499,6 +500,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         return CopyClausesTo(new BigQueryBreakdown());
     }
 
+    /// <summary>
+    /// Converts this LINQ breakdown to a Redshift QueryBreakdown (#182). Its row count is written as LIMIT.
+    /// </summary>
+    /// <returns>A Redshift QueryBreakdown with the same clauses as this breakdown.</returns>
+    public RedshiftBreakdown ConvertToRedshiftBreakdown()
+    {
+        return CopyClausesTo(new RedshiftBreakdown());
+    }
+
     // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
     private T CopyClausesTo<T>(T target) where T : QueryBreakdown
     {
@@ -593,6 +603,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToBigQuerySql()
     {
         return ConvertToBigQueryBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates Redshift SQL from this breakdown (#182).
+    /// </summary>
+    /// <returns>Redshift formatted SQL statement.</returns>
+    public string ToRedshiftSql()
+    {
+        return ConvertToRedshiftBreakdown().GetSql();
     }
 
     #endregion

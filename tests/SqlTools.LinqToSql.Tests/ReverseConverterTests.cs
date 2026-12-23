@@ -9,6 +9,7 @@ using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
+using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
@@ -680,6 +681,7 @@ public class ReverseConverterTests
             Assert.That(bigQuery.ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
             Assert.That(bigQuery.ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
             Assert.That(bigQuery.ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(bigQuery.ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
             Assert.That(bigQuery.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
             Assert.That(bigQuery.ConvertToDialect("BigQuery"), Is.SameAs(bigQuery));
         });
@@ -718,6 +720,7 @@ public class ReverseConverterTests
             Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
             Assert.That(MySqlPage().ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
             Assert.That(SqliteBreakdown.Parse("SELECT id FROM users").ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(RedshiftBreakdown.Parse("SELECT id FROM users").ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
         });
     }
 
@@ -728,6 +731,79 @@ public class ReverseConverterTests
 
         Assert.Throws<ArgumentNullException>(() => bigQuery.ToLinqQueryBreakdown());
         Assert.Throws<ArgumentNullException>(() => bigQuery.ConvertToDialect("sqlserver"));
+    }
+
+    #endregion
+
+    #region Redshift Conversion Tests (#182)
+
+    [Test]
+    public void ConvertToDialect_FromRedshift_ReachesEveryDialect()
+    {
+        var redshift = RedshiftBreakdown.Parse("SELECT TOP 5 id FROM employees WHERE dept_id = $1 ORDER BY name");
+        var linq = redshift.ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = $1"));
+            Assert.That(linq.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(redshift.ConvertToDialect("sqlserver"), Is.TypeOf<QueryBreakdown>());
+            Assert.That(redshift.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(redshift.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(redshift.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(redshift.ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(redshift.ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(redshift.ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(redshift.ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(redshift.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(redshift.ConvertToDialect("Redshift"), Is.SameAs(redshift));
+            Assert.That(SqlOnOneLine(((PostgreSqlBreakdown)redshift.ConvertToDialect("postgresql")).GetSql()),
+                Is.EqualTo("SELECT id FROM employees WHERE dept_id = $1 ORDER BY name LIMIT 5"));
+        });
+        Assert.Throws<ArgumentException>(() => redshift.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_FromRedshift_KeepsItsSetOperations()
+    {
+        var redshift = RedshiftBreakdown.Parse("SELECT id FROM a WHERE id > 1 UNION ALL SELECT id FROM b ORDER BY id");
+
+        var sql = ((QueryBreakdown)redshift.ConvertToDialect("sqlserver")).GetSql();
+
+        Assert.That(SqlOnOneLine(sql), Is.EqualTo("SELECT id FROM a WHERE id > 1 UNION ALL SELECT id FROM b ORDER BY id"));
+    }
+
+    [Test]
+    public void ConvertToDialect_ToRedshift_FromEveryDialect()
+    {
+        var sqlServer = new QueryBreakdown("Id", "Users", "IsActive = 1");
+        sqlServer.OffsetClause.Clause = "20";
+        sqlServer.FetchClause.Clause = "10";
+
+        var fromSqlServer = sqlServer.ConvertToDialect("REDSHIFT");
+
+        Assert.That(fromSqlServer, Is.TypeOf<RedshiftBreakdown>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(((RedshiftBreakdown)fromSqlServer).GetSql(), Does.Contain("LIMIT 10 OFFSET 20"));
+            Assert.That(((RedshiftBreakdown)fromSqlServer).GetSql(), Does.Not.Contain("TOP"));
+            Assert.That(PostgreSqlBreakdown.Parse("SELECT id FROM users").ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+            Assert.That(SnowflakeBreakdown.Parse("SELECT ID FROM USERS", false).ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+            Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+            Assert.That(MySqlPage().ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+            Assert.That(SqliteBreakdown.Parse("SELECT id FROM users").ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+            Assert.That(BigQueryBreakdown.Parse("SELECT id FROM users").ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+        });
+    }
+
+    [Test]
+    public void RedshiftConversions_WithNull_ThrowArgumentNullException()
+    {
+        RedshiftBreakdown redshift = null!;
+
+        Assert.Throws<ArgumentNullException>(() => redshift.ToLinqQueryBreakdown());
+        Assert.Throws<ArgumentNullException>(() => redshift.ConvertToDialect("sqlserver"));
     }
 
     #endregion

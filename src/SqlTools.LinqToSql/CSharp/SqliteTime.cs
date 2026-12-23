@@ -29,6 +29,10 @@ internal static class SqliteTime
         [(SqlDialect.MySql, DateTimeName)] = ("UTC_TIMESTAMP()", "NOW()"),
         [(SqlDialect.MySql, DateName)] = ("UTC_DATE()", "CURDATE()"),
         [(SqlDialect.MySql, TimeName)] = ("UTC_TIME()", "CURTIME()"),
+        // #182: Redshift's clock is the session's time zone, UTC unless it's set; NOW() runs only on its leader node.
+        [(SqlDialect.Redshift, DateTimeName)] = ("GETDATE()", "GETDATE()"),
+        [(SqlDialect.Redshift, DateName)] = ("TRUNC(GETDATE())", "CURRENT_DATE"),
+        [(SqlDialect.Redshift, TimeName)] = ("CAST(GETDATE() AS TIME)", "CAST(GETDATE() AS TIME)"),
     };
 
     /// <summary>

@@ -2,6 +2,7 @@ namespace SqlTools.Breakdowns.LinqToSql;
 
 // A recursive CTE (#227). SQL Server and Oracle have no RECURSIVE, and Oracle needs the CTE's column list.
 // PostgreSQL, MySQL, MariaDB and SQLite need RECURSIVE. Snowflake reads it with or without, so it is left as it is.
+// Redshift needs RECURSIVE and, as Oracle does, the column list (#182).
 public static partial class SqlDialectConverter
 {
     private sealed partial class Run
@@ -24,7 +25,7 @@ public static partial class SqlDialectConverter
 
         private bool DropsRecursive => to is SqlDialect.SqlServer or SqlDialect.Oracle;
 
-        private bool NeedsRecursive => to is SqlDialect.PostgreSql or SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite;
+        private bool NeedsRecursive => to is SqlDialect.PostgreSql or SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite or SqlDialect.Redshift;
 
         /// <summary>A CTE in a WITH list: where its name is, whether it has a column list, and where its query's brackets are.</summary>
         private readonly record struct Cte(int At, bool HasColumns, int OpenAt, int CloseAt);
@@ -56,10 +57,10 @@ public static partial class SqlDialectConverter
                 Change("WITH → WITH RECURSIVE");
             }
 
-            if (!ToOracle) return;
+            if (!ToOracle && !ToRedshift) return;
             foreach (var cte in recursive.Where(cte => !cte.HasColumns))
             {
-                OracleColumns(sql, tokens, cte, edits);
+                RecursiveColumns(sql, tokens, cte, edits);
             }
         }
 
@@ -160,20 +161,20 @@ public static partial class SqlDialectConverter
             Change("WITH RECURSIVE → WITH");
         }
 
-        // Oracle's column list on a recursive CTE, from the names of its first SELECT's columns.
-        private void OracleColumns(string sql, List<SqlToken> tokens, Cte cte, List<Edit> edits)
+        // Oracle's and Redshift's column list on a recursive CTE, from the names of its first SELECT's columns.
+        private void RecursiveColumns(string sql, List<SqlToken> tokens, Cte cte, List<Edit> edits)
         {
             var name = tokens[cte.At];
             var written = sql[name.Start..name.End];
             if (AnchorColumns(tokens, cte) is not { } columns)
             {
-                Keep($"{written} AS (…) is kept as written, but Oracle needs the column list on a recursive CTE, as in {written} (col1, col2) AS (…). Not every column of its first SELECT has a plain name.");
+                Keep($"{written} AS (…) is kept as written, but {Name(to)} needs the column list on a recursive CTE, as in {written} (col1, col2) AS (…). Not every column of its first SELECT has a plain name.");
                 return;
             }
 
             var list = string.Join(", ", columns);
             edits.Add(new Edit(name.End, name.End, $" ({list})"));
-            Change($"{written} AS (…) → {written} ({list}) AS (…): Oracle needs the column list on a recursive CTE");
+            Change($"{written} AS (…) → {written} ({list}) AS (…): {Name(to)} needs the column list on a recursive CTE");
         }
 
         // The names of the columns of a CTE's first SELECT, or null when one has no plain name or alias.

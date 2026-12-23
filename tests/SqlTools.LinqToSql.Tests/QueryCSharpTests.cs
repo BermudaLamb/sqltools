@@ -428,6 +428,7 @@ public class QueryCSharpTests
         yield return Case("MariaDB", SqlTools.Breakdowns.MariaDb.QueryBreakdown.Parse, "a = 'it\\'s\n  y'");
         yield return Case("SQLite", SqlTools.Breakdowns.Sqlite.QueryBreakdown.Parse, "a = 'x\n  y'");
         yield return Case("BigQuery", SqlTools.Breakdowns.BigQuery.QueryBreakdown.Parse, "a = '''it's\n  y'''");
+        yield return Case("Redshift", SqlTools.Breakdowns.Redshift.QueryBreakdown.Parse, "a = 'it\\'s\n  y'");
     }
 
     [TestCaseSource(nameof(TextOverLines))]
@@ -907,6 +908,82 @@ public class QueryCSharpTests
         {
             Assert.That(bigQuery.ToEntityCode(), Does.Contain("public partial class Employee\n"));
             Assert.That(bigQuery.ToDbContextCode(), Does.Contain("employees"));
+        });
+    }
+
+    private static SqlTools.Breakdowns.Redshift.QueryBreakdown Redshift(string sql) => SqlTools.Breakdowns.Redshift.QueryBreakdown.Parse(sql);
+
+    [Test]
+    public void A_Redshift_query_is_LINQ_as_PostgreSQLs_is_with_TOP_as_Take()
+    {
+        // #182: TOP n is its row count, as LIMIT n is, and its strings' backslash escapes are read first.
+        var top = Redshift("SELECT TOP 10 e.id FROM employees e WHERE e.note = 'it\\'s' AND e.dept_id = $1 ORDER BY e.name").ToLinq(LinqSyntax.Method);
+        var page = Redshift("SELECT u.id FROM public.users u WHERE u.status = 'active' ORDER BY u.created_at DESC LIMIT 10 OFFSET 20").ToLinq(LinqSyntax.Method);
+        var postgres = SqlTools.Breakdowns.PostgreSql.QueryBreakdown.Parse(
+            "SELECT u.id FROM public.users u WHERE u.status = 'active' ORDER BY u.created_at DESC LIMIT 10 OFFSET 20").ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(top.Code, Does.Contain("e.note == \"it's\""), top.Code);
+            Assert.That(top.Code, Does.EndWith("\n    .Take(10);"), top.Code);
+            Assert.That(top.NotInLinq, Is.Empty, top.Code);
+            Assert.That(page.Code, Is.EqualTo(postgres.Code));
+            Assert.That(page.NotInLinq, Is.Empty, page.Code);
+        });
+    }
+
+    [Test]
+    public void What_LINQ_lacks_of_a_Redshift_query_is_noted()
+    {
+        var union = Redshift("SELECT e.id FROM employees e WHERE e.id > 1 UNION ALL SELECT b.id FROM b").ToLinq();
+
+        Assert.That(union.NotInLinq, Has.Some.Contains("UNION ALL SELECT b.id FROM b (it has UNION, EXCEPT or INTERSECT)"));
+    }
+
+    [TestCase("SELECT TOP 5 team, score FROM players WHERE score > $1 ORDER BY score DESC")]
+    [TestCase("SELECT id FROM a WHERE x = 'it\\'s' UNION SELECT id FROM b ORDER BY id LIMIT 5 OFFSET 10")]
+    [TestCase("WITH r AS (SELECT id FROM t WHERE y = 'a\\'b') SELECT id FROM r LIMIT 5")]
+    public void A_Redshift_query_writes_QueryBreakdown_code_that_reads_back(string sql)
+    {
+        var query = Redshift(sql);
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.Redshift;\n"));
+            Assert.That(read, Is.TypeOf<SqlTools.Breakdowns.Redshift.QueryBreakdown>());
+            Assert.That(OneLine(read.GetSql()), Is.EqualTo(OneLine(query.GetSql())), code);
+        });
+    }
+
+    [Test]
+    public void Redshifts_TOP_is_written_and_read_only_for_Redshift()
+    {
+        const string code = "var query = new QueryBreakdown(\"a\", \"t\");\nquery.FetchClause = 5;\n";
+        var written = Redshift("SELECT TOP 5 a FROM t").ToQueryBreakdownCode();
+        var limit = Redshift("SELECT a FROM t LIMIT 5").ToQueryBreakdownCode();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(written, Does.Contain("query.IsTopPaging = true;"));
+            Assert.That(limit, Does.Not.Contain("IsTopPaging"));
+            Assert.That(() => QueryBreakdownCode.Parse(code + "query.IsTopPaging = true;"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(OneLine(QueryBreakdownCode.Parse("using SqlTools.Breakdowns.Redshift;\n" + code + "query.IsTopPaging = true;").GetSql()),
+                Is.EqualTo("SELECT TOP 5 a FROM t"));
+        });
+    }
+
+    [Test]
+    public void A_Redshift_query_writes_its_entities()
+    {
+        var redshift = Redshift("SELECT e.id FROM employees e WHERE e.name = 'Ann'");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(redshift.ToEntityCode(), Does.Contain("public partial class Employee\n"));
+            Assert.That(redshift.ToDbContextCode(), Does.Contain("employees"));
         });
     }
 

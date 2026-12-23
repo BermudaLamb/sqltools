@@ -140,7 +140,7 @@ public static partial class SqlDialectConverter
                 return written;
             }
 
-            var source = new BigQuerySource(Placeholder, Change, escapes: to == SqlDialect.Snowflake);
+            var source = new BigQuerySource(Placeholder, Change, escapes: ReadsBackslashEscapes);
             var text = source.Read(sql);
             if (source.HasBytes)
             {
@@ -326,7 +326,7 @@ public static partial class SqlDialectConverter
                 return true;
             }
 
-            if (!t.Is("WINDOW") || to is not (SqlDialect.Snowflake or SqlDialect.Oracle) || !IsAny(tokens, i + 2, "AS")) return false;
+            if (!t.Is("WINDOW") || to is not (SqlDialect.Snowflake or SqlDialect.Oracle or SqlDialect.Redshift) || !IsAny(tokens, i + 2, "AS")) return false;
 
             Keep($"WINDOW has no direct {Name(to)} form, so it is kept as written. {Name(to)} would write each window in its OVER (…).");
             return true;

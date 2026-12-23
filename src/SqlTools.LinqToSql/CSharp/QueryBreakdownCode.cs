@@ -6,6 +6,7 @@ using SqlTools.SqlBreakdown.Enums.SQL;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 using static SqlTools.Breakdowns.LinqToSql.CSharpCode;
 
@@ -59,8 +60,9 @@ public static class QueryBreakdownCode
     /// parameter's value. With <c>using SqlTools.Breakdowns.MariaDb;</c> the breakdown is MariaDB's (#179), whose own
     /// clauses can be set too, and <c>query.IsWithTies = true;</c> and the like. With <c>using SqlTools.Breakdowns.MySql;</c>
     /// it's MySQL's, and <c>query.IsOffsetFirst = true;</c> is read (#251). With <c>using SqlTools.Breakdowns.BigQuery;</c> it's
-    /// BigQuery's (#181), and its QualifyClause, WindowClause and SetOperationClause can be set. Other using lines and comments
-    /// are skipped. Anything else is refused with its line.
+    /// BigQuery's (#181), and its QualifyClause, WindowClause and SetOperationClause can be set. With
+    /// <c>using SqlTools.Breakdowns.Redshift;</c> it's Redshift's (#182), and <c>query.IsTopPaging = true;</c> is read. Other using
+    /// lines and comments are skipped. Anything else is refused with its line.
     /// </remarks>
     /// <param name="csharp">The C#.</param>
     /// <returns>The breakdown the C# builds.</returns>
@@ -141,12 +143,14 @@ public static class QueryBreakdownCode
         }
     }
 
-    // An empty breakdown of the dialect whose using line the C# has: MariaDB's, BigQuery's (#181) or MySQL's (#251), or SQL Server's for any other.
+    // An empty breakdown of the dialect whose using line the C# has: MariaDB's, BigQuery's (#181), Redshift's (#182) or MySQL's
+    // (#251), or SQL Server's for any other.
     private static SqlServerQueryBreakdown NewBreakdown(SyntaxNode node)
     {
         var usings = ((CompilationUnitSyntax)node.SyntaxTree.GetRoot()).Usings.Select(u => u.Name?.ToString()).ToList();
         if (usings.Contains(typeof(MariaDbBreakdown).Namespace)) return new MariaDbBreakdown();
         if (usings.Contains(typeof(BigQueryBreakdown).Namespace)) return new BigQueryBreakdown();
+        if (usings.Contains(typeof(RedshiftBreakdown).Namespace)) return new RedshiftBreakdown();
         return usings.Contains(typeof(MySqlBreakdown).Namespace) ? new MySqlBreakdown() : new SqlServerQueryBreakdown();
     }
 
@@ -237,6 +241,7 @@ public static class QueryBreakdownCode
     {
         MySqlBreakdown mySql when name == nameof(MySqlBreakdown.IsOffsetFirst) => on => mySql.IsOffsetFirst = on,
         MariaDbBreakdown mariaDb when MariaDbQuery.Switches.TryGetValue(name, out var option) => on => option.Set(mariaDb, on),
+        RedshiftBreakdown redshift when name == nameof(RedshiftBreakdown.IsTopPaging) => on => redshift.IsTopPaging = on,
         _ => null,
     };
 

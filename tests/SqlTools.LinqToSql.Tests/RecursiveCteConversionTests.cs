@@ -114,6 +114,30 @@ public class RecursiveCteConversionTests
     }
 
     [Test]
+    public void Adds_RECURSIVE_and_the_column_list_for_Redshift()
+    {
+        // #182: Redshift needs both.
+        var fromSqlServer = Convert(SqlServerCounter, SqlDialect.SqlServer, SqlDialect.Redshift);
+        var fromPostgres = Convert(PostgresCounter, SqlDialect.PostgreSql, SqlDialect.Redshift);
+        var withoutNames = Convert(
+            "WITH RECURSIVE a AS (SELECT 1 UNION ALL SELECT n + 1 FROM a WHERE n < 5) SELECT * FROM a",
+            SqlDialect.PostgreSql,
+            SqlDialect.Redshift);
+        const string Expected = "WITH RECURSIVE a (n) AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM a WHERE n < 5) SELECT n FROM a";
+        const string ColumnList = "a AS (…) → a (n) AS (…): Redshift needs the column list on a recursive CTE";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fromSqlServer.Sql, Is.EqualTo(Expected));
+            Assert.That(fromSqlServer.Converted, Is.EqualTo(new[] { "WITH → WITH RECURSIVE", ColumnList }));
+            Assert.That(fromPostgres.Sql, Is.EqualTo(Expected));
+            Assert.That(fromPostgres.Converted, Is.EqualTo(new[] { ColumnList }));
+            Assert.That(withoutNames.KeptAsWritten.Single(), Does.StartWith("a AS (…) is kept as written, but Redshift needs the column list on a recursive CTE"));
+            Assert.That(Convert(Expected, SqlDialect.Redshift, SqlDialect.SqlServer).Sql, Is.EqualTo(SqlServerCounter.Replace("WITH a AS", "WITH a (n) AS", StringComparison.Ordinal)));
+        });
+    }
+
+    [Test]
     public void Adds_RECURSIVE_from_Oracle()
     {
         var result = Convert(

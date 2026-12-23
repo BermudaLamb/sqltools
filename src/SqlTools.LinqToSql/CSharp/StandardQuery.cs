@@ -2,21 +2,26 @@ using SqlTools.SqlBreakdown.Classes;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
-/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #179, #180, #181).</summary>
+/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #179, #180, #181, #182).</summary>
 internal static class StandardQuery
 {
-    /// <summary>A copy of a MySQL, MariaDB, SQLite or BigQuery query in plain SQL. Any other dialect's query is given back as it is.</summary>
+    /// <summary>
+    /// A copy of a MySQL, MariaDB, SQLite, BigQuery or Redshift query in plain SQL. Any other dialect's query is given
+    /// back as it is.
+    /// </summary>
     internal static SqlServerQueryBreakdown Of(SqlServerQueryBreakdown query) => query switch
     {
         MariaDbBreakdown mariaDb => MySqlQuery.AsStandard(MariaDbQuery.ForLinq(mariaDb)),
         MySqlBreakdown => MySqlQuery.AsStandard(WithSetOperations(query)),
         SqliteBreakdown => SqliteQuery.AsStandard(WithSetOperations(query)),
         BigQueryBreakdown bigQuery => BigQueryQuery.AsStandard(bigQuery),
+        RedshiftBreakdown redshift => RedshiftQuery.AsStandard(redshift),
         _ => WithSetOperations(query),
     };
 

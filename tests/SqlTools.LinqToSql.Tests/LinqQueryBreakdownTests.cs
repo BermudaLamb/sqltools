@@ -1062,6 +1062,30 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToRedshiftBreakdown_CopiesClausesAndWritesLimitNotTop()
+    {
+        // #182: Redshift has TOP too, but the row count of a converted query is written as LIMIT, as PostgreSQL's is.
+        var page = new LinqQueryBreakdown("id", "employees", "dept_id = 3");
+        page.OffsetClause.Clause = "10";
+        page.FetchClause.Clause = "5";
+        var first = new LinqQueryBreakdown("id", "employees");
+        first.FetchClause.Clause = "5";
+
+        var redshift = page.ConvertToRedshiftBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(redshift.SelectClause.Clause, Is.EqualTo("id"));
+            Assert.That(redshift.FromClause.Clause, Is.EqualTo("employees"));
+            Assert.That(redshift.WhereClause.Clause, Is.EqualTo("dept_id = 3"));
+            Assert.That(redshift.IsTopPaging, Is.False);
+            Assert.That(page.ToRedshiftSql(), Does.Contain("LIMIT 5 OFFSET 10"));
+            Assert.That(first.ToRedshiftSql(), Does.Contain("LIMIT 5"));
+            Assert.That(first.ToRedshiftSql(), Does.Not.Contain("TOP"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqlServerBreakdown_InstancesAreIndependent()
     {
         // Arrange

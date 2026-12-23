@@ -1,6 +1,7 @@
 using System.Text;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
+using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -63,11 +64,12 @@ internal sealed class LinqWriter
             c.Body)).Concat(query.AddedWithClauses.Select(FromClause)).ToList();
     }
 
-    // #178, #181: MySQL's and BigQuery's own strings and comments are blanked before their WITH text is split.
+    // #178, #181, #182: MySQL's, BigQuery's and Redshift's own strings and comments are blanked before their WITH text is split.
     private static Func<string, string>? Mask(SqlServerQueryBreakdown query) => query switch
     {
         MySqlBreakdown => MySqlSource.Mask,
         BigQueryBreakdown => BigQuerySource.Mask,
+        RedshiftBreakdown => RedshiftSource.Mask,
         _ => null,
     };
 
