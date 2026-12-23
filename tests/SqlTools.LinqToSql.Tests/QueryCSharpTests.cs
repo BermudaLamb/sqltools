@@ -429,6 +429,7 @@ public class QueryCSharpTests
         yield return Case("SQLite", SqlTools.Breakdowns.Sqlite.QueryBreakdown.Parse, "a = 'x\n  y'");
         yield return Case("BigQuery", SqlTools.Breakdowns.BigQuery.QueryBreakdown.Parse, "a = '''it's\n  y'''");
         yield return Case("Redshift", SqlTools.Breakdowns.Redshift.QueryBreakdown.Parse, "a = 'it\\'s\n  y'");
+        yield return Case("SAP ASE", SqlTools.Breakdowns.SapAse.QueryBreakdown.Parse, "a = 'it''s\n  y'");
     }
 
     [TestCaseSource(nameof(TextOverLines))]
@@ -984,6 +985,96 @@ public class QueryCSharpTests
         {
             Assert.That(redshift.ToEntityCode(), Does.Contain("public partial class Employee\n"));
             Assert.That(redshift.ToDbContextCode(), Does.Contain("employees"));
+        });
+    }
+
+    private static SqlTools.Breakdowns.SapAse.QueryBreakdown SapAse(string sql) => SqlTools.Breakdowns.SapAse.QueryBreakdown.Parse(sql);
+
+    [Test]
+    public void A_SAP_ASE_query_is_LINQ_as_SQL_Servers_is_with_TOP_as_Take()
+    {
+        // #183: TOP n is its row count, and ROWS LIMIT n OFFSET m its row count and offset.
+        var top = SapAse("SELECT TOP 10 e.id FROM employees e WHERE e.dept_id = @dept ORDER BY e.name").ToLinq(LinqSyntax.Method);
+        var page = SapAse("SELECT u.id FROM users u WHERE u.status = 'active' ORDER BY u.created_at DESC ROWS LIMIT 10 OFFSET 20").ToLinq(LinqSyntax.Method);
+        var sqlServer = SqlServerQuery.Parse(
+            "SELECT u.id FROM users u WHERE u.status = 'active' ORDER BY u.created_at DESC OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY").ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(top.Code, Does.Contain("e.dept_id == dept"), top.Code);
+            Assert.That(top.Code, Does.EndWith("\n    .Take(10);"), top.Code);
+            Assert.That(top.NotInLinq, Is.Empty, top.Code);
+            Assert.That(page.Code, Is.EqualTo(sqlServer.Code));
+            Assert.That(page.NotInLinq, Is.Empty, page.Code);
+        });
+    }
+
+    [Test]
+    public void What_LINQ_lacks_of_a_SAP_ASE_query_is_noted()
+    {
+        var compute = SapAse("SELECT region, amount FROM sales ORDER BY region COMPUTE SUM(amount) BY region").ToLinq();
+        var options = SapAse("SELECT id FROM orders WHERE id > 5 AT ISOLATION READ UNCOMMITTED").ToLinq();
+        var outer = SapAse("SELECT c.name, o.total FROM customers c, orders o WHERE c.id *= o.customer_id").ToLinq();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(compute.NotInLinq, Has.Some.StartsWith("COMPUTE SUM(amount) BY region (LINQ has no summary rows"), compute.Code);
+            Assert.That(options.NotInLinq, Has.Some.StartsWith("AT ISOLATION READ UNCOMMITTED (LINQ can't lock rows"), options.Code);
+            Assert.That(outer.NotInLinq, Has.Some.Contains("SAP ASE's old outer join, *= or =*"), outer.Code);
+        });
+    }
+
+    [TestCase("SELECT TOP 5 team, score FROM players WHERE score > @min ORDER BY score DESC")]
+    [TestCase("SELECT id FROM orders WHERE note = 'it''s' ORDER BY id ROWS LIMIT 5 OFFSET 10")]
+    [TestCase("SELECT id FROM orders ROWS LIMIT 5")]
+    [TestCase("SELECT region, amount FROM sales ORDER BY region COMPUTE SUM(amount) BY region")]
+    [TestCase("SELECT id FROM a WHERE x = 1 UNION SELECT id FROM b")]
+    [TestCase("SELECT id FROM orders WHERE id > 5 AT ISOLATION READ UNCOMMITTED")]
+    public void A_SAP_ASE_query_writes_QueryBreakdown_code_that_reads_back(string sql)
+    {
+        var query = SapAse(sql);
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.SapAse;\n"));
+            Assert.That(read, Is.TypeOf<SqlTools.Breakdowns.SapAse.QueryBreakdown>());
+            Assert.That(OneLine(read.GetSql()), Is.EqualTo(OneLine(query.GetSql())), code);
+        });
+    }
+
+    [Test]
+    public void SAP_ASEs_ROWS_LIMIT_is_written_and_read_only_for_SAP_ASE()
+    {
+        const string code = "var query = new QueryBreakdown(\"a\", \"t\");\nquery.FetchClause = 5;\n";
+        var written = SapAse("SELECT a FROM t ROWS LIMIT 5").ToQueryBreakdownCode();
+        var top = SapAse("SELECT TOP 5 a FROM t").ToQueryBreakdownCode();
+        var compute = SapAse("SELECT a FROM t COMPUTE COUNT(a)").ToQueryBreakdownCode();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(written, Does.Contain("query.IsRowsLimitPaging = true;"));
+            Assert.That(top, Does.Not.Contain("IsRowsLimitPaging"));
+            Assert.That(compute, Does.Contain("query.ComputeClause = ").And.Contain("COMPUTE COUNT(a)"));
+            Assert.That(() => QueryBreakdownCode.Parse(code + "query.IsRowsLimitPaging = true;"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(() => QueryBreakdownCode.Parse(code + "query.ComputeClause = \"COMPUTE COUNT(a)\";"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(OneLine(QueryBreakdownCode.Parse("using SqlTools.Breakdowns.SapAse;\n" + code).GetSql()), Is.EqualTo("SELECT TOP 5 a FROM t"));
+            Assert.That(OneLine(QueryBreakdownCode.Parse("using SqlTools.Breakdowns.SapAse;\n" + code + "query.IsRowsLimitPaging = true;").GetSql()),
+                Is.EqualTo("SELECT a FROM t ROWS LIMIT 5"));
+        });
+    }
+
+    [Test]
+    public void A_SAP_ASE_query_writes_its_entities()
+    {
+        var ase = SapAse("SELECT e.id FROM employees e WHERE e.name = 'Ann'");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ase.ToEntityCode(), Does.Contain("public partial class Employee\n"));
+            Assert.That(ase.ToDbContextCode(), Does.Contain("employees"));
         });
     }
 

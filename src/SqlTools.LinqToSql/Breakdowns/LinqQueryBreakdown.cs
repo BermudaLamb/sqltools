@@ -8,6 +8,7 @@ using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
+using SapAseBreakdown = SqlTools.Breakdowns.SapAse.QueryBreakdown;
 using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -509,6 +510,16 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         return CopyClausesTo(new RedshiftBreakdown());
     }
 
+    /// <summary>
+    /// Converts this LINQ breakdown to a SAP ASE QueryBreakdown (#183). Its row count is written as <c>TOP n</c>, which
+    /// every version runs, and with an offset as <c>ROWS LIMIT n OFFSET m</c>, which needs SAP ASE 16.0 SP03 or later.
+    /// </summary>
+    /// <returns>A SAP ASE QueryBreakdown with the same clauses as this breakdown.</returns>
+    public SapAseBreakdown ConvertToSapAseBreakdown()
+    {
+        return CopyClausesTo(new SapAseBreakdown());
+    }
+
     // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
     private T CopyClausesTo<T>(T target) where T : QueryBreakdown
     {
@@ -612,6 +623,15 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToRedshiftSql()
     {
         return ConvertToRedshiftBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates SAP ASE SQL from this breakdown (#183).
+    /// </summary>
+    /// <returns>SAP ASE formatted SQL statement.</returns>
+    public string ToSapAseSql()
+    {
+        return ConvertToSapAseBreakdown().GetSql();
     }
 
     #endregion

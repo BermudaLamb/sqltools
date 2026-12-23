@@ -33,6 +33,9 @@ public enum SqlDialect
 
     /// <summary>Amazon Redshift, built on PostgreSQL 8 (#182).</summary>
     Redshift,
+
+    /// <summary>SAP ASE (Adaptive Server Enterprise, formerly Sybase ASE) 15.5 and later, whose Transact-SQL SQL Server's grew from (#183).</summary>
+    SapAse,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -45,8 +48,9 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 /// Converts a query from one SQL dialect to another (#77): paging (TOP and OFFSET … FETCH ↔ LIMIT …
 /// OFFSET), quoted names, parameters, the default schema and common functions, with Oracle's DUAL and
 /// SYSDATE (#170), MySQL's strings, CONCAT and ? (#178), SQLite's parameters, UTC times and CASE (#180),
-/// MariaDB's sequences and OFFSET … FETCH (#179), BigQuery's strings, backtick names, @name and ? (#181), and
-/// Redshift's strings, TOP and the functions it shares with SQL Server (#182).
+/// MariaDB's sequences and OFFSET … FETCH (#179), BigQuery's strings, backtick names, @name and ? (#181),
+/// Redshift's strings, TOP and the functions it shares with SQL Server (#182), and SAP ASE's TOP n and ROWS LIMIT
+/// paging and what it doesn't have of SQL Server's (#183).
 /// It rewrites only the tokens that differ, so comments and layout are kept. Anything with no direct form in the
 /// target dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
@@ -95,6 +99,7 @@ public static partial class SqlDialectConverter
         SqlDialect.MariaDb => "MariaDB",
         SqlDialect.BigQuery => "BigQuery",
         SqlDialect.Redshift => "Redshift",
+        SqlDialect.SapAse => "SAP ASE",
         // #239: Convert has already refused a dialect that isn't one of these.
         _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, null),
     };
@@ -117,7 +122,8 @@ public static partial class SqlDialectConverter
 
         public List<string> Kept { get; } = [];
 
-        private bool ToSqlServer => to == SqlDialect.SqlServer;
+        // SQL Server, or SAP ASE, which has its rules, with its own first where it differs (#183).
+        private bool ToSqlServer => Target == SqlDialect.SqlServer;
 
         private bool ToOracle => to == SqlDialect.Oracle;
 
@@ -130,12 +136,13 @@ public static partial class SqlDialectConverter
 
         private bool FromMariaDb => from == SqlDialect.MariaDb;
 
-        // The dialects whose rules are used: MySQL's for MariaDB, and PostgreSQL's for Redshift (#182), whose own rules
-        // come first where it differs.
+        // The dialects whose rules are used: MySQL's for MariaDB, PostgreSQL's for Redshift (#182) and SQL Server's for
+        // SAP ASE (#183), whose own rules come first where it differs.
         private SqlDialect Target => to switch
         {
             SqlDialect.MariaDb => SqlDialect.MySql,
             SqlDialect.Redshift => SqlDialect.PostgreSql,
+            SqlDialect.SapAse => SqlDialect.SqlServer,
             _ => to,
         };
 
@@ -143,6 +150,7 @@ public static partial class SqlDialectConverter
         {
             SqlDialect.MariaDb => SqlDialect.MySql,
             SqlDialect.Redshift => SqlDialect.PostgreSql,
+            SqlDialect.SapAse => SqlDialect.SqlServer,
             _ => from,
         };
 
@@ -196,9 +204,11 @@ public static partial class SqlDialectConverter
                 SqlDialect.Sqlite => ReadSqlite(sql),
                 SqlDialect.BigQuery => ReadBigQuery(sql),
                 SqlDialect.Redshift => ReadRedshift(sql),
+                SqlDialect.SapAse => ReadSapAse(sql),
                 _ => sql,
             };
             text = Rewrite(ToMySql || ToSqlite ? JoinText(text) : text);
+            if (FromSapAse) RowsLimitNotes();
             return ToMySql || ToBigQuery || ToSnowflakePlaceholders ? Placeholders(text) : text;
         }
 
@@ -270,6 +280,7 @@ public static partial class SqlDialectConverter
                     DualBefore(t.IsSymbol(";"), scope, previous, edits);
                     if ((ToSqlite || FromMySql) && t.IsSymbol("<=")) NullSafeSymbol(sql, t, next, edits);
                     if (t.IsSymbol("||") && (ToSqlite || FromSqlite) && !ToMySql) CheckJoinOrder(tokens, i);
+                    if (FromSapAse) OldOuterJoin(tokens, i);
                     Symbol(tokens, i, edits);
                     break;
             }
@@ -336,6 +347,12 @@ public static partial class SqlDialectConverter
             if (after < tokens.Count && (tokens[after].Is("DISTINCT") || tokens[after].Is("ALL"))) after++;
             scope.AfterSelect = tokens[after - 1].End;
             scope.NeedsFrom = ToOracle;
+            // #183: SAP ASE's TOP takes a number, without brackets.
+            if (after < tokens.Count && tokens[after].Is("TOP") && ToSapAse)
+            {
+                return TopToSapAse(sql, tokens, after, scope, edits);
+            }
+
             if (after < tokens.Count && tokens[after].Is("TOP") && !ToSqlServer)
             {
                 return Top(sql, tokens, after, scope, edits) - 1;
@@ -377,7 +394,7 @@ public static partial class SqlDialectConverter
         private int From(List<SqlToken> tokens, int i, Scope scope, List<Edit> edits)
         {
             scope.NeedsFrom = false;
-            var dropsDual = to is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.Sqlite or SqlDialect.BigQuery or SqlDialect.Redshift;
+            var dropsDual = Target is SqlDialect.SqlServer or SqlDialect.PostgreSql or SqlDialect.Sqlite or SqlDialect.BigQuery;
             if (!dropsDual || i + 1 >= tokens.Count || !tokens[i + 1].Is("DUAL"))
             {
                 return i;
@@ -492,7 +509,8 @@ public static partial class SqlDialectConverter
             {
                 KeepJoin(t);
             }
-            else if (t.Value == "||" && ToSqlServer)
+            // #183: SAP ASE joins text with || as well as +, and its || can't be taken for adding numbers.
+            else if (t.Value == "||" && ToSqlServer && !ToSapAse)
             {
                 edits.Add(new Edit(t.Start, t.End, "+"));
                 Change("|| → + to join text");
@@ -510,13 +528,13 @@ public static partial class SqlDialectConverter
 
         // SQL Server's + beside a string joins text.
         private bool IsTextPlus(SqlToken t, SqlToken? previous, SqlToken? next) =>
-            t.IsSymbol("+") && from == SqlDialect.SqlServer
+            t.IsSymbol("+") && Source == SqlDialect.SqlServer
             && (previous is { Kind: SqlTokenKind.String } || next is { Kind: SqlTokenKind.String });
 
         // SQL Server's + not beside a string but in a chain that joins text, as the first in a + b + 'x' (#223). MySQL's
         // and SQLite's chains are joined before the rules token by token.
         private bool JoinsTextInChain(List<SqlToken> tokens, int i) =>
-            tokens[i].IsSymbol("+") && from == SqlDialect.SqlServer && !ToMySql && !ToSqlite && InTextChain(tokens, i);
+            tokens[i].IsSymbol("+") && Source == SqlDialect.SqlServer && !ToMySql && !ToSqlite && InTextChain(tokens, i);
 
         private void Word(List<SqlToken> tokens, int i, List<Edit> edits)
         {
@@ -556,6 +574,8 @@ public static partial class SqlDialectConverter
             if (ToBigQuery) yield return ToBigQueryWord;
             if (ToRedshift) yield return ToRedshiftWord;
             if (FromRedshift) yield return FromRedshiftWord;
+            if (ToSapAse) yield return ToSapAseWord;
+            if (FromSapAse) yield return FromSapAseWord;
             if (FromBigQuery) yield return FromBigQueryWord;
         }
 
@@ -595,7 +615,7 @@ public static partial class SqlDialectConverter
             }
 
             // #181: BigQuery's is a dataset, which ToBigQueryWord keeps.
-            if (to is SqlDialect.PostgreSql or SqlDialect.Snowflake or SqlDialect.Redshift && from == SqlDialect.SqlServer && dbo)
+            if (to is SqlDialect.PostgreSql or SqlDialect.Snowflake or SqlDialect.Redshift && Source == SqlDialect.SqlServer && dbo)
             {
                 var schema = to == SqlDialect.Snowflake ? "PUBLIC" : "public";
                 edits.Add(new Edit(t.Start, t.End, schema));
@@ -644,7 +664,7 @@ public static partial class SqlDialectConverter
 
             if (ToSqlServer && (t.Is("ILIKE") || t.Is("INTERVAL") || t.Is("QUALIFY")))
             {
-                Keep($"{t.Value.ToUpperInvariant()} has no SQL Server form, so it is kept as written.");
+                Keep($"{t.Value.ToUpperInvariant()} has no {Name(to)} form, so it is kept as written.");
             }
             else if (to == SqlDialect.PostgreSql && t.Is("QUALIFY"))
             {
@@ -680,6 +700,10 @@ public static partial class SqlDialectConverter
             // #182: Redshift's own current time and the functions it shares with SQL Server come before the others' rules.
             if (ToRedshift) yield return ToRedshiftFunction;
             if (FromRedshift) yield return FromRedshiftFunction;
+
+            // #183: and SAP ASE's, which has SQL Server's rules but for what it doesn't have.
+            if (ToSapAse) yield return ToSapAseFunction;
+            if (FromSapAse) yield return FromSapAseFunction;
             if (ToSqlite) yield return ToSqliteFunction;
             if (FromMariaDb) yield return FromMariaDbFunction;
             if (FromMySql) yield return FromMySqlFunction;
@@ -909,6 +933,11 @@ public static partial class SqlDialectConverter
             }
 
             var original = SqlText.Between(sql, tokens, i, tail.Last);
+            if (ToSapAse)
+            {
+                return PagingToSapAse(sql, tokens, i, tail, original, scope, edits);
+            }
+
             if (tail.WithTies || tail.Percent)
             {
                 return PagingWithTies(sql, tokens, i, tail, scope, edits);
@@ -1054,7 +1083,7 @@ public static partial class SqlDialectConverter
                 return i + 1;
             }
 
-            return KeepPaging(sql, tokens, i, ToSqlServer
+            return KeepPaging(sql, tokens, i, to == SqlDialect.SqlServer
                 ? "SQL Server has WITH TIES and PERCENT only in TOP, which has no offset."
                 : $"{Name(to)} has no {(tail.Percent ? "PERCENT" : "WITH TIES")} in its paging.");
         }
@@ -1084,6 +1113,12 @@ public static partial class SqlDialectConverter
             if (ToRedshift)
             {
                 return KeepPaging(sql, tokens, i, "Redshift's LIMIT and OFFSET take a number or a parameter, not an expression.");
+            }
+
+            // #183: nor do SAP ASE's TOP and ROWS LIMIT.
+            if (ToSapAse)
+            {
+                return KeepPaging(sql, tokens, i, SapAseCounts);
             }
 
             var tail = to == SqlDialect.Snowflake ? null : ReadPagingExpressions(sql, tokens, i);

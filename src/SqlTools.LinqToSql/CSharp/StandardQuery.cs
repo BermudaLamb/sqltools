@@ -3,17 +3,19 @@ using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
+using SapAseBreakdown = SqlTools.Breakdowns.SapAse.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
-/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #179, #180, #181, #182).</summary>
+/// <summary>Makes a query's breakdown one the LINQ and entity writers can read, whatever its dialect (#178, #179, #180, #181, #182, #183).</summary>
 internal static class StandardQuery
 {
     /// <summary>
     /// A copy of a MySQL, MariaDB, SQLite, BigQuery or Redshift query in plain SQL. Any other dialect's query is given
-    /// back as it is.
+    /// back as it is: a SAP ASE query's clauses are SQL Server's, and its TOP n and ROWS LIMIT are its row count and
+    /// offset already (#183).
     /// </summary>
     internal static SqlServerQueryBreakdown Of(SqlServerQueryBreakdown query) => query switch
     {
@@ -46,6 +48,7 @@ internal static class StandardQuery
     {
         MariaDbBreakdown mariaDb => MariaDbQuery.NotInLinq(mariaDb),
         BigQueryBreakdown bigQuery => BigQueryQuery.NotInLinq(bigQuery),
+        SapAseBreakdown sapAse => SapAseQuery.NotInLinq(sapAse),
         _ => [],
     };
 

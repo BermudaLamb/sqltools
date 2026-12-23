@@ -1086,6 +1086,30 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToSapAseBreakdown_CopiesClausesAndWritesTopOrRowsLimit()
+    {
+        // #183: a row count alone is TOP n, which every version runs; with an offset it's ROWS LIMIT n OFFSET m.
+        var page = new LinqQueryBreakdown("id", "employees", "dept_id = 3");
+        page.OffsetClause.Clause = "10";
+        page.FetchClause.Clause = "5";
+        var first = new LinqQueryBreakdown("id", "employees");
+        first.FetchClause.Clause = "5";
+
+        var ase = page.ConvertToSapAseBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ase.SelectClause.Clause, Is.EqualTo("id"));
+            Assert.That(ase.FromClause.Clause, Is.EqualTo("employees"));
+            Assert.That(ase.WhereClause.Clause, Is.EqualTo("dept_id = 3"));
+            Assert.That(ase.IsRowsLimitPaging, Is.False);
+            Assert.That(page.ToSapAseSql(), Does.Contain("ROWS LIMIT 5 OFFSET 10"));
+            Assert.That(first.ToSapAseSql(), Does.Contain("TOP 5"));
+            Assert.That(first.ToSapAseSql(), Does.Not.Contain("LIMIT"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqlServerBreakdown_InstancesAreIndependent()
     {
         // Arrange

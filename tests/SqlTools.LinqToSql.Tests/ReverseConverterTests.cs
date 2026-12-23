@@ -10,6 +10,7 @@ using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
+using SapAseBreakdown = SqlTools.Breakdowns.SapAse.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
@@ -804,6 +805,84 @@ public class ReverseConverterTests
 
         Assert.Throws<ArgumentNullException>(() => redshift.ToLinqQueryBreakdown());
         Assert.Throws<ArgumentNullException>(() => redshift.ConvertToDialect("sqlserver"));
+    }
+
+    #endregion
+
+    #region SAP ASE Conversion Tests (#183)
+
+    [Test]
+    public void ConvertToDialect_FromSapAse_ReachesEveryDialect()
+    {
+        var ase = SapAseBreakdown.Parse("SELECT TOP 5 id FROM employees WHERE dept_id = @dept ORDER BY name");
+        var linq = ase.ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = @dept"));
+            Assert.That(linq.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(ase.ConvertToDialect("sqlserver"), Is.TypeOf<QueryBreakdown>());
+            Assert.That(ase.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(ase.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(ase.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(ase.ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(ase.ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(ase.ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(ase.ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(ase.ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+            Assert.That(ase.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(ase.ConvertToDialect("SapAse"), Is.SameAs(ase));
+            Assert.That(ase.ConvertToDialect("sybase"), Is.SameAs(ase));
+            Assert.That(SqlOnOneLine(((PostgreSqlBreakdown)ase.ConvertToDialect("postgresql")).GetSql()),
+                Is.EqualTo("SELECT id FROM employees WHERE dept_id = @dept ORDER BY name LIMIT 5"));
+        });
+        Assert.Throws<ArgumentException>(() => ase.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_FromSapAse_PagesWithAnOffset()
+    {
+        var ase = SapAseBreakdown.Parse("SELECT id FROM employees ORDER BY name ROWS LIMIT 10 OFFSET 20");
+
+        var postgres = ((PostgreSqlBreakdown)ase.ConvertToDialect("postgresql")).GetSql();
+
+        Assert.That(SqlOnOneLine(postgres), Is.EqualTo("SELECT id FROM employees ORDER BY name LIMIT 10 OFFSET 20"));
+    }
+
+    [Test]
+    public void ConvertToDialect_ToSapAse_FromEveryDialect()
+    {
+        var sqlServer = new QueryBreakdown("Id", "Users", "IsActive = 1");
+        sqlServer.OffsetClause.Clause = "20";
+        sqlServer.FetchClause.Clause = "10";
+        var first = new QueryBreakdown("Id", "Users");
+        first.FetchClause.Clause = "10";
+
+        var fromSqlServer = sqlServer.ConvertToDialect("SAPASE");
+
+        Assert.That(fromSqlServer, Is.TypeOf<SapAseBreakdown>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(SqlOnOneLine(((SapAseBreakdown)fromSqlServer).GetSql()), Does.EndWith("ROWS LIMIT 10 OFFSET 20"));
+            Assert.That(SqlOnOneLine(((SapAseBreakdown)first.ConvertToDialect("sap_ase")).GetSql()), Is.EqualTo("SELECT TOP 10 Id FROM Users"));
+            Assert.That(PostgreSqlBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sapase"), Is.TypeOf<SapAseBreakdown>());
+            Assert.That(SnowflakeBreakdown.Parse("SELECT ID FROM USERS", false).ConvertToDialect("sapase"), Is.TypeOf<SapAseBreakdown>());
+            Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("sapase"), Is.TypeOf<SapAseBreakdown>());
+            Assert.That(MySqlPage().ConvertToDialect("sapase"), Is.TypeOf<SapAseBreakdown>());
+            Assert.That(SqliteBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sapase"), Is.TypeOf<SapAseBreakdown>());
+            Assert.That(BigQueryBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sapase"), Is.TypeOf<SapAseBreakdown>());
+            Assert.That(RedshiftBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sapase"), Is.TypeOf<SapAseBreakdown>());
+        });
+    }
+
+    [Test]
+    public void SapAseConversions_WithNull_ThrowArgumentNullException()
+    {
+        SapAseBreakdown ase = null!;
+
+        Assert.Throws<ArgumentNullException>(() => ase.ToLinqQueryBreakdown());
+        Assert.Throws<ArgumentNullException>(() => ase.ConvertToDialect("sqlserver"));
     }
 
     #endregion

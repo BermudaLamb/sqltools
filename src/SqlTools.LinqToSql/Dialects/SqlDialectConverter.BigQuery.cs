@@ -127,7 +127,7 @@ public static partial class SqlDialectConverter
 
                 count++;
                 while (ToSqlServer && sql.Contains($"@p{count}", StringComparison.OrdinalIgnoreCase)) count++;
-                var written = to switch
+                var written = Target switch
                 {
                     SqlDialect.SqlServer => $"@p{count}",
                     SqlDialect.Oracle => $":{count}",

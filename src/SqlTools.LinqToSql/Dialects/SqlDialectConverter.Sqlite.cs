@@ -163,7 +163,7 @@ public static partial class SqlDialectConverter
 
         // $1 and :1 as ?1; null for one to leave as it is, as SQLite reads :name, @name and $name. SQL Server's $1 is money.
         private string? ToSqliteParameter(string parameter) =>
-            from != SqlDialect.SqlServer && IsPositional(parameter) ? $"?{parameter[1..]}" : null;
+            Source != SqlDialect.SqlServer && IsPositional(parameter) ? $"?{parameter[1..]}" : null;
 
         // A count or offset as the target writes it, when it's a parameter.
         private string? PagingParameter(string? value)
@@ -238,7 +238,7 @@ public static partial class SqlDialectConverter
             var last = distinct ? at + 1 : at - 1;
             var original = string.Join(' ', tokens.Skip(i).Take(last - i + 1).Select(t => t.Value.ToUpperInvariant()));
             var equal = not == distinct;
-            if (ToOracle || (ToMySql && !equal && !Negate(tokens, i, edits)))
+            if (ToOracle || ToSapAse || (ToMySql && !equal && !Negate(tokens, i, edits)))
             {
                 Keep($"{original} compares two values, NULLs included, and has no direct {Name(to)} form here, so it is kept as written.");
                 return last;
@@ -276,9 +276,9 @@ public static partial class SqlDialectConverter
         private void NullSafeSymbol(string sql, SqlToken t, SqlToken? next, List<Edit> edits)
         {
             if (next is not { } more || !more.IsSymbol(">") || more.Start != t.End) return;
-            if (ToOracle)
+            if (ToOracle || ToSapAse)
             {
-                Keep("<=> compares two values, NULLs included, and has no direct Oracle form here, so it is kept as written.");
+                Keep($"<=> compares two values, NULLs included, and has no direct {Name(to)} form here, so it is kept as written.");
                 return;
             }
 

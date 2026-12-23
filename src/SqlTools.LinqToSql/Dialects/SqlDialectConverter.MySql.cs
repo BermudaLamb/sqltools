@@ -73,7 +73,7 @@ public static partial class SqlDialectConverter
 
                 count++;
                 while (ToSqlServer && sql.Contains($"@p{count}", StringComparison.OrdinalIgnoreCase)) count++;
-                var written = to switch
+                var written = Target switch
                 {
                     SqlDialect.SqlServer => $"@p{count}",
                     SqlDialect.Oracle => $":{count}",
@@ -111,7 +111,7 @@ public static partial class SqlDialectConverter
 
             for (var i = 0; i < tokens.Count; i++)
             {
-                if ((ToMySql && tokens[i].IsSymbol("||")) || (tokens[i].IsSymbol("+") && from == SqlDialect.SqlServer))
+                if ((ToMySql && tokens[i].IsSymbol("||")) || (tokens[i].IsSymbol("+") && Source == SqlDialect.SqlServer))
                 {
                     Concat(sql, tokens, i, edits);
                 }
@@ -133,7 +133,7 @@ public static partial class SqlDialectConverter
             // The SQL is written for MySQL, BigQuery or Snowflake now, where \' doesn't end a string, so it's read with
             // its strings blanked the MySQL way: in 'it\'s' AND c = $1 the $1 is a parameter, not text (#181).
             var found = SqlText.Tokens(MySqlSource.Mask(sql)).Where(t => t.Kind == SqlTokenKind.Parameter && IsPositional(t.Value)).ToList();
-            if (found.Count == 0 || from == SqlDialect.SqlServer)
+            if (found.Count == 0 || Source == SqlDialect.SqlServer)
             {
                 return sql;
             }
@@ -479,7 +479,7 @@ public static partial class SqlDialectConverter
 
             var now = to switch
             {
-                SqlDialect.SqlServer => "GETDATE",
+                SqlDialect.SqlServer or SqlDialect.SapAse => "GETDATE",
                 SqlDialect.PostgreSql when arguments == 0 => "NOW",
                 _ => "CURRENT_TIMESTAMP",
             };
@@ -489,7 +489,7 @@ public static partial class SqlDialectConverter
         // MySQL's LENGTH, and SQLite's OCTET_LENGTH, counts bytes, where the others' counts characters.
         private int ByteLength(List<SqlToken> tokens, int i, List<Edit> edits)
         {
-            var length = to switch
+            var length = Target switch
             {
                 SqlDialect.SqlServer => "DATALENGTH",
                 SqlDialect.Oracle => "LENGTHB",

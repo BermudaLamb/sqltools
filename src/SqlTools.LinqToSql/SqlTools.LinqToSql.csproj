@@ -50,6 +50,7 @@
     <ProjectReference Include="..\SqlTools.Sqlite\SqlTools.Sqlite.csproj" />
     <ProjectReference Include="..\SqlTools.BigQuery\SqlTools.BigQuery.csproj" />
     <ProjectReference Include="..\SqlTools.Redshift\SqlTools.Redshift.csproj" />
+    <ProjectReference Include="..\SqlTools.SapAse\SqlTools.SapAse.csproj" />
   </ItemGroup>
 
   <ItemGroup>
