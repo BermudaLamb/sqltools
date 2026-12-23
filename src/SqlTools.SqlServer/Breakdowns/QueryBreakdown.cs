@@ -1517,18 +1517,33 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
     public static bool TryParse(string sql, out QueryBreakdown result, out string errorMessage)
     {
         result = null!;
+        if (string.IsNullOrWhiteSpace(sql))
+        {
+            errorMessage = "SQL statement cannot be null or empty.";
+            return false;
+        }
+
+        var query = new QueryBreakdown();
+        if (!query.TryReadStatement(sql, out errorMessage)) return false;
+
+        result = query;
+        return true;
+    }
+
+    /// <summary>
+    /// Reads a SELECT statement into this query with <see cref="DialectParser"/>, so a dialect built on T-SQL's, such
+    /// as SAP ASE's (#183), reads it by its own rules. A query that isn't read may be part-filled.
+    /// </summary>
+    /// <param name="sql">The SQL statement, which isn't empty.</param>
+    /// <param name="errorMessage">Why it isn't read; on success, what the parser left there.</param>
+    /// <returns>True if it was read; false otherwise.</returns>
+    internal bool TryReadStatement(string sql, out string errorMessage)
+    {
         errorMessage = null!;
 
         try
         {
-            if (string.IsNullOrWhiteSpace(sql))
-            {
-                errorMessage = "SQL statement cannot be null or empty.";
-                return false;
-            }
-
-            // Create parser instance
-            var parser = new StatementParser();
+            var parser = DialectParser;
 
             // Normalize whitespace while preserving comments
             sql = parser.NormalizeSqlPreservingComments(sql);
@@ -1560,28 +1575,25 @@ public class QueryBreakdown : SqlBreakdownBase, IQueryBreakdown
                 return false;
             }
 
-            // Create the QueryBreakdown object
-            result = new QueryBreakdown
-            {
-                Comment = comment,
-                WithClause = withClause?.Trim(),
-                SelectClause = clauses!.SelectClause ?? new SqlExpressionClause(splitOnComma: true),
-                FromClause = clauses.FromClause ?? new SqlClause(),
-                WhereClause = clauses.WhereClause ?? new SqlExpressionClause(splitOnComma: false),
-                GroupByClause = clauses.GroupByClause ?? new SqlExpressionClause(splitOnComma: true),
-                HavingClause = clauses.HavingClause ?? new SqlExpressionClause(splitOnComma: false),
-                OrderByClause = clauses.OrderByClause ?? new OrderByClause(),
-                OffsetClause = clauses.OffsetClause ?? new RowCountClause(),
-                FetchClause = clauses.FetchClause ?? new RowCountClause(),
-                SetOperationClause = clauses.SetOperationClause ?? new SqlClause(),
-                SetupClauses = setupClauses,
-                FinishClauses = finishClauses
-            };
+            // Fill this query
+            Comment = comment;
+            WithClause = withClause?.Trim();
+            SelectClause = clauses!.SelectClause ?? new SqlExpressionClause(splitOnComma: true);
+            FromClause = clauses.FromClause ?? new SqlClause();
+            WhereClause = clauses.WhereClause ?? new SqlExpressionClause(splitOnComma: false);
+            GroupByClause = clauses.GroupByClause ?? new SqlExpressionClause(splitOnComma: true);
+            HavingClause = clauses.HavingClause ?? new SqlExpressionClause(splitOnComma: false);
+            OrderByClause = clauses.OrderByClause ?? new OrderByClause();
+            OffsetClause = clauses.OffsetClause ?? new RowCountClause();
+            FetchClause = clauses.FetchClause ?? new RowCountClause();
+            SetOperationClause = clauses.SetOperationClause ?? new SqlClause();
+            SetupClauses = setupClauses;
+            FinishClauses = finishClauses;
 
             // Extract parameters from all clauses (use comment-free version for this)
             var sqlWithoutComments = parser.RemoveSqlComments(statementSql);
-            parser.ExtractParameters(result.Parameters, sqlWithoutComments);
-            result.ListParsedParameters(result.Parameters.Keys);
+            parser.ExtractParameters(Parameters, sqlWithoutComments);
+            ListParsedParameters(Parameters.Keys);
 
             return true;
         }

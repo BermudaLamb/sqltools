@@ -45,6 +45,7 @@ foreach (var note in result.KeptAsWritten) Console.WriteLine(note);
 * **SQLite**: SQLite syntax with ?, :name, @name and $name parameters, LIMIT ... OFFSET paging, upserts, triggers and scripts
 * **BigQuery**: GoogleSQL with backtick names, @name and ? parameters, LIMIT ... OFFSET paging, QUALIFY, set operations, BEGIN ... END blocks and scripts
 * **Amazon Redshift**: Redshift on its PostgreSQL base, with $n parameters, TOP or LIMIT paging, DML without RETURNING, COPY and UNLOAD, PL/pgSQL blocks and scripts
+* **SAP ASE**: SAP ASE (Sybase) 15.5, 15.7 and 16.0 on its SQL Server base, with @name parameters, TOP or ROWS LIMIT paging, COMPUTE, the old *= outer joins, go batches, BEGIN ... END blocks and EXEC, refusing what only SQL Server has
 * **LINQ to SQL**: Expression tree analysis for IQueryable queries
 
 ### Visualization
@@ -75,6 +76,7 @@ Comprehensive documentation is available in the [docs](docs/) folder:
 - **[SQL Server Guide](docs/SqlUtilities.SqlServer.md)** - T-SQL specific features
 - **[PostgreSQL Guide](docs/SqlUtilities.PostgreSql.md)** - PostgreSQL syntax and parameter support
 - **[Amazon Redshift Guide](docs/SqlUtilities.Redshift.md)** - Redshift on its PostgreSQL base: TOP, COPY, UNLOAD and what Redshift refuses
+- **[SAP ASE Guide](docs/SqlUtilities.SapAse.md)** - SAP ASE (Sybase) on its SQL Server base: TOP, ROWS LIMIT, COMPUTE, go batches and what ASE refuses
 - **[Snowflake Guide](docs/SqlUtilities.Snowflake.md)** - Snowflake SQL specific features
 - **[LINQ to SQL Guide](docs/SqlUtilities.LinqToSql.md)** - LINQ query analysis and expression trees
 
@@ -142,6 +144,7 @@ dotnet test testContainers/SqlTools.PostgreSql.TestContainers
 * **SqlTools.Sqlite** - SQLite specific implementations: queries, DML with upsert and RETURNING, triggers, transaction statements and scripts
 * **SqlTools.BigQuery** - BigQuery (GoogleSQL) specific implementations: queries, DML, blocks, CALL, transaction statements and scripts
 * **SqlTools.Redshift** - Amazon Redshift specific implementations, built on SqlTools.PostgreSql: queries, DML, COPY, UNLOAD, PL/pgSQL blocks, CALL, transaction statements and scripts
+* **SqlTools.SapAse** - SAP ASE (Sybase) specific implementations, built on SqlTools.SqlServer: queries, DML, BEGIN ... END blocks, EXEC, transaction statements and go-separated scripts
 * **SqlTools.LinqToSql** - LINQ to SQL query analysis and expression tree parsing
 
 #### Integration & Visualization Packages
