@@ -182,6 +182,23 @@ script.ParseScript("SELECT name FROM hr.employees WHERE dept_id = @dept; BEGIN T
 string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
 ```
 
+### Redshift Folder - Amazon Redshift Support
+
+`SqlTools.Markdown.Redshift` has the same generators for Amazon Redshift. Its flowchart is PostgreSQL's: a `SELECT TOP n`'s count is the FETCH node, as LIMIT's is, and the queries a UNION, INTERSECT or EXCEPT adds come before ORDER BY. Its report has a Redshift Features section that counts the queries using TOP, LISTAGG … WITHIN GROUP, APPROXIMATE COUNT, a recursive CTE and set operations. Parameters are `$1`, `$2`, ... as in PostgreSQL. COPY, UNLOAD, blocks, transactions and the other statements of a script aren't queries, so the report leaves them out.
+
+**Example Usage:**
+```csharp
+using SqlTools.Breakdowns.Redshift;
+using SqlTools.Markdown.Redshift;
+
+var query = QueryBreakdown.Parse("SELECT TOP 10 name FROM hr.employees WHERE dept_id = $1 ORDER BY name");
+string diagram = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Employees");
+
+var script = new QueryBreakdownCollection();
+script.ParseScript("SELECT name FROM hr.employees WHERE dept_id = $1; COPY hr.log FROM 's3://bucket/log/' IAM_ROLE default;");
+string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
+```
+
 ### Expressions Folder - Expression Documentation
 
 #### ExpressionGenerator
@@ -293,6 +310,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools.MariaDb - MariaDB specific implementations
 - SqlTools.Sqlite - SQLite specific implementations
 - SqlTools.BigQuery - BigQuery (GoogleSQL) specific implementations
+- SqlTools.Redshift - Amazon Redshift specific implementations
 - .NET 9.0 or later
 
 ## Use Cases
