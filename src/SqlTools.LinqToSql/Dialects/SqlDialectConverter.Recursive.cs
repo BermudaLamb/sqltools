@@ -2,7 +2,7 @@ namespace SqlTools.Breakdowns.LinqToSql;
 
 // A recursive CTE (#227). SQL Server and Oracle have no RECURSIVE, and Oracle needs the CTE's column list.
 // PostgreSQL, MySQL, MariaDB and SQLite need RECURSIVE. Snowflake reads it with or without, so it is left as it is.
-// Redshift needs RECURSIVE and, as Oracle does, the column list (#182).
+// Redshift needs RECURSIVE and, as Oracle does, the column list (#182). SQL Anywhere needs RECURSIVE (#184).
 public static partial class SqlDialectConverter
 {
     private sealed partial class Run
@@ -25,7 +25,7 @@ public static partial class SqlDialectConverter
 
         private bool DropsRecursive => to is SqlDialect.SqlServer or SqlDialect.Oracle;
 
-        private bool NeedsRecursive => to is SqlDialect.PostgreSql or SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite or SqlDialect.Redshift;
+        private bool NeedsRecursive => to is SqlDialect.PostgreSql or SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite or SqlDialect.Redshift or SqlDialect.SqlAnywhere;
 
         /// <summary>A CTE in a WITH list: where its name is, whether it has a column list, and where its query's brackets are.</summary>
         private readonly record struct Cte(int At, bool HasColumns, int OpenAt, int CloseAt);

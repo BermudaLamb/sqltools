@@ -9,6 +9,8 @@ using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using SapAseBreakdown = SqlTools.Breakdowns.SapAse.QueryBreakdown;
+using SqlAnywhereBreakdown = SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown;
+using SqlAnywhereSyntax = SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax;
 using ISqlClause = SqlTools.SqlBreakdown.Classes.ISqlClause;
 
 namespace SqlTools.Breakdowns.LinqToSql;
@@ -520,6 +522,18 @@ public partial class LinqQueryBreakdown : QueryBreakdown
         return CopyClausesTo(new SapAseBreakdown());
     }
 
+    /// <summary>
+    /// Converts this LINQ breakdown to a SAP SQL Anywhere QueryBreakdown (#184), in Watcom SQL unless
+    /// <paramref name="syntax"/> says Transact-SQL. Its row count and offset are written as <c>TOP n START AT m</c>,
+    /// which every version runs, or with <c>LIMIT n OFFSET m</c> when the offset isn't a number.
+    /// </summary>
+    /// <param name="syntax">The dialect to write it in: Watcom SQL, the default, or Transact-SQL.</param>
+    /// <returns>A SQL Anywhere QueryBreakdown with the same clauses as this breakdown.</returns>
+    public SqlAnywhereBreakdown ConvertToSqlAnywhereBreakdown(SqlAnywhereSyntax syntax = SqlAnywhereSyntax.Watcom)
+    {
+        return CopyClausesTo(new SqlAnywhereBreakdown { Syntax = syntax });
+    }
+
     // Every dialect's QueryBreakdown derives from SQL Server's, so one copy of the clauses serves them all.
     private T CopyClausesTo<T>(T target) where T : QueryBreakdown
     {
@@ -632,6 +646,16 @@ public partial class LinqQueryBreakdown : QueryBreakdown
     public string ToSapAseSql()
     {
         return ConvertToSapAseBreakdown().GetSql();
+    }
+
+    /// <summary>
+    /// Generates SAP SQL Anywhere SQL from this breakdown (#184).
+    /// </summary>
+    /// <param name="syntax">The dialect to write it in: Watcom SQL, the default, or Transact-SQL.</param>
+    /// <returns>SQL Anywhere formatted SQL statement.</returns>
+    public string ToSqlAnywhereSql(SqlAnywhereSyntax syntax = SqlAnywhereSyntax.Watcom)
+    {
+        return ConvertToSqlAnywhereBreakdown(syntax).GetSql();
     }
 
     #endregion

@@ -430,6 +430,7 @@ public class QueryCSharpTests
         yield return Case("BigQuery", SqlTools.Breakdowns.BigQuery.QueryBreakdown.Parse, "a = '''it's\n  y'''");
         yield return Case("Redshift", SqlTools.Breakdowns.Redshift.QueryBreakdown.Parse, "a = 'it\\'s\n  y'");
         yield return Case("SAP ASE", SqlTools.Breakdowns.SapAse.QueryBreakdown.Parse, "a = 'it''s\n  y'");
+        yield return Case("SQL Anywhere", sql => SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown.Parse(sql), "a = 'it''s\n  y'");
     }
 
     [TestCaseSource(nameof(TextOverLines))]
@@ -1075,6 +1076,109 @@ public class QueryCSharpTests
         {
             Assert.That(ase.ToEntityCode(), Does.Contain("public partial class Employee\n"));
             Assert.That(ase.ToDbContextCode(), Does.Contain("employees"));
+        });
+    }
+
+    private static SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown SqlAnywhere(string sql, SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax syntax = default) =>
+        SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown.Parse(sql, syntax);
+
+    [Test]
+    public void A_SQL_Anywhere_query_is_LINQ_as_SQL_Servers_is_with_TOP_START_AT_as_Skip_and_Take()
+    {
+        // #184: TOP n START AT m, FIRST and LIMIT are its row count and offset, and :name and ? its parameters.
+        var top = SqlAnywhere("SELECT TOP 10 e.id FROM employees e WHERE e.dept_id = :dept ORDER BY e.name").ToLinq(LinqSyntax.Method);
+        var page = SqlAnywhere("SELECT TOP 10 START AT 21 u.id FROM users u WHERE u.status = 'active' ORDER BY u.created_at DESC").ToLinq(LinqSyntax.Method);
+        var limit = SqlAnywhere("SELECT u.id FROM users u WHERE u.status = 'active' ORDER BY u.created_at DESC LIMIT 10 OFFSET 20").ToLinq(LinqSyntax.Method);
+        var first = SqlAnywhere("SELECT FIRST e.id FROM employees e ORDER BY e.name").ToLinq(LinqSyntax.Method);
+        var placeholders = SqlAnywhere("SELECT e.id FROM employees e WHERE e.dept_id = ? AND e.grade > ?").ToLinq(LinqSyntax.Method);
+        var transactSql = SqlAnywhere("SELECT e.id FROM employees e WHERE e.dept_id = @dept", SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax.TransactSql).ToLinq(LinqSyntax.Method);
+        var sqlServer = SqlServerQuery.Parse(
+            "SELECT u.id FROM users u WHERE u.status = 'active' ORDER BY u.created_at DESC OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY").ToLinq(LinqSyntax.Method);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(top.Code, Does.Contain("e.dept_id == dept"), top.Code);
+            Assert.That(top.Code, Does.EndWith("\n    .Take(10);"), top.Code);
+            Assert.That(top.NotInLinq, Is.Empty, top.Code);
+            Assert.That(page.Code, Is.EqualTo(sqlServer.Code));
+            Assert.That(limit.Code, Is.EqualTo(sqlServer.Code));
+            Assert.That(first.Code, Does.EndWith("\n    .Take(1);"), first.Code);
+            Assert.That(placeholders.Code, Does.Contain("e.dept_id == p1").And.Contain("e.grade > p2"), placeholders.Code);
+            Assert.That(transactSql.Code, Does.Contain("e.dept_id == dept"), transactSql.Code);
+        });
+    }
+
+    [Test]
+    public void What_LINQ_lacks_of_a_SQL_Anywhere_query_is_noted()
+    {
+        var options = SqlAnywhere("SELECT id FROM orders WHERE id > 5 ORDER BY id FOR READ ONLY").ToLinq();
+        var key = SqlAnywhere("SELECT c.name, o.total FROM customers c KEY JOIN orders o").ToLinq();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(options.NotInLinq, Has.Some.StartsWith("FOR READ ONLY (LINQ can't lock rows"), options.Code);
+            Assert.That(key.NotInLinq, Has.Some.StartsWith("KEY JOIN (SQL Anywhere joins on the foreign key"), key.Code);
+        });
+    }
+
+    [TestCase("SELECT TOP 5 team, score FROM players WHERE score > :min ORDER BY score DESC")]
+    [TestCase("SELECT TOP 5 START AT 11 id FROM orders WHERE note = 'it''s' ORDER BY id")]
+    [TestCase("SELECT FIRST id FROM orders ORDER BY id")]
+    [TestCase("SELECT id FROM orders ORDER BY id LIMIT 5 OFFSET 10")]
+    [TestCase("SELECT id FROM a WHERE x = 1 UNION SELECT id FROM b")]
+    [TestCase("SELECT id FROM orders WHERE id > 5 FOR UPDATE")]
+    public void A_SQL_Anywhere_query_writes_QueryBreakdown_code_that_reads_back(string sql)
+    {
+        var query = SqlAnywhere(sql);
+
+        var code = query.ToQueryBreakdownCode();
+        var read = QueryBreakdownCode.Parse(code);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.StartWith("using SqlTools.Breakdowns.SqlAnywhere;\n"));
+            Assert.That(read, Is.TypeOf<SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown>());
+            Assert.That(OneLine(read.GetSql()), Is.EqualTo(OneLine(query.GetSql())), code);
+        });
+    }
+
+    [Test]
+    public void SQL_Anywheres_syntax_and_row_limit_are_written_and_read_only_for_SQL_Anywhere()
+    {
+        const string code = "var query = new QueryBreakdown(\"a\", \"t\");\nquery.FetchClause = 5;\n";
+        const string usings = "using SqlTools.Breakdowns.SqlAnywhere;\n";
+        var limit = SqlAnywhere("SELECT a FROM t LIMIT 5").ToQueryBreakdownCode();
+        var transactSql = SqlAnywhere("SELECT a FROM t WHERE b = @b", SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax.TransactSql);
+        transactSql.AddParameter("@b", 3);
+        var top = SqlAnywhere("SELECT TOP 5 a FROM t").ToQueryBreakdownCode();
+        var read = (SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown)QueryBreakdownCode.Parse(transactSql.ToQueryBreakdownCode());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(limit, Does.Contain("query.RowLimit = SqlAnywhereRowLimit.Limit;"));
+            Assert.That(transactSql.ToQueryBreakdownCode(), Does.Contain("query.Syntax = SqlAnywhereSyntax.TransactSql;"));
+            Assert.That(top, Does.Not.Contain("RowLimit").And.Not.Contain("Syntax"));
+            Assert.That(read.Syntax, Is.EqualTo(SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax.TransactSql));
+            Assert.That(read.Parameters.Keys, Is.EqualTo(new[] { "@b" }));
+            Assert.That(() => QueryBreakdownCode.Parse(code + "query.RowLimit = SqlAnywhereRowLimit.Limit;"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(() => QueryBreakdownCode.Parse(usings + code + "query.RowLimit = SqlAnywhereRowLimit.Most;"),
+                Throws.TypeOf<CSharpQueryException>().With.Message.Contains("SqlAnywhereRowLimit.Top, SqlAnywhereRowLimit.First, SqlAnywhereRowLimit.Limit"));
+            Assert.That(() => QueryBreakdownCode.Parse(usings + code + "query.Syntax = 1;"), Throws.TypeOf<CSharpQueryException>());
+            Assert.That(OneLine(QueryBreakdownCode.Parse(usings + code).GetSql()), Is.EqualTo("SELECT TOP 5 a FROM t"));
+            Assert.That(OneLine(QueryBreakdownCode.Parse(usings + code + "query.RowLimit = SqlAnywhereRowLimit.Limit;").GetSql()),
+                Is.EqualTo("SELECT a FROM t LIMIT 5"));
+        });
+    }
+
+    [Test]
+    public void A_SQL_Anywhere_query_writes_its_entities()
+    {
+        var sqlAnywhere = SqlAnywhere("SELECT e.id FROM employees e WHERE e.name = 'Ann'");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sqlAnywhere.ToEntityCode(), Does.Contain("public partial class Employee\n"));
+            Assert.That(sqlAnywhere.ToDbContextCode(), Does.Contain("employees"));
         });
     }
 

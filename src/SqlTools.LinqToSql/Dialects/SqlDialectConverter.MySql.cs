@@ -68,8 +68,8 @@ public static partial class SqlDialectConverter
             var count = 0;
             string Placeholder()
             {
-                // SQLite's ? is MySQL's, and the paging keeps their order.
-                if (ToSqlite) return MySqlQuery.Placeholder;
+                // SQLite's ? is MySQL's, and the paging keeps their order. SQL Anywhere has ? too (#184).
+                if (ToSqlite || ToSqlAnywhere) return MySqlQuery.Placeholder;
 
                 count++;
                 while (ToSqlServer && sql.Contains($"@p{count}", StringComparison.OrdinalIgnoreCase)) count++;
@@ -148,8 +148,9 @@ public static partial class SqlDialectConverter
                 return Apply(sql, found.Select(t => new Edit(t.Start, t.End, AsWritten(t.Value))).ToList());
             }
 
-            // Snowflake can also bind by number, as :2.
-            var edits = found.Select(t => new Edit(t.Start, t.End, inOrder ? "?" : $":{t.Value[1..]}")).ToList();
+            // Snowflake can also bind by number, as :2, and SQL Anywhere's Watcom SQL by name, as :p2 (#184).
+            var byNumber = ToWatcom ? ":p" : ":";
+            var edits = found.Select(t => new Edit(t.Start, t.End, inOrder ? "?" : byNumber + t.Value[1..])).ToList();
             foreach (var (token, edit) in found.Zip(edits))
             {
                 var written = AsWritten(token.Value);

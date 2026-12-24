@@ -8,6 +8,7 @@ using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using SapAseBreakdown = SqlTools.Breakdowns.SapAse.QueryBreakdown;
+using SqlAnywhereBreakdown = SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown;
 using RedshiftText = SqlTools.Statements.Redshift.RedshiftText;
 using SnowflakeBreakdown = SqlTools.Breakdowns.Snowflake.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
@@ -128,7 +129,7 @@ public static class QueryCSharp
         ArgumentNullException.ThrowIfNull(query);
         const string indent = "    ";
         var rules = TextRules(query);
-        // #75, #170, #178, #179, #180, #181, #182, #183: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
+        // #75, #170, #178, #179, #180, #181, #182, #183, #184: the dialect's own namespace; every other dialect's QueryBreakdown derives from SQL Server's.
         var orderBy = OrderByText.Columns(query.OrderByClause.Clause ?? string.Empty, rules);
         var usings = $"using {query.GetType().Namespace};\n";
         if (orderBy?.Exists(c => c.Direction == SortDirection.Descending) == true)
@@ -171,7 +172,7 @@ public static class QueryCSharp
         Set("HavingClause", query.HavingClause.Clause);
         Set("SetOperationClause", query.SetOperationClause.Clause);
 
-        // #179, #181, #183: what only MariaDB's, BigQuery's or SAP ASE's breakdown has.
+        // #179, #181, #183, #184: what only MariaDB's, BigQuery's, SAP ASE's or SQL Anywhere's breakdown has.
         foreach (var (property, clause) in OwnClauses(query)) Set(property, clause);
         if (query is MariaDbBreakdown mariaDb)
         {
@@ -194,6 +195,12 @@ public static class QueryCSharp
         if (query is SapAseBreakdown { IsRowsLimitPaging: true })
         {
             lines.Add("query.IsRowsLimitPaging = true;");
+        }
+
+        // #184: SQL Anywhere's Transact-SQL, and its FIRST or LIMIT, written back as they were read.
+        if (query is SqlAnywhereBreakdown sqlAnywhere)
+        {
+            lines.AddRange(SqlAnywhereQuery.OptionLines(sqlAnywhere));
         }
 
         if (orderBy is null)
@@ -235,6 +242,7 @@ public static class QueryCSharp
         MariaDbBreakdown mariaDb => MariaDbQuery.Clauses.Select(c => (c.Key, c.Value(mariaDb).Clause)),
         BigQueryBreakdown bigQuery => BigQueryQuery.Clauses.Select(c => (c.Key, c.Value(bigQuery).Clause)),
         SapAseBreakdown sapAse => SapAseQuery.Clauses.Select(c => (c.Key, c.Value(sapAse).Clause)),
+        SqlAnywhereBreakdown sqlAnywhere => SqlAnywhereQuery.Clauses.Select(c => (c.Key, c.Value(sqlAnywhere).Clause)),
         _ => [],
     };
 

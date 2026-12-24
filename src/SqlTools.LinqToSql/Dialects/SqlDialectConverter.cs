@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using MySqlStatementParser = SqlTools.Statements.MySql.StatementParser;
+using SqlAnywhereSyntax = SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax;
 
 namespace SqlTools.Breakdowns.LinqToSql;
 
@@ -36,6 +37,12 @@ public enum SqlDialect
 
     /// <summary>SAP ASE (Adaptive Server Enterprise, formerly Sybase ASE) 15.5 and later, whose Transact-SQL SQL Server's grew from (#183).</summary>
     SapAse,
+
+    /// <summary>
+    /// SAP SQL Anywhere (formerly Sybase SQL Anywhere) 12, 16 and 17 (#184), in Watcom SQL unless a
+    /// <see cref="SqlAnywhereSyntax"/> says Transact-SQL.
+    /// </summary>
+    SqlAnywhere,
 }
 
 /// <summary>SQL converted to another dialect, with what was changed and what was kept as written.</summary>
@@ -50,7 +57,8 @@ public sealed record SqlConversion(string Sql, IReadOnlyList<string> Converted, 
 /// SYSDATE (#170), MySQL's strings, CONCAT and ? (#178), SQLite's parameters, UTC times and CASE (#180),
 /// MariaDB's sequences and OFFSET … FETCH (#179), BigQuery's strings, backtick names, @name and ? (#181),
 /// Redshift's strings, TOP and the functions it shares with SQL Server (#182), and SAP ASE's TOP n and ROWS LIMIT
-/// paging and what it doesn't have of SQL Server's (#183).
+/// paging and what it doesn't have of SQL Server's (#183), and SQL Anywhere's TOP n START AT m, FIRST, :name and ?
+/// parameters and special values, in Watcom SQL or Transact-SQL (#184).
 /// It rewrites only the tokens that differ, so comments and layout are kept. Anything with no direct form in the
 /// target dialect is kept as written and listed in <see cref="SqlConversion.KeptAsWritten"/>.
 /// </summary>
@@ -62,9 +70,28 @@ public static partial class SqlDialectConverter
     /// <param name="to">The dialect to write it in.</param>
     /// <returns>The converted SQL, with what changed and what didn't.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A dialect isn't one of <see cref="SqlDialect"/>'s.</exception>
-    public static SqlConversion Convert(string sql, SqlDialect from, SqlDialect to)
+    public static SqlConversion Convert(string sql, SqlDialect from, SqlDialect to) =>
+        Convert(sql, from, to, SqlAnywhereSyntax.Watcom);
+
+    /// <summary>
+    /// Converts <paramref name="sql"/> from one dialect to another, writing SQL Anywhere's in
+    /// <paramref name="sqlAnywhereSyntax"/> (#184): Watcom SQL, with <c>:name</c> and <c>?</c> parameters and
+    /// <c>"names"</c>, or Transact-SQL, with SQL Server's <c>@name</c> and <c>[names]</c>. From SQL Anywhere, both are
+    /// read whichever is given.
+    /// </summary>
+    /// <param name="sql">The SQL.</param>
+    /// <param name="from">The dialect it is written in.</param>
+    /// <param name="to">The dialect to write it in.</param>
+    /// <param name="sqlAnywhereSyntax">How SQL Anywhere's is written, when <paramref name="to"/> is SQL Anywhere.</param>
+    /// <returns>The converted SQL, with what changed and what didn't.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A dialect isn't one of <see cref="SqlDialect"/>'s, or the syntax isn't one of <see cref="SqlAnywhereSyntax"/>'s.</exception>
+    public static SqlConversion Convert(string sql, SqlDialect from, SqlDialect to, SqlAnywhereSyntax sqlAnywhereSyntax)
     {
         ArgumentNullException.ThrowIfNull(sql);
+        if (!Enum.IsDefined(sqlAnywhereSyntax))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sqlAnywhereSyntax), sqlAnywhereSyntax, $"{(int)sqlAnywhereSyntax} isn't a SQL Anywhere syntax.");
+        }
 
         // #239: the rules choose by dialect and fall back to one of them, so a value that isn't a dialect would be
         // converted as though it were Snowflake, or PostgreSQL, with no error.
@@ -75,7 +102,7 @@ public static partial class SqlDialectConverter
             return new SqlConversion(sql, [], []);
         }
 
-        var run = new Run(from, to);
+        var run = new Run(from, to, sqlAnywhereSyntax);
         var text = run.Convert(sql);
         return new SqlConversion(text, run.Converted, run.Kept);
     }
@@ -100,12 +127,13 @@ public static partial class SqlDialectConverter
         SqlDialect.BigQuery => "BigQuery",
         SqlDialect.Redshift => "Redshift",
         SqlDialect.SapAse => "SAP ASE",
+        SqlDialect.SqlAnywhere => "SQL Anywhere",
         // #239: Convert has already refused a dialect that isn't one of these.
         _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, null),
     };
 
     /// <summary>One conversion: its dialects and the notes it gathers, shared by nested rewrites.</summary>
-    private sealed partial class Run(SqlDialect from, SqlDialect to)
+    private sealed partial class Run(SqlDialect from, SqlDialect to, SqlAnywhereSyntax sqlAnywhere)
     {
         private static readonly HashSet<string> DateParts = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -143,6 +171,7 @@ public static partial class SqlDialectConverter
             SqlDialect.MariaDb => SqlDialect.MySql,
             SqlDialect.Redshift => SqlDialect.PostgreSql,
             SqlDialect.SapAse => SqlDialect.SqlServer,
+            SqlDialect.SqlAnywhere => SqlDialect.SqlServer,
             _ => to,
         };
 
@@ -151,6 +180,7 @@ public static partial class SqlDialectConverter
             SqlDialect.MariaDb => SqlDialect.MySql,
             SqlDialect.Redshift => SqlDialect.PostgreSql,
             SqlDialect.SapAse => SqlDialect.SqlServer,
+            SqlDialect.SqlAnywhere => SqlDialect.SqlServer,
             _ => from,
         };
 
@@ -205,11 +235,13 @@ public static partial class SqlDialectConverter
                 SqlDialect.BigQuery => ReadBigQuery(sql),
                 SqlDialect.Redshift => ReadRedshift(sql),
                 SqlDialect.SapAse => ReadSapAse(sql),
+                SqlDialect.SqlAnywhere => ReadSqlAnywhere(sql),
                 _ => sql,
             };
             text = Rewrite(ToMySql || ToSqlite ? JoinText(text) : text);
             if (FromSapAse) RowsLimitNotes();
-            return ToMySql || ToBigQuery || ToSnowflakePlaceholders ? Placeholders(text) : text;
+            if (FromSqlAnywhere) SqlAnywhereNotes();
+            return ToMySql || ToBigQuery || ToSnowflakePlaceholders || ToWatcom ? Placeholders(text) : text;
         }
 
         private string Rewrite(string sql)
@@ -353,6 +385,12 @@ public static partial class SqlDialectConverter
                 return TopToSapAse(sql, tokens, after, scope, edits);
             }
 
+            // #184: and SQL Anywhere's.
+            if (after < tokens.Count && tokens[after].Is("TOP") && ToSqlAnywhere)
+            {
+                return TopToSqlAnywhere(sql, tokens, after, edits);
+            }
+
             if (after < tokens.Count && tokens[after].Is("TOP") && !ToSqlServer)
             {
                 return Top(sql, tokens, after, scope, edits) - 1;
@@ -437,6 +475,10 @@ public static partial class SqlDialectConverter
 
             // #178: MySQL's backticks are no other dialect's, but SQLite's (#180), which reads every quote, and BigQuery's (#181).
             var backtick = sql[t.Start] == '`' && from is SqlDialect.MySql or SqlDialect.MariaDb or SqlDialect.Sqlite or SqlDialect.BigQuery;
+
+            // #184: Watcom SQL reads "names" and [names] both.
+            if (QuoteToSqlAnywhere(t, backtick, edits)) return;
+
             if (ToMySql || ToBigQuery)
             {
                 if (!backtick) MySqlQuote(t, bracket, edits);
@@ -476,6 +518,7 @@ public static partial class SqlDialectConverter
             var name = parameter[1..];
             if (ToSqlite) return ToSqliteParameter(parameter);
             if (ToBigQuery) return BigQueryParameter(parameter);
+            if (ToWatcom) return WatcomParameter(parameter);
             if (FromSqlite && sigil == '$' && !IsPositional(parameter)) return ToSqlServer || ToMySql ? $"@{name}" : $":{name}";
             if (ToMySql) return UserVariable(parameter);
             if (ToSqlServer)
@@ -510,7 +553,7 @@ public static partial class SqlDialectConverter
                 KeepJoin(t);
             }
             // #183: SAP ASE joins text with || as well as +, and its || can't be taken for adding numbers.
-            else if (t.Value == "||" && ToSqlServer && !ToSapAse)
+            else if (t.Value == "||" && ToSqlServer && !ToSapAse && !ToSqlAnywhere)
             {
                 edits.Add(new Edit(t.Start, t.End, "+"));
                 Change("|| → + to join text");
@@ -575,6 +618,8 @@ public static partial class SqlDialectConverter
             if (ToRedshift) yield return ToRedshiftWord;
             if (FromRedshift) yield return FromRedshiftWord;
             if (ToSapAse) yield return ToSapAseWord;
+            if (ToSqlAnywhere) yield return ToSqlAnywhereWord;
+            if (FromSqlAnywhere) yield return FromSqlAnywhereWord;
             if (FromSapAse) yield return FromSapAseWord;
             if (FromBigQuery) yield return FromBigQueryWord;
         }
@@ -604,6 +649,14 @@ public static partial class SqlDialectConverter
                     SqlDialect.Sqlite => $"{t.Value}. dropped: a SQLite database has no schemas",
                     _ => $"{t.Value}. dropped: Oracle's default schema is the user's own",
                 });
+                return true;
+            }
+
+            // #184: SQL Anywhere's tables belong to users, and a name without one finds the user's own.
+            if (ToSqlAnywhere && first && isPublic)
+            {
+                edits.Add(new Edit(t.Start, tokens[i + 1].End, string.Empty));
+                Change($"{t.Value}. dropped: a SQL Anywhere table belongs to a user, and a name without one is the user's own");
                 return true;
             }
 
@@ -704,6 +757,10 @@ public static partial class SqlDialectConverter
             // #183: and SAP ASE's, which has SQL Server's rules but for what it doesn't have.
             if (ToSapAse) yield return ToSapAseFunction;
             if (FromSapAse) yield return FromSapAseFunction;
+
+            // #184: and SQL Anywhere's, which reads SQL Server's Transact-SQL but for what it writes its own way.
+            if (ToSqlAnywhere) yield return ToSqlAnywhereFunction;
+            if (FromSqlAnywhere) yield return FromSqlAnywhereFunction;
             if (ToSqlite) yield return ToSqliteFunction;
             if (FromMariaDb) yield return FromMariaDbFunction;
             if (FromMySql) yield return FromMySqlFunction;
@@ -807,7 +864,7 @@ public static partial class SqlDialectConverter
                     Keep($"{call} has no direct {Name(to)} form, so it is kept as written.");
                     break;
                 case "DATE_TRUNC" or "TO_CHAR" or "TO_DATE" or "STRPOS" or "ARRAY_AGG" or "LISTAGG" or "GENERATE_SERIES" or "SPLIT_PART" or "DECODE" or "NVL2" when ToSqlServer:
-                    Keep($"{call} has no direct SQL Server form, so it is kept as written.");
+                    Keep($"{call} has no direct {Name(to)} form, so it is kept as written.");
                     break;
             }
 
@@ -936,6 +993,11 @@ public static partial class SqlDialectConverter
             if (ToSapAse)
             {
                 return PagingToSapAse(sql, tokens, i, tail, original, scope, edits);
+            }
+
+            if (ToSqlAnywhere)
+            {
+                return PagingToSqlAnywhere(sql, tokens, i, tail, original, scope, edits);
             }
 
             if (tail.WithTies || tail.Percent)
@@ -1119,6 +1181,12 @@ public static partial class SqlDialectConverter
             if (ToSapAse)
             {
                 return KeepPaging(sql, tokens, i, SapAseCounts);
+            }
+
+            // #184: and SQL Anywhere's TOP and START AT take a number or a variable.
+            if (ToSqlAnywhere)
+            {
+                return KeepPaging(sql, tokens, i, SqlAnywhereCounts);
             }
 
             var tail = to == SqlDialect.Snowflake ? null : ReadPagingExpressions(sql, tokens, i);

@@ -8,6 +8,7 @@ using MariaDbBreakdown = SqlTools.Breakdowns.MariaDb.QueryBreakdown;
 using MySqlBreakdown = SqlTools.Breakdowns.MySql.QueryBreakdown;
 using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using SapAseBreakdown = SqlTools.Breakdowns.SapAse.QueryBreakdown;
+using SqlAnywhereBreakdown = SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown;
 using SqlServerQueryBreakdown = SqlTools.Breakdowns.SqlServer.QueryBreakdown;
 using static SqlTools.Breakdowns.LinqToSql.CSharpCode;
 
@@ -64,8 +65,10 @@ public static class QueryBreakdownCode
     /// BigQuery's (#181), and its QualifyClause, WindowClause and SetOperationClause can be set. With
     /// <c>using SqlTools.Breakdowns.Redshift;</c> it's Redshift's (#182), and <c>query.IsTopPaging = true;</c> is read. With
     /// <c>using SqlTools.Breakdowns.SapAse;</c> it's SAP ASE's (#183), whose ComputeClause and OptionsClause can be set, and
-    /// <c>query.IsRowsLimitPaging = true;</c> is read. Other using lines and comments are skipped. Anything else is refused
-    /// with its line.
+    /// <c>query.IsRowsLimitPaging = true;</c> is read. With <c>using SqlTools.Breakdowns.SqlAnywhere;</c> it's SAP SQL
+    /// Anywhere's (#184), whose OptionsClause can be set, and <c>query.Syntax = SqlAnywhereSyntax.TransactSql;</c> and
+    /// <c>query.RowLimit = SqlAnywhereRowLimit.Limit;</c> are read. Other using lines and comments are skipped. Anything
+    /// else is refused with its line.
     /// </remarks>
     /// <param name="csharp">The C#.</param>
     /// <returns>The breakdown the C# builds.</returns>
@@ -147,7 +150,7 @@ public static class QueryBreakdownCode
     }
 
     // An empty breakdown of the dialect whose using line the C# has: MariaDB's, BigQuery's (#181), Redshift's (#182), SAP
-    // ASE's (#183) or MySQL's (#251), or SQL Server's for any other.
+    // ASE's (#183), SQL Anywhere's (#184) or MySQL's (#251), or SQL Server's for any other.
     private static SqlServerQueryBreakdown NewBreakdown(SyntaxNode node)
     {
         var usings = ((CompilationUnitSyntax)node.SyntaxTree.GetRoot()).Usings.Select(u => u.Name?.ToString()).ToList();
@@ -155,6 +158,7 @@ public static class QueryBreakdownCode
         if (usings.Contains(typeof(BigQueryBreakdown).Namespace)) return new BigQueryBreakdown();
         if (usings.Contains(typeof(RedshiftBreakdown).Namespace)) return new RedshiftBreakdown();
         if (usings.Contains(typeof(SapAseBreakdown).Namespace)) return new SapAseBreakdown();
+        if (usings.Contains(typeof(SqlAnywhereBreakdown).Namespace)) return new SqlAnywhereBreakdown();
         return usings.Contains(typeof(MySqlBreakdown).Namespace) ? new MySqlBreakdown() : new SqlServerQueryBreakdown();
     }
 
@@ -217,6 +221,22 @@ public static class QueryBreakdownCode
             return;
         }
 
+        // #184: SQL Anywhere's Syntax and RowLimit options, each set to one of its enum values
+        if (target is not null && query is SqlAnywhereBreakdown sqlAnywhere
+            && SqlAnywhereQuery.Options.TryGetValue(target.Name.Identifier.ValueText, out var option))
+        {
+            CheckTarget(target.Expression, name);
+            var value = assignment.Right is MemberAccessExpressionSyntax member && RightName(member.Expression) == option.Type.Name
+                ? member.Name.Identifier.ValueText
+                : null;
+            if (value is null || !option.Set(sqlAnywhere, value))
+            {
+                throw Problem(assignment.Right, $"{target.Name.Identifier.ValueText} should be one of {string.Join(", ", Enum.GetNames(option.Type).Select(n => $"{option.Type.Name}.{n}"))}.");
+            }
+
+            return;
+        }
+
         if (property is null || ClauseOf(query, property.Name.Identifier.ValueText) is not { } clause)
         {
             throw Problem(assignment, $"Only a clause can be set, such as {name ?? "query"}.WhereClause = \"…\". The clauses are {string.Join(", ", ClauseProperties.Keys)}.");
@@ -256,6 +276,7 @@ public static class QueryBreakdownCode
         if (query is MariaDbBreakdown mariaDb && MariaDbQuery.Clauses.TryGetValue(name, out var own)) return own(mariaDb);
         if (query is BigQueryBreakdown bigQuery && BigQueryQuery.Clauses.TryGetValue(name, out var its)) return its(bigQuery);
         if (query is SapAseBreakdown sapAse && SapAseQuery.Clauses.TryGetValue(name, out var ase)) return ase(sapAse);
+        if (query is SqlAnywhereBreakdown sqlAnywhere && SqlAnywhereQuery.Clauses.TryGetValue(name, out var sa)) return sa(sqlAnywhere);
         return ClauseProperties.TryGetValue(name, out var clause) ? clause(query) : null;
     }
 

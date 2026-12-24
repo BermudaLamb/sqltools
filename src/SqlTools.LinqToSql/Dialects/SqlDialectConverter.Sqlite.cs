@@ -147,7 +147,7 @@ public static partial class SqlDialectConverter
 
                 // MySQL, Snowflake and BigQuery (#181) have ? too: Placeholders puts it back.
                 _asWritten[text] = written;
-                if (!ToMySql && to is not (SqlDialect.Snowflake or SqlDialect.BigQuery)) Change($"{written} → {text}");
+                if (!ToMySql && !ToWatcom && to is not (SqlDialect.Snowflake or SqlDialect.BigQuery)) Change($"{written} → {text}");
                 return text;
             }
 
@@ -238,7 +238,7 @@ public static partial class SqlDialectConverter
             var last = distinct ? at + 1 : at - 1;
             var original = string.Join(' ', tokens.Skip(i).Take(last - i + 1).Select(t => t.Value.ToUpperInvariant()));
             var equal = not == distinct;
-            if (ToOracle || ToSapAse || (ToMySql && !equal && !Negate(tokens, i, edits)))
+            if (ToOracle || ToSapAse || ToSqlAnywhere || (ToMySql && !equal && !Negate(tokens, i, edits)))
             {
                 Keep($"{original} compares two values, NULLs included, and has no direct {Name(to)} form here, so it is kept as written.");
                 return last;
@@ -276,7 +276,7 @@ public static partial class SqlDialectConverter
         private void NullSafeSymbol(string sql, SqlToken t, SqlToken? next, List<Edit> edits)
         {
             if (next is not { } more || !more.IsSymbol(">") || more.Start != t.End) return;
-            if (ToOracle || ToSapAse)
+            if (ToOracle || ToSapAse || ToSqlAnywhere)
             {
                 Keep($"<=> compares two values, NULLs included, and has no direct {Name(to)} form here, so it is kept as written.");
                 return;

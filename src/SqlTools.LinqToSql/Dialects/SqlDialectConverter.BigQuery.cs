@@ -122,8 +122,8 @@ public static partial class SqlDialectConverter
             var count = 0;
             string Placeholder()
             {
-                // SQLite's ? is BigQuery's, and the paging keeps their order.
-                if (ToSqlite) return MySqlQuery.Placeholder;
+                // SQLite's ? is BigQuery's, and the paging keeps their order. SQL Anywhere has ? too (#184).
+                if (ToSqlite || ToSqlAnywhere) return MySqlQuery.Placeholder;
 
                 count++;
                 while (ToSqlServer && sql.Contains($"@p{count}", StringComparison.OrdinalIgnoreCase)) count++;

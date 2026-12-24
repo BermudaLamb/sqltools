@@ -11,6 +11,7 @@ using SqliteBreakdown = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
 using BigQueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
 using RedshiftBreakdown = SqlTools.Breakdowns.Redshift.QueryBreakdown;
 using SapAseBreakdown = SqlTools.Breakdowns.SapAse.QueryBreakdown;
+using SqlAnywhereBreakdown = SqlTools.Breakdowns.SqlAnywhere.QueryBreakdown;
 
 namespace SqlTools.LinqToSql.Tests;
 
@@ -883,6 +884,76 @@ public class ReverseConverterTests
 
         Assert.Throws<ArgumentNullException>(() => ase.ToLinqQueryBreakdown());
         Assert.Throws<ArgumentNullException>(() => ase.ConvertToDialect("sqlserver"));
+    }
+
+    #endregion
+
+    #region SQL Anywhere Conversion Tests (#184)
+
+    [Test]
+    public void ConvertToDialect_FromSqlAnywhere_ReachesEveryDialect()
+    {
+        var sqlAnywhere = SqlAnywhereBreakdown.Parse("SELECT TOP 5 START AT 11 id FROM employees WHERE dept_id = :dept ORDER BY name");
+        var linq = sqlAnywhere.ToLinqQueryBreakdown();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(linq.WhereClause.Clause, Is.EqualTo("dept_id = :dept"));
+            Assert.That(linq.OrderByClause.Clause, Is.EqualTo("name"));
+            Assert.That(linq.FetchClause.Clause, Is.EqualTo("5"));
+            Assert.That(linq.OffsetClause.Clause, Is.EqualTo("10"));
+            Assert.That(sqlAnywhere.ConvertToDialect("sqlserver"), Is.TypeOf<QueryBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("postgres"), Is.TypeOf<PostgreSqlBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("snowflake"), Is.TypeOf<SnowflakeBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("oracle"), Is.TypeOf<OracleBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("mysql"), Is.TypeOf<MySqlBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("mariadb"), Is.TypeOf<MariaDbBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("sqlite"), Is.TypeOf<SqliteBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("bigquery"), Is.TypeOf<BigQueryBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("redshift"), Is.TypeOf<RedshiftBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("sybase"), Is.TypeOf<SapAseBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("linq"), Is.TypeOf<SqlTools.Breakdowns.LinqToSql.LinqQueryBreakdown>());
+            Assert.That(sqlAnywhere.ConvertToDialect("SqlAnywhere"), Is.SameAs(sqlAnywhere));
+            Assert.That(sqlAnywhere.ConvertToDialect("sql_anywhere"), Is.SameAs(sqlAnywhere));
+            Assert.That(sqlAnywhere.ConvertToDialect("sqla"), Is.SameAs(sqlAnywhere));
+            Assert.That(sqlAnywhere.ConvertToDialect("ASA"), Is.SameAs(sqlAnywhere));
+            Assert.That(SqlOnOneLine(((PostgreSqlBreakdown)sqlAnywhere.ConvertToDialect("postgresql")).GetSql()),
+                Is.EqualTo("SELECT id FROM employees WHERE dept_id = :dept ORDER BY name LIMIT 5 OFFSET 10"));
+        });
+        Assert.Throws<ArgumentException>(() => sqlAnywhere.ConvertToDialect("unknown"));
+    }
+
+    [Test]
+    public void ConvertToDialect_ToSqlAnywhere_FromEveryDialect()
+    {
+        var sqlServer = new QueryBreakdown("Id", "Users", "IsActive = 1");
+        sqlServer.OffsetClause.Clause = "20";
+        sqlServer.FetchClause.Clause = "10";
+
+        var fromSqlServer = sqlServer.ConvertToDialect("SQLANYWHERE");
+
+        Assert.That(fromSqlServer, Is.TypeOf<SqlAnywhereBreakdown>());
+        Assert.Multiple(() =>
+        {
+            Assert.That(SqlOnOneLine(((SqlAnywhereBreakdown)fromSqlServer).GetSql()), Is.EqualTo("SELECT TOP 10 START AT 21 Id FROM Users WHERE IsActive = 1"));
+            Assert.That(PostgreSqlBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sqlanywhere"), Is.TypeOf<SqlAnywhereBreakdown>());
+            Assert.That(SnowflakeBreakdown.Parse("SELECT ID FROM USERS", false).ConvertToDialect("asa"), Is.TypeOf<SqlAnywhereBreakdown>());
+            Assert.That(OracleBreakdown.Parse(OracleSql).ConvertToDialect("sqlanywhere"), Is.TypeOf<SqlAnywhereBreakdown>());
+            Assert.That(MySqlPage().ConvertToDialect("sqlanywhere"), Is.TypeOf<SqlAnywhereBreakdown>());
+            Assert.That(SqliteBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sqlanywhere"), Is.TypeOf<SqlAnywhereBreakdown>());
+            Assert.That(BigQueryBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sqlanywhere"), Is.TypeOf<SqlAnywhereBreakdown>());
+            Assert.That(RedshiftBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sqlanywhere"), Is.TypeOf<SqlAnywhereBreakdown>());
+            Assert.That(SapAseBreakdown.Parse("SELECT id FROM users").ConvertToDialect("sqlanywhere"), Is.TypeOf<SqlAnywhereBreakdown>());
+        });
+    }
+
+    [Test]
+    public void SqlAnywhereConversions_WithNull_ThrowArgumentNullException()
+    {
+        SqlAnywhereBreakdown sqlAnywhere = null!;
+
+        Assert.Throws<ArgumentNullException>(() => sqlAnywhere.ToLinqQueryBreakdown());
+        Assert.Throws<ArgumentNullException>(() => sqlAnywhere.ConvertToDialect("sqlserver"));
     }
 
     #endregion

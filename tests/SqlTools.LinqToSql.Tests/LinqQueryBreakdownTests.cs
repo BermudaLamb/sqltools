@@ -1110,6 +1110,31 @@ public class GetQueryTests
     }
 
     [Test]
+    public void ConvertToSqlAnywhereBreakdown_CopiesClausesAndWritesTopStartAt()
+    {
+        // #184: TOP n START AT m, which every version runs, in Watcom SQL unless Transact-SQL is asked for.
+        var page = new LinqQueryBreakdown("id", "employees", "dept_id = 3");
+        page.OffsetClause.Clause = "10";
+        page.FetchClause.Clause = "5";
+        var skip = new LinqQueryBreakdown("id", "employees");
+        skip.OffsetClause.Clause = "@skip";
+
+        var sqlAnywhere = page.ConvertToSqlAnywhereBreakdown();
+        var transactSql = page.ConvertToSqlAnywhereBreakdown(SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax.TransactSql);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sqlAnywhere.SelectClause.Clause, Is.EqualTo("id"));
+            Assert.That(sqlAnywhere.FromClause.Clause, Is.EqualTo("employees"));
+            Assert.That(sqlAnywhere.WhereClause.Clause, Is.EqualTo("dept_id = 3"));
+            Assert.That(sqlAnywhere.Syntax, Is.EqualTo(SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax.Watcom));
+            Assert.That(transactSql.Syntax, Is.EqualTo(SqlTools.Breakdowns.SqlAnywhere.SqlAnywhereSyntax.TransactSql));
+            Assert.That(page.ToSqlAnywhereSql(), Does.Contain("TOP 5 START AT 11"));
+            Assert.That(skip.ToSqlAnywhereSql(), Does.Contain("LIMIT 2147483647 OFFSET @skip"));
+        });
+    }
+
+    [Test]
     public void ConvertToSqlServerBreakdown_InstancesAreIndependent()
     {
         // Arrange
