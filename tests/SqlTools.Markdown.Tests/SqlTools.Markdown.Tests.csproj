@@ -33,6 +33,7 @@
     <ProjectReference Include="..\..\src\SqlTools.Sqlite\SqlTools.Sqlite.csproj" />
     <ProjectReference Include="..\..\src\SqlTools.BigQuery\SqlTools.BigQuery.csproj" />
     <ProjectReference Include="..\..\src\SqlTools.Redshift\SqlTools.Redshift.csproj" />
+    <ProjectReference Include="..\..\src\SqlTools.SapAse\SqlTools.SapAse.csproj" />
     <ProjectReference Include="..\..\src\SqlTools.LinqToSql\SqlTools.LinqToSql.csproj" />
     <ProjectReference Include="..\..\src\SqlTools.Markdown\SqlTools.Markdown.csproj" />
   </ItemGroup>

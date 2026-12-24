@@ -199,6 +199,23 @@ script.ParseScript("SELECT name FROM hr.employees WHERE dept_id = $1; COPY hr.lo
 string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Employee queries");
 ```
 
+### SapAse Folder - SAP ASE Support
+
+`SqlTools.Markdown.SapAse` has the same generators for SAP ASE (formerly Sybase ASE). Its flowchart is SQL Server's: a `SELECT TOP n`'s count is the FETCH node, as `ROWS LIMIT n`'s is, the queries a UNION adds come before ORDER BY, and ASE's own clauses come after the paging, COMPUTE and then the options (`FOR UPDATE`, `FOR READ ONLY`, `AT ISOLATION`, `FOR BROWSE` and `PLAN`). Its report has a SAP ASE Features section that counts the queries using TOP, ROWS LIMIT, COMPUTE, the old outer joins (`*=` and `=*`), query options and set operations. Parameters are `@name`, as in SQL Server. INSERT, UPDATE, DELETE, EXEC, blocks, transactions and the other statements of a script aren't queries, so the report leaves them out.
+
+**Example Usage:**
+```csharp
+using SqlTools.Breakdowns.SapAse;
+using SqlTools.Markdown.SapAse;
+
+var query = QueryBreakdown.Parse("SELECT region, total FROM sales ORDER BY region COMPUTE SUM(total) BY region");
+string diagram = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Sales");
+
+var script = new QueryBreakdownCollection();
+script.ParseScript("SELECT TOP 10 name FROM customers WHERE region = @region\ngo\nEXEC close_month 2026\ngo");
+string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Customer queries");
+```
+
 ### Expressions Folder - Expression Documentation
 
 #### ExpressionGenerator
@@ -311,6 +328,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools.Sqlite - SQLite specific implementations
 - SqlTools.BigQuery - BigQuery (GoogleSQL) specific implementations
 - SqlTools.Redshift - Amazon Redshift specific implementations
+- SqlTools.SapAse - SAP ASE (Sybase) specific implementations
 - .NET 9.0 or later
 
 ## Use Cases
