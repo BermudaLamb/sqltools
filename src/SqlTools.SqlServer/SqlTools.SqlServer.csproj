@@ -51,6 +51,8 @@
   <ItemGroup>
     <!-- #183: SAP ASE's query derives from SQL Server's, and reads its SELECT the same way, with ASE's parser. -->
     <InternalsVisibleTo Include="SqlTools.SapAse" />
+    <!-- #184: SQL Anywhere's query reads its SELECT the same way, with its own parser for Watcom SQL or Transact-SQL. -->
+    <InternalsVisibleTo Include="SqlTools.SqlAnywhere" />
   </ItemGroup>
 
 </Project>

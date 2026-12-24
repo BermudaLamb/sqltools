@@ -96,7 +96,7 @@ public static class SqlFormatter
     private static bool IsSetOperator(string word) => word is "UNION" or "EXCEPT" or "INTERSECT" or "MINUS";
 
     private static bool IsJoinWord(string? word) =>
-        word is "JOIN" or "INNER" or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "NATURAL" or "OUTER";
+        word is "JOIN" or "INNER" or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "NATURAL" or "OUTER" or "KEY";
 
     /// <summary>A query, or a pair of parentheses, being written.</summary>
     private sealed class Context
@@ -231,7 +231,7 @@ public static class SqlFormatter
 
             var hold = Hold(i, upper, keyword: true);
             Append(token, upper, keyword: true, hold);
-            if (upper == "TOP" && hold && _head is not null)
+            if (upper is "TOP" or "AT" && hold && _head is not null)
             {
                 _head.TopArg = true;
             }
@@ -414,7 +414,7 @@ public static class SqlFormatter
         private bool Hold(int i, string upper, bool keyword) =>
             _head is not null
             && (_head.TopArg
-                || keyword && (upper is "DISTINCT" or "ALL" or "TOP" or "PERCENT" or "TIES" or "RECURSIVE"
+                || keyword && (upper is "DISTINCT" or "ALL" or "TOP" or "PERCENT" or "TIES" or "RECURSIVE" or "START" or "AT"
                                || upper == "WITH" && NextUpper(i) == "TIES"));
 
         private bool IsKeyword(int i, string upper)
@@ -438,7 +438,8 @@ public static class SqlFormatter
             return AlwaysKeywords.Contains(upper) || IsContextualKeyword(i, upper, previous);
         }
 
-        // Words that are keywords only beside certain others: FETCH NEXT, NULLS LAST, ROWS BETWEEN, WITH TIES.
+        // Words that are keywords only beside certain others: FETCH NEXT, NULLS LAST, ROWS BETWEEN, WITH TIES, and
+        // SQL Anywhere's KEY JOIN and TOP n START AT m.
         private bool IsContextualKeyword(int i, string upper, SqlToken? previous)
         {
             var prev = PrevUpper(i);
@@ -457,6 +458,9 @@ public static class SqlFormatter
                 "PRECEDING" or "FOLLOWING" => prev == "UNBOUNDED" || prevIsCount,
                 "CURRENT" => next == "ROW",
                 "TIES" => prev == "WITH",
+                "KEY" => next == "JOIN",
+                "START" => next == "AT",
+                "AT" => prev == "START",
                 _ => false,
             };
         }

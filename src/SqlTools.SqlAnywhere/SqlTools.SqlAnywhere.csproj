@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <!-- NuGet Package Metadata -->
+    <PackageId>SqlTools.QueryBreakdown.SqlAnywhere</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Lambda Associates</Authors>
+    <Company>Lambda Associates</Company>
+    <Product>SQL Utilities - SAP SQL Anywhere</Product>
+    <Description>SAP SQL Anywhere specific implementations for SqlTools, built on SqlTools.SqlServer: breakdowns of SELECT (with TOP n START AT m, FIRST and LIMIT paging, CTEs and window functions), INSERT, UPDATE, DELETE, BEGIN ... END blocks, CALL and EXEC, transaction statements and scripts for SQL Anywhere 12, 16 and 17, in Watcom SQL or Transact-SQL, refusing what SQL Anywhere does not have.</Description>
+    <PackageTags>sql-anywhere;sqlanywhere;sybase;watcom-sql;tsql;sql;query-builder;sql-parser;database</PackageTags>
+    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
+    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>Initial release with SAP SQL Anywhere SQL and script parsing and breakdown support, in Watcom SQL and Transact-SQL.</PackageReleaseNotes>
+    <Copyright>Copyright © Lambda Associates 2024-2026</Copyright>
+
+    <!-- Build Configuration -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>symbols.nupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- Code Analysis -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SqlTools.SqlServer\SqlTools.SqlServer.csproj" />
+  </ItemGroup>
+
+</Project>

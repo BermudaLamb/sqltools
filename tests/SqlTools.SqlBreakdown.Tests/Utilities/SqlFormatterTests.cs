@@ -104,6 +104,48 @@ public class SqlFormatterTests
     }
 
     [Test]
+    public void Keeps_SQL_Anywheres_START_AT_on_the_SELECT_line()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Format("select top 10 start at 21 o.Id from Orders o"), Is.EqualTo(Lines(
+                "SELECT TOP 10 START AT 21",
+                "    o.Id",
+                "FROM",
+                "    Orders o")));
+            Assert.That(Format("SELECT TOP :n START AT :s o.Id FROM Orders o"), Is.EqualTo(Lines(
+                "SELECT TOP :n START AT :s",
+                "    o.Id",
+                "FROM",
+                "    Orders o")));
+        });
+    }
+
+    [Test]
+    public void Writes_SQL_Anywheres_KEY_JOIN_as_one_join()
+    {
+        Assert.That(Format("SELECT c.Name FROM Customers c KEY JOIN Orders o WHERE o.Total > 10"), Is.EqualTo(Lines(
+            "SELECT",
+            "    c.Name",
+            "FROM",
+            "    Customers c",
+            "    KEY JOIN Orders o",
+            "WHERE",
+            "    o.Total > 10")));
+    }
+
+    [Test]
+    public void Keeps_a_column_named_key_or_start_as_a_name()
+    {
+        Assert.That(Format("SELECT t.key, start FROM t"), Is.EqualTo(Lines(
+            "SELECT",
+            "    t.key,",
+            "    start",
+            "FROM",
+            "    t")));
+    }
+
+    [Test]
     public void Writes_paging_on_lines_of_its_own()
     {
         Assert.Multiple(() =>

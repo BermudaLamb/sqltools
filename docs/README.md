@@ -14,6 +14,7 @@ This folder contains comprehensive documentation for the SqlTools library.
 - **[SqlUtilities.PostgreSql.md](SqlUtilities.PostgreSql.md)** - PostgreSQL specific implementations with parameter support
 - **[SqlUtilities.Redshift.md](SqlUtilities.Redshift.md)** - Amazon Redshift specific implementations, built on PostgreSQL's, with COPY and UNLOAD
 - **[SqlUtilities.SapAse.md](SqlUtilities.SapAse.md)** - SAP ASE (Sybase) specific implementations, built on SQL Server's, with COMPUTE, ROWS LIMIT and go batches
+- **[SqlUtilities.SqlAnywhere.md](SqlUtilities.SqlAnywhere.md)** - SAP SQL Anywhere specific implementations, built on SQL Server's, in Watcom SQL or Transact-SQL, with TOP n START AT m and LIMIT
 - **[SqlUtilities.Snowflake.md](SqlUtilities.Snowflake.md)** - Snowflake SQL specific implementations
 - **[SqlUtilities.LinqToSql.md](SqlUtilities.LinqToSql.md)** - LINQ to SQL query analysis and visualization
 - **[SqlUtilities.Markdown.md](SqlUtilities.Markdown.md)** - Query visualization with Mermaid diagrams
@@ -39,6 +40,7 @@ For a quick start guide, see the main [README.md](../README.md) in the repositor
    - [SqlUtilities.PostgreSql.md](SqlUtilities.PostgreSql.md) - PostgreSQL
    - [SqlUtilities.Redshift.md](SqlUtilities.Redshift.md) - Amazon Redshift
    - [SqlUtilities.SapAse.md](SqlUtilities.SapAse.md) - SAP ASE (Sybase)
+   - [SqlUtilities.SqlAnywhere.md](SqlUtilities.SqlAnywhere.md) - SAP SQL Anywhere
    - [SqlUtilities.Snowflake.md](SqlUtilities.Snowflake.md) - Snowflake
    - [SqlUtilities.LinqToSql.md](SqlUtilities.LinqToSql.md) - LINQ query analysis
 1. Read [../README.md](../README.md) for overview and basic usage
