@@ -15,6 +15,15 @@ public class Value
     {
     }
 
+    /// <summary>Shows the result of a calculation.</summary>
+    /// <param name="columnAlias">The name to give it in the results.</param>
+    /// <param name="calculation">The calculation, with each column as its identifier in braces, such as SUM({3}).</param>
+    /// <param name="calculationDataColumnIds">The identifiers of the columns the calculation uses.</param>
+    public Value(string columnAlias, string calculation, params int[] calculationDataColumnIds)
+        : this(columnAlias, calculation, calculationDataColumnIds, [], [])
+    {
+    }
+
     [JsonConstructor]
     public Value(string columnAlias, string calculation, IEnumerable<int> calculationDataColumnIds, IEnumerable<string> aliasedIds, IEnumerable<CalculationFilterGroup> filterGroups)
     {

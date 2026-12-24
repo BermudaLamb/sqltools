@@ -33,6 +33,47 @@ public class QueryConfigTests
         });
     }
 
+    /// <summary>#256: one step at a time, a config ends up the same as one given every part at once.</summary>
+    [Test]
+    public void Steps_MakeTheSameConfigAsTheConstructor()
+    {
+        var steps = new QueryConfig();
+        steps.Rows.Add(new Row(2, "Region", SortDirection.Desc));
+        steps.Values.Add(new Value("Total", "SUM({3})", 3));
+        var filters = new FilterGroup(LogicalOperator.Or);
+        steps.FilterGroups.Add(filters);
+        filters.Add(Filter.In(2, "East"));
+        steps.RowLimit = 10;
+
+        var whole = new QueryConfig(
+            [new FilterGroup([new Filter(2, FilterType.List, ["East"], [], DatePart.Continuous, false, 0, 0)], LogicalOperator.Or)],
+            [new Row { DataColumnId = 2, ColumnAlias = "Region", sortDirection = SortDirection.Desc }],
+            [new Value("Total", "SUM({3})", [3], [], [])],
+            withTotals: false,
+            rowLimit: 10);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonSerializer.Serialize(steps, WebJson), Is.EqualTo(JsonSerializer.Serialize(whole, WebJson)));
+            Assert.That(steps.GetAllColumnIds(), Is.EquivalentTo(new[] { 2, 3 }));
+        });
+    }
+
+    [Test]
+    public void AListGivenAsAnArray_CanStillBeAddedTo()
+    {
+        var config = new QueryConfig { Rows = new[] { Row(1) }, Values = Array.Empty<Value>() };
+        config.Rows.Add(Row(2));
+        config.Values.Add(new Value("n", "COUNT(*)"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(config.Rows, Has.Count.EqualTo(2));
+            Assert.That(config.Values, Has.Count.EqualTo(1));
+            Assert.That(() => config.Rows = null!, Throws.ArgumentNullException);
+        });
+    }
+
     [Test]
     public void Constructor_KeepsArguments_AndDropsGroupsWithNoValidFilter()
     {

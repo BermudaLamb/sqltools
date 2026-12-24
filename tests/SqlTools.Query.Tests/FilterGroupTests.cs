@@ -42,6 +42,22 @@ public class FilterGroupTests
     }
 
     [Test]
+    public void FilterGroup_Add_KeepsValidFiltersOnly_AsTheConstructorDoes()
+    {
+        var group = new FilterGroup(LogicalOperator.Or);
+        group.Add(Valid(1));
+        group.Add(Invalid(2));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(group.LogicalOperator, Is.EqualTo(LogicalOperator.Or));
+            Assert.That(group.Filters.Select(f => f.DataColumnId), Is.EqualTo(new[] { 1 }));
+            Assert.That(group.IsValid(), Is.True);
+            Assert.That(() => group.Add(null!), Throws.ArgumentNullException);
+        });
+    }
+
+    [Test]
     public void FilterGroup_OnlyInvalidFilters_IsNotValid() =>
         Assert.That(new FilterGroup([Invalid(1)], LogicalOperator.And).IsValid(), Is.False);
 

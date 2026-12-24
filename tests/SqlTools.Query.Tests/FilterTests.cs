@@ -72,6 +72,43 @@ public class FilterTests
         });
     }
 
+    private static object[] Parts(Filter f) =>
+        [f.DataColumnId, f.FilterType, string.Join("|", f.Values), f.DatePart, f.ListUseNotIn, f.DateTimeFrameOffset, f.DateTimeFrameCount, f.IsValid()];
+
+    [Test]
+    public void ShortForms_SetOnlyWhatTheyNeed()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Parts(Filter.In(1, "a", 2)), Is.EqualTo(new object[] { 1, FilterType.List, "a|2", DatePart.Continuous, false, 0, 0, true }));
+            // 0 is a value here, not DatePart.Continuous.
+            Assert.That(Parts(Filter.In(1, 0)), Is.EqualTo(new object[] { 1, FilterType.List, "0", DatePart.Continuous, false, 0, 0, true }));
+            Assert.That(Parts(Filter.NotIn(1, "a")), Is.EqualTo(new object[] { 1, FilterType.List, "a", DatePart.Continuous, true, 0, 0, true }));
+            Assert.That(Parts(Filter.InPeriods(1, DatePart.Year, "2025", 2026)), Is.EqualTo(new object[] { 1, FilterType.List, "2025|2026", DatePart.Year, false, 0, 0, true }));
+            Assert.That(Parts(Filter.DateRange(1, "2026-01-01", "2026-04-01")),
+                Is.EqualTo(new object[] { 1, FilterType.Calendar, "2026-01-01|2026-04-01", DatePart.Continuous, false, 0, 0, true }));
+            Assert.That(Parts(Filter.Timeframe(1, DatePart.Month, -3, 3)), Is.EqualTo(new object[] { 1, FilterType.Timeframe, "", DatePart.Month, false, -3, 3, true }));
+        });
+    }
+
+    // A filter with no values is dropped from its group, which would return more rows than were asked for.
+    [Test]
+    public void ShortForms_RefuseAFilterThatWouldDoNothing()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => Filter.In(1), Throws.ArgumentException);
+            Assert.That(() => Filter.In(1, null!), Throws.ArgumentNullException);
+            Assert.That(() => Filter.NotIn(1, "a", null!), Throws.ArgumentException);
+            Assert.That(() => Filter.In(1, new[] { 1, 2 }), Throws.ArgumentException.With.Message.Contains("one by one"), "An int[] is one value");
+            Assert.That(() => Filter.InPeriods(1, DatePart.Year), Throws.ArgumentException);
+            Assert.That(() => Filter.InPeriods(1, DatePart.Continuous, 2026), Throws.ArgumentException);
+            Assert.That(() => Filter.DateRange(1, "", "2026-04-01"), Throws.ArgumentException);
+            Assert.That(() => Filter.DateRange(1, "2026-01-01", null!), Throws.ArgumentNullException);
+            Assert.That(() => Filter.Timeframe(1, DatePart.Month, -3, 0), Throws.TypeOf<ArgumentOutOfRangeException>());
+        });
+    }
+
     [Test]
     public void CalculationFilter_IsAConditionsFilterWithItsAliases()
     {
