@@ -216,6 +216,23 @@ script.ParseScript("SELECT TOP 10 name FROM customers WHERE region = @region\ngo
 string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Customer queries");
 ```
 
+### SqlAnywhere Folder - SAP SQL Anywhere Support
+
+`SqlTools.Markdown.SqlAnywhere` has the same generators for SAP SQL Anywhere, in Watcom SQL or Transact-SQL. Its flowchart is SQL Server's: the count of `TOP n`, `FIRST` or `LIMIT n` is the FETCH node and the offset of `START AT m` or `OFFSET m` the OFFSET node, the queries a UNION, INTERSECT or EXCEPT adds come before ORDER BY, and the options (`FOR UPDATE`, `FOR READ ONLY`, `FOR XML`, `FOR JSON` and `OPTION (...)`) come after the paging. Its report has a SQL Anywhere Features section that counts the queries using TOP, START AT, FIRST, LIMIT, KEY JOIN, NATURAL JOIN, query options and set operations. Parameters are shown as written: `:name` or `?` in Watcom SQL, `@name` in Transact-SQL. INSERT, UPDATE, DELETE, CALL, EXEC, blocks, transactions and the other statements of a script aren't queries, so the report leaves them out.
+
+**Example Usage:**
+```csharp
+using SqlTools.Breakdowns.SqlAnywhere;
+using SqlTools.Markdown.SqlAnywhere;
+
+var query = QueryBreakdown.Parse("SELECT TOP 10 START AT 21 name FROM customers KEY JOIN orders WHERE region = :region ORDER BY name");
+string diagram = QueryBreakdownGenerator.GenerateMermaidDiagram(query, "Customers");
+
+var script = new QueryBreakdownCollection(SqlAnywhereSyntax.TransactSql);
+script.ParseScript("SELECT TOP 5 name FROM customers WHERE region = @region\ngo\nEXEC close_month 2026\ngo");
+string report = QueryBreakdownCollectionGenerator.GenerateCollectionReport(script, "Customer queries");
+```
+
 ### Expressions Folder - Expression Documentation
 
 #### ExpressionGenerator
@@ -329,6 +346,7 @@ Add a reference to this project in your .csproj file:
 - SqlTools.BigQuery - BigQuery (GoogleSQL) specific implementations
 - SqlTools.Redshift - Amazon Redshift specific implementations
 - SqlTools.SapAse - SAP ASE (Sybase) specific implementations
+- SqlTools.SqlAnywhere - SAP SQL Anywhere specific implementations
 - .NET 9.0 or later
 
 ## Use Cases

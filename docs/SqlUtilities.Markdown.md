@@ -21,6 +21,7 @@ The `SqlTools.Markdown` package provides comprehensive visualization tools for S
 - ✅ **Redshift** - Amazon Redshift query visualization with TOP, LISTAGG, APPROXIMATE COUNT and recursive CTEs
 - ✅ **SAP ASE** - SAP ASE (Sybase) query visualization with TOP, ROWS LIMIT, COMPUTE, the old outer joins and query options
 - ✅ **LINQ to SQL** - LINQ expression tree and execution pipeline visualization
+- ✅ **SQL Anywhere** - SAP SQL Anywhere query visualization, in Watcom SQL and Transact-SQL, with TOP … START AT, FIRST, LIMIT, KEY JOIN and query options
 
 ---
 
@@ -43,6 +44,7 @@ dotnet add package SqlTools.QueryBreakdown.Markdown
 - `SqlTools.Redshift` (for Redshift visualizations)
 - `SqlTools.SapAse` (for SAP ASE visualizations)
 - `SqlTools.LinqToSql` (for LINQ visualizations)
+- `SqlTools.SqlAnywhere` (for SQL Anywhere visualizations)
 
 ---
 
@@ -563,6 +565,7 @@ foreach (var cte in mainQuery.WithClauses)
 | `SqlTools.Markdown.Redshift` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 | `SqlTools.Markdown.SapAse` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 | `SqlTools.Markdown.LinqToSql` | `QueryBreakdownGenerator`, `SqlStatementGenerator` |
+| `SqlTools.Markdown.SqlAnywhere` | `QueryBreakdownGenerator`, `SqlStatementGenerator`, `QueryBreakdownCollectionGenerator` |
 
 ### Common Methods
 
