@@ -5,8 +5,11 @@
       <DataCollector friendlyName="XPlat code coverage">
         <Configuration>
           <Format>opencover</Format>
-          <Exclude>[*.Tests]*,[*.Tests.*]*</Exclude>
+          <!-- The tests are not what's covered: the test projects, and the shared dialect tests they derive from (#319). -->
+          <Exclude>[*.Tests]*,[*.Tests.*]*,[SqlTools.DialectTests]*</Exclude>
           <ExcludeByFile>**/bin/**/*.cs,**/obj/**/*.cs</ExcludeByFile>
+          <ExcludeByAttribute>GeneratedCodeAttribute,ObsoleteAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
+          <IncludeTestAssembly>false</IncludeTestAssembly>
         </Configuration>
       </DataCollector>
     </DataCollectors>

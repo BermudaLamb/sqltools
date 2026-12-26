@@ -33,3 +33,13 @@ public class FormatAndCloneTests : FormatAndCloneTests<SqlServerDialect>
 public class CollectionTests : CollectionTests<SqlServerDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<SqlServerDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<SqlServerDialect>
+{
+}

@@ -40,3 +40,13 @@ public class FormatAndCloneTests : HashCommentFormatTests<BigQueryDialect>
 public class CollectionTests : CollectionTests<BigQueryDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<BigQueryDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<BigQueryDialect>
+{
+}

@@ -33,3 +33,13 @@ public class FormatAndCloneTests : HashCommentFormatTests<MySqlDialect>
 public class CollectionTests : CollectionTests<MySqlDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<MySqlDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<MySqlDialect>
+{
+}

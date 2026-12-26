@@ -53,4 +53,10 @@ public abstract class Dialect
 
     /// <summary>What the dialect's collection writes between statements: GO, or the ; that ends one (#239).</summary>
     public virtual string StatementSeparator => ";";
+
+    /// <summary>
+    /// Whether a key of GetMergedParameters is the parameter Status, as the recursive CTE tests look for it (#319). Each
+    /// dialect's test had its own search; the one with neither @ nor $ is SqlServer's.
+    /// </summary>
+    public virtual bool IsMergedStatusKey(string key) => key.Contains("Status") && !key.Contains('@') && !key.Contains('$');
 }

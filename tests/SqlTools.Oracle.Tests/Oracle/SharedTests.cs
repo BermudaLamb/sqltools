@@ -33,3 +33,13 @@ public class FormatAndCloneTests : FormatAndCloneTests<OracleDialect>
 public class CollectionTests : CollectionTests<OracleDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<OracleDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<OracleDialect>
+{
+}

@@ -1,10 +1,11 @@
-using SqlTools.Breakdowns.PostgreSql;
 using SqlTools.SqlBreakdown.Classes;
 
-namespace SqlTools.SqlBreakdown.Tests.PostgreSql;
+namespace SqlTools.DialectTests;
 
-[TestFixture]
-public class RecursiveCTETests
+/// <summary>A recursive CTE: its anchor and recursive queries, WITH RECURSIVE and UNION ALL, and their parameters (#319).</summary>
+/// <typeparam name="TDialect">The dialect tested.</typeparam>
+public abstract class RecursiveCTETests<TDialect> : DialectFixture<TDialect>
+    where TDialect : Dialect, new()
 {
     #region Recursive CTE Structure Tests
 
@@ -12,13 +13,13 @@ public class RecursiveCTETests
     public void RecursiveCTE_WithIsRecursiveTrue_CreatesRecursiveStructure()
     {
         // Arrange
-        var anchorQuery = new QueryBreakdown(
+        var anchorQuery = Query(
             "employee_id, manager_id, name, 1 as level",
             "employees",
             "manager_id IS NULL"
         );
 
-        var recursiveQuery = new QueryBreakdown(
+        var recursiveQuery = Query(
             "e.employee_id, e.manager_id, e.name, org.level + 1",
             "employees e INNER JOIN org_hierarchy org ON e.manager_id = org.employee_id"
         );
@@ -45,13 +46,13 @@ public class RecursiveCTETests
     public void GetSql_WithRecursiveCTE_GeneratesRecursiveKeyword()
     {
         // Arrange
-        var anchorQuery = new QueryBreakdown("id, manager_id, name, 1 as level", "employees", "manager_id IS NULL");
-        var recursiveQuery = new QueryBreakdown(
+        var anchorQuery = Query("id, manager_id, name, 1 as level", "employees", "manager_id IS NULL");
+        var recursiveQuery = Query(
             "e.id, e.manager_id, e.name, h.level + 1",
             "employees e INNER JOIN org_hierarchy h ON e.manager_id = h.id"
         );
 
-        var mainQuery = new QueryBreakdown("*", "org_hierarchy");
+        var mainQuery = Query("*", "org_hierarchy");
         var withClause = new WithClause("org_hierarchy", anchorQuery)
         {
             IsRecursive = true,
@@ -70,13 +71,13 @@ public class RecursiveCTETests
     public void GetSql_WithRecursiveCTE_ContainsUnionAll()
     {
         // Arrange
-        var anchorQuery = new QueryBreakdown("id, parent_id, value", "nodes", "parent_id IS NULL");
-        var recursiveQuery = new QueryBreakdown(
+        var anchorQuery = Query("id, parent_id, value", "nodes", "parent_id IS NULL");
+        var recursiveQuery = Query(
             "c.id, c.parent_id, c.value",
             "nodes c INNER JOIN tree t ON c.parent_id = t.id"
         );
 
-        var mainQuery = new QueryBreakdown("*", "tree");
+        var mainQuery = Query("*", "tree");
         var withClause = new WithClause("tree", anchorQuery)
         {
             IsRecursive = true,
@@ -95,8 +96,8 @@ public class RecursiveCTETests
     public void GetSql_WithNonRecursiveCTE_DoesNotGenerateRecursiveKeyword()
     {
         // Arrange
-        var cte = new QueryBreakdown("id, name", "employees", "status = 'active'");
-        var mainQuery = new QueryBreakdown("*", "active_employees");
+        var cte = Query("id, name", "employees", "status = 'active'");
+        var mainQuery = Query("*", "active_employees");
 
         var withClause = new WithClause("active_employees", cte)
         {
@@ -120,10 +121,10 @@ public class RecursiveCTETests
     public void GetMergedParameters_WithRecursiveCTE_MergesAnchorAndRecursiveParams()
     {
         // Arrange
-        var anchorQuery = new QueryBreakdown("id, manager_id, name", "employees", "manager_id IS NULL");
+        var anchorQuery = Query("id, manager_id, name", "employees", "manager_id IS NULL");
         anchorQuery.AddParameter("AnchorStatus", "active");
 
-        var recursiveQuery = new QueryBreakdown(
+        var recursiveQuery = Query(
             "e.id, e.manager_id, e.name",
             "employees e INNER JOIN org_hierarchy h ON e.manager_id = h.id",
             "e.status = 'active'"
@@ -131,7 +132,7 @@ public class RecursiveCTETests
         recursiveQuery.AddParameter("RecursiveLevel", 10);
         recursiveQuery.AddParameter("RecursiveStatus", "active");
 
-        var mainQuery = new QueryBreakdown("*", "org_hierarchy");
+        var mainQuery = Query("*", "org_hierarchy");
         mainQuery.AddParameter("MainLimit", 100);
 
         var withClause = new WithClause("org_hierarchy", anchorQuery)
@@ -156,17 +157,17 @@ public class RecursiveCTETests
     }
 
     [Test]
-    [Ignore("Pre-existing: parameter key search needs refinement for positional $ parameters")]
+    [Ignore("#323: Dialect.IsMergedStatusKey does not match the key some dialects merge Status under")]
     public void GetMergedParameters_WithRecursiveCTE_MainQueryParamTakesPrecedence()
     {
         // Arrange
-        var anchorQuery = new QueryBreakdown("id, name", "employees");
+        var anchorQuery = Query("id, name", "employees");
         anchorQuery.AddParameter("Status", "inactive"); // CTE version
 
-        var recursiveQuery = new QueryBreakdown("e.id, e.name", "employees e");
+        var recursiveQuery = Query("e.id, e.name", "employees e");
         recursiveQuery.AddParameter("Status", "inactive"); // Recursive version
 
-        var mainQuery = new QueryBreakdown("*", "hierarchy");
+        var mainQuery = Query("*", "hierarchy");
         mainQuery.AddParameter("Status", "active"); // Main query version (should win)
 
         var withClause = new WithClause("hierarchy", anchorQuery)
@@ -180,8 +181,7 @@ public class RecursiveCTETests
         var merged = mainQuery.GetMergedParameters();
 
         // Assert
-        // PostgreSQL stores parameters with positional syntax
-        var statusKey = merged.Keys.FirstOrDefault(k => k.Contains("Status") && !k.StartsWith('$'));
+        var statusKey = merged.Keys.FirstOrDefault(Dialect.IsMergedStatusKey);
         Assert.Multiple(() =>
         {
             Assert.That(statusKey, Is.Not.Null);
@@ -198,8 +198,8 @@ public class RecursiveCTETests
     {
         // Arrange
         // First recursive CTE: Employee hierarchy
-        var emp_anchor = new QueryBreakdown("id, manager_id, name, 1 as level", "employees", "manager_id IS NULL");
-        var emp_recursive = new QueryBreakdown(
+        var emp_anchor = Query("id, manager_id, name, 1 as level", "employees", "manager_id IS NULL");
+        var emp_recursive = Query(
             "e.id, e.manager_id, e.name, h.level + 1",
             "employees e INNER JOIN emp_hierarchy h ON e.manager_id = h.id"
         );
@@ -210,13 +210,13 @@ public class RecursiveCTETests
         };
 
         // Second CTE: Department hierarchy (non-recursive)
-        var dept_cte = new QueryBreakdown("id, name", "departments", "active = 1");
+        var dept_cte = Query("id, name", "departments", "active = 1");
         var dept_withClause = new WithClause("dept_list", dept_cte)
         {
             IsRecursive = false
         };
 
-        var mainQuery = new QueryBreakdown("*", "results");
+        var mainQuery = Query("*", "results");
         mainQuery.AddWithClause(emp_withClause);
         mainQuery.AddWithClause(dept_withClause);
 
@@ -233,11 +233,11 @@ public class RecursiveCTETests
     public void RecursiveCTE_WithMixedRecursiveAndNonRecursive_MixedStructureWorks()
     {
         // Arrange
-        var nonRecursiveCte = new QueryBreakdown("id, name", "base_data");
+        var nonRecursiveCte = Query("id, name", "base_data");
         var withClause1 = new WithClause("base", nonRecursiveCte) { IsRecursive = false };
 
-        var anchor = new QueryBreakdown("id, parent_id", "tree_data", "parent_id IS NULL");
-        var recursive = new QueryBreakdown(
+        var anchor = Query("id, parent_id", "tree_data", "parent_id IS NULL");
+        var recursive = Query(
             "t.id, t.parent_id",
             "tree_data t INNER JOIN tree_hierarchy h ON t.parent_id = h.id"
         );
@@ -247,7 +247,7 @@ public class RecursiveCTETests
             RecursiveQuery = recursive
         };
 
-        var mainQuery = new QueryBreakdown("*", "results");
+        var mainQuery = Query("*", "results");
         mainQuery.AddWithClause(withClause1);
         mainQuery.AddWithClause(withClause2);
 
@@ -264,14 +264,14 @@ public class RecursiveCTETests
     public void RecursiveCTE_WithoutRecursiveQuery_UsesOnlyAnchor()
     {
         // Arrange
-        var anchorQuery = new QueryBreakdown("id, name", "employees");
+        var anchorQuery = Query("id, name", "employees");
         var withClause = new WithClause("employees_cte", anchorQuery)
         {
             IsRecursive = true,
             RecursiveQuery = null  // No recursive query provided
         };
 
-        var mainQuery = new QueryBreakdown("*", "results");
+        var mainQuery = Query("*", "results");
         mainQuery.AddWithClause(withClause);
 
         // Act
@@ -292,7 +292,7 @@ public class RecursiveCTETests
     public void RecursiveCTE_IsRecursiveProperty_CanBeToggled()
     {
         // Arrange
-        var cte = new QueryBreakdown("id, name", "data");
+        var cte = Query("id, name", "data");
         var withClause = new WithClause("cte_name", cte);
 
         // Act & Assert
@@ -309,8 +309,8 @@ public class RecursiveCTETests
     public void RecursiveCTE_RecursiveQueryProperty_CanBeSet()
     {
         // Arrange
-        var anchor = new QueryBreakdown("id, parent", "data");
-        var recursive = new QueryBreakdown("c.id, c.parent", "data c INNER JOIN tree h ON c.parent = h.id");
+        var anchor = Query("id, parent", "data");
+        var recursive = Query("c.id, c.parent", "data c INNER JOIN tree h ON c.parent = h.id");
 
         var withClause = new WithClause("tree", anchor);
 

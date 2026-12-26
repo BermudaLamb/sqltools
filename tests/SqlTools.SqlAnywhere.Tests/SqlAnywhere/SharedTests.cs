@@ -63,3 +63,23 @@ public class TransactSqlFormatAndCloneTests : FormatAndCloneTests<TransactSqlDia
 public class TransactSqlCollectionTests : CollectionTests<TransactSqlDialect>
 {
 }
+
+[TestFixture]
+public class WatcomWithClauseTests : WithClauseTests<WatcomDialect>
+{
+}
+
+[TestFixture]
+public class WatcomRecursiveCTETests : RecursiveCTETests<WatcomDialect>
+{
+}
+
+[TestFixture]
+public class TransactSqlWithClauseTests : WithClauseTests<TransactSqlDialect>
+{
+}
+
+[TestFixture]
+public class TransactSqlRecursiveCTETests : RecursiveCTETests<TransactSqlDialect>
+{
+}

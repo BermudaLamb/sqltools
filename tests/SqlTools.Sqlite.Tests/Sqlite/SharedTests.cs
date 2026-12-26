@@ -33,3 +33,13 @@ public class FormatAndCloneTests : FormatAndCloneTests<SqliteDialect>
 public class CollectionTests : CollectionTests<SqliteDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<SqliteDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<SqliteDialect>
+{
+}

@@ -33,3 +33,13 @@ public class FormatAndCloneTests : HashCommentFormatTests<MariaDbDialect>
 public class CollectionTests : CollectionTests<MariaDbDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<MariaDbDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<MariaDbDialect>
+{
+}

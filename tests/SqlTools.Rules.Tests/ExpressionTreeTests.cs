@@ -6,10 +6,15 @@ using LinqExpression = System.Linq.Expressions.Expression;
 
 namespace SqlTools.Rules.Tests;
 
-public class Tests
+/// <summary>
+/// The LINQ expression trees the rules are built from: arithmetic, string matching, a dictionary's indexer and a value
+/// read from the encounter data in Data.json.
+/// </summary>
+public class ExpressionTreeTests
 {
     private static readonly Guid _pesDataTableGUID = new Guid("41639c8f-fecf-4449-b6e6-53f796c0c3e4");
     private const string EncounterIDKey = "DimPatientEnEncounterID";
+    private const long FirstEncounterID = 5000000;
 
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -26,12 +31,8 @@ public class Tests
     [OneTimeSetUp]
     public void OneTimeSetup()
     {
-        var allData = JsonSerializer.Deserialize<List<IHierarchicalData>>(File.ReadAllText(@"Data.json"), _jsonOptions);
-
-        if (allData == null || allData.Count == 0)
-        {
-            Assert.Inconclusive();
-        }
+        // Data.json is the fixture: the test that reads it fails if the encounter isn't there.
+        var allData = JsonSerializer.Deserialize<List<IHierarchicalData>>(File.ReadAllText(@"Data.json"), _jsonOptions) ?? [];
 
         var rootDatas = allData.Where(x => x.DataSourceGuid == _pesDataTableGUID).ToList();
 
@@ -46,7 +47,7 @@ public class Tests
     }
 
     [Test]
-    public void Test3()
+    public void DictionaryIndexer_CompiledLambda_ReadsTheKeysValue()
     {
         var dictionary = new Dictionary<string, object>
         {
@@ -68,21 +69,19 @@ public class Tests
     }
 
     [Test]
-    public void Test4()
+    public void InputProperty_CompiledLambda_ReadsTheEncountersValue()
     {
-        if (_encounterLookup == null || _encounterLookup.Count == 0)
-        {
-            Assert.Inconclusive();
-        }
+        Assert.That(_encounterLookup, Does.ContainKey(FirstEncounterID), "Data.json should hold the first encounter");
+        IHierarchicalData encounter = _encounterLookup![FirstEncounterID];
 
-        IHierarchicalData encounter = _encounterLookup.First().Value;
-
-        var inputProperty = new InputPropertyExpression(Guid.Parse("41639c8f-fecf-4449-b6e6-53f796c0c3e4"), "DischargeDateTime");
+        var inputProperty = new InputPropertyExpression(_pesDataTableGUID, "DischargeDateTime");
 
         var func = GetDataExpression(inputProperty);
         LambdaExpression lambda = func;
         var compiledLambda = lambda.Compile();
-        compiledLambda.DynamicInvoke(encounter);
+        var result = compiledLambda.DynamicInvoke(encounter);
+
+        Assert.That(result, Is.EqualTo(new DateTime(2015, 1, 3, 0, 0, 0, DateTimeKind.Unspecified)));
     }
 
     private static Expression<Func<IHierarchicalData, object>> GetDataExpression(InputPropertyExpression Property)
@@ -102,7 +101,7 @@ public class Tests
     }
 
     [Test]
-    public void Test1()
+    public void Arithmetic_CompiledLambda_ComparesTheSum()
     {
         // Addition is an add expression for "1 + 2"
         var one = LinqExpression.Constant(1, typeof(int));
@@ -128,7 +127,7 @@ public class Tests
     [TestCase("012C", ExpectedResult = true)]
     [TestCase("012c", ExpectedResult = true)]
     [TestCase("oasd", ExpectedResult = false)]
-    public bool Test2(string value)
+    public bool StartsWith_CompiledLambda_IgnoresCase(string value)
     {
         var foobaz = new Foobaz
         {
@@ -145,7 +144,7 @@ public class Tests
 
         Expression<Func<Foobaz, bool>> lambda = LinqExpression.Lambda<Func<Foobaz, bool>>(startsWithCall, param);
 
-        TestContext.WriteLine(lambda.ToString());
+        TestContext.Out.WriteLine(lambda.ToString());
 
         var result = lambda.Compile()(foobaz);
 
@@ -176,7 +175,7 @@ public class Foobaz : FoobarBase
 {
     public Foobaz()
     {
-        DepartmentId = DateTime.Now.Ticks;
+        DepartmentId = 250000;
     }
 
     public override string DepartmentCode => "012C3";

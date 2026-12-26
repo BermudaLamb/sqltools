@@ -33,3 +33,13 @@ public class FormatAndCloneTests : FormatAndCloneTests<SnowflakeDialect>
 public class CollectionTests : CollectionTests<SnowflakeDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<SnowflakeDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<SnowflakeDialect>
+{
+}

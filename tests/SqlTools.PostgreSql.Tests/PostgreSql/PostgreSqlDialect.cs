@@ -21,6 +21,9 @@ public class PostgreSqlDialect : Dialect
 
     public override string Column => "\"t\".\"id\"";
 
+    // PostgreSQL stores parameters with positional syntax.
+    public override bool IsMergedStatusKey(string key) => key.Contains("Status") && !key.StartsWith('$');
+
     public override string Parameter => "$1";
 
     public override string Key => "@since";

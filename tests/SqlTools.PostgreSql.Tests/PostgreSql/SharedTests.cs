@@ -33,3 +33,13 @@ public class FormatAndCloneTests : FormatAndCloneTests<PostgreSqlDialect>
 public class CollectionTests : CollectionTests<PostgreSqlDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<PostgreSqlDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<PostgreSqlDialect>
+{
+}

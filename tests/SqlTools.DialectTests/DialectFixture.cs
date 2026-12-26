@@ -20,6 +20,20 @@ public abstract class DialectFixture<TDialect>
         return query;
     }
 
+    /// <summary>A new query with the clauses given, as the dialect's (select, from[, where]) constructor makes it.</summary>
+    protected static QueryBreakdown Query(string select, string from, string? where = null)
+    {
+        var query = Dialect.Create();
+        query.SelectClause.Clause = select;
+        query.FromClause.Clause = from;
+        if (!string.IsNullOrEmpty(where))
+        {
+            query.WhereClause.Clause = where;
+        }
+
+        return query;
+    }
+
     /// <summary>The SQL on one line, with single spaces.</summary>
     protected static string OneLine(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 

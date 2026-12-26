@@ -2,9 +2,6 @@
 
   <!-- #248: the tests every dialect shares. It holds no tests of its own: each dialect's test project derives from them. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
 
     <IsPackable>false</IsPackable>

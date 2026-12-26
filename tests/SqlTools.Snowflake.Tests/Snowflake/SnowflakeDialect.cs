@@ -21,6 +21,9 @@ public class SnowflakeDialect : Dialect
 
     public override string Column => "t.id";
 
+    // Snowflake stores parameters with both @ and : formats.
+    public override bool IsMergedStatusKey(string key) => key.Contains("Status") && (key.StartsWith('@') || key.StartsWith(':'));
+
     public override string Parameter => ":since";
 
     public override bool BackslashEscapes => true;

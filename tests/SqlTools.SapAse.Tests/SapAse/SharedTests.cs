@@ -20,3 +20,5 @@ public class SortDirectionTests : SortDirectionTests<SapAseDialect>
 public class CollectionTests : CollectionTests<SapAseDialect>
 {
 }
+
+// Not WithClauseTests or RecursiveCTETests (#319): SAP ASE has no common table expressions, and GetSql refuses a WITH.

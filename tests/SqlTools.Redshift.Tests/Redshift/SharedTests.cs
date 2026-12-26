@@ -33,3 +33,13 @@ public class FormatAndCloneTests : FormatAndCloneTests<RedshiftDialect>
 public class CollectionTests : CollectionTests<RedshiftDialect>
 {
 }
+
+[TestFixture]
+public class WithClauseTests : WithClauseTests<RedshiftDialect>
+{
+}
+
+[TestFixture]
+public class RecursiveCTETests : RecursiveCTETests<RedshiftDialect>
+{
+}

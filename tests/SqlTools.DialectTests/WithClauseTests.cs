@@ -2,10 +2,12 @@ using SqlTools.Breakdowns.SqlServer;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
 
-namespace SqlTools.SqlBreakdown.Tests.SqlServer;
+namespace SqlTools.DialectTests;
 
-[TestFixture]
-public class WithClauseTests
+/// <summary>A CTE's name, query and clauses, kept in step whichever is set first, and the WITH it writes (#319).</summary>
+/// <typeparam name="TDialect">The dialect tested.</typeparam>
+public abstract class WithClauseTests<TDialect> : DialectFixture<TDialect>
+    where TDialect : Dialect, new()
 {
     #region Constructor Tests
 
@@ -30,7 +32,7 @@ public class WithClauseTests
     {
         // Arrange
         var tableName = "active_users";
-        var query = new QueryBreakdown("id, name", "users", "active = 1");
+        var query = Query("id, name", "users", "active = 1");
 
         // Act
         var withClause = new WithClause(tableName, query);
@@ -48,7 +50,7 @@ public class WithClauseTests
     public void Constructor_WithTableNameAndQuery_ThrowsOnNullTableName()
     {
         // Arrange
-        var query = new QueryBreakdown("id, name", "users");
+        var query = Query("id, name", "users");
 
         // Act & Assert
         Assert.Throws<ArgumentNullException>(() => new WithClause(null!, query));
@@ -118,7 +120,7 @@ public class WithClauseTests
     public void Sql_WhenQueryExists_ReturnsComputedClauses()
     {
         // Arrange
-        var query = new QueryBreakdown("user_id, name", "users");
+        var query = Query("user_id, name", "users");
         var withClause = new WithClause("active_users", query);
 
         // Act
@@ -177,7 +179,7 @@ public class WithClauseTests
     public void Sql_SetWhenQueryExists_AppliesToQuery()
     {
         // Arrange
-        var query = new QueryBreakdown();
+        var query = Dialect.Create();
         var withClause = new WithClause { TableName = "test_cte", Query = query };
         var sqlClauses = new SqlClauses
         {
@@ -212,7 +214,7 @@ public class WithClauseTests
         withClause.Sql = sqlClauses;
 
         // Act
-        var query = new QueryBreakdown();
+        var query = Dialect.Create();
         withClause.Query = query;
 
         Assert.Multiple(() =>
@@ -235,7 +237,7 @@ public class WithClauseTests
         withClause.Sql = sqlClauses;
 
         // Act
-        var query = new QueryBreakdown();
+        var query = Dialect.Create();
         withClause.Query = query;
 
         // Assert - Stored _sql should be cleared, but Sql property still returns from Query
@@ -255,7 +257,7 @@ public class WithClauseTests
         withClause.Sql = sqlClauses;
 
         // Act: Setting new Query should apply stored Sql
-        var query = new QueryBreakdown();
+        var query = Dialect.Create();
         withClause.Query = query;
 
         Assert.Multiple(() =>
@@ -271,7 +273,7 @@ public class WithClauseTests
     public void Query_SetThenSqlSet_BidirectionalSync()
     {
         // Arrange: Set Query first
-        var query = new QueryBreakdown();
+        var query = Dialect.Create();
         var withClause = new WithClause { TableName = "test_cte", Query = query };
 
         // Act: Setting new Sql should apply to Query
@@ -298,7 +300,7 @@ public class WithClauseTests
     public void GetClauses_FromQueryBreakdown_ReturnsAllClauseProperties()
     {
         // Arrange
-        var query = new QueryBreakdown("id, name", "users", "active = 1");
+        var query = Query("id, name", "users", "active = 1");
         query.GroupByClause = new SqlExpressionClause { Clause = "department" };
         query.HavingClause = new SqlExpressionClause { Clause = "COUNT(*) > 5" };
         query.OrderByClause = new OrderByClause { Clause = "name ASC" };
@@ -329,7 +331,7 @@ public class WithClauseTests
     public void ApplyClauses_WhenSqlSet_AppliesAllClauses()
     {
         // Arrange
-        var query = new QueryBreakdown();
+        var query = Dialect.Create();
         var withClause = new WithClause { TableName = "test_cte", Query = query };
 
         var sqlClauses = new SqlClauses
@@ -361,7 +363,7 @@ public class WithClauseTests
     public void ApplyClauses_WhenSqlPartial_AppliesOnlyNonNullClauses()
     {
         // Arrange
-        var query = new QueryBreakdown("original_select", "original_from");
+        var query = Query("original_select", "original_from");
         var withClause = new WithClause { TableName = "test_cte", Query = query };
 
         var sqlClauses = new SqlClauses
@@ -429,7 +431,7 @@ public class WithClauseTests
     public void Query_SetToNull_ClearsReference()
     {
         // Arrange
-        var query = new QueryBreakdown("id", "users");
+        var query = Query("id", "users");
         var withClause = new WithClause("test_cte", query);
 
         // Act
@@ -443,7 +445,7 @@ public class WithClauseTests
     public void ApplyClauses_WithNullSqlClauses_DoesNotThrow()
     {
         // Arrange
-        var query = new QueryBreakdown("id", "users");
+        var query = Query("id", "users");
         var withClause = new WithClause { TableName = "test_cte", Query = query };
 
         // Act & Assert
@@ -471,13 +473,13 @@ public class WithClauseTests
     public void ComplexScenario_NestedCTE_WithParameters()
     {
         // Arrange: Create inner CTE with parameters
-        var innerQuery = new QueryBreakdown("id, name", "users", "created_date >= @StartDate");
-        innerQuery.AddParameter("@StartDate", DateTime.Today);
+        var innerQuery = Query("id, name", "users", $"created_date >= {Dialect.Parameter}");
+        innerQuery.AddParameter(Dialect.Parameter, DateTime.Today);
 
         var innerCte = new WithClause("recent_users", innerQuery);
 
         // Arrange: Create outer CTE that uses inner CTE
-        var outerQuery = new QueryBreakdown("*", "recent_users");
+        var outerQuery = Query("*", "recent_users");
         var outerCte = new WithClause("user_report", outerQuery);
 
         // Act
@@ -489,7 +491,7 @@ public class WithClauseTests
             // Assert - Inner CTE has parameter and correct clauses
             Assert.That(innerQuery.ParameterList.Count(), Is.EqualTo(1));
             Assert.That(innerSql?.SelectClause?.Clause, Is.EqualTo("id, name"));
-            Assert.That(innerSql?.WhereClause?.Clause, Is.EqualTo("created_date >= @StartDate"));
+            Assert.That(innerSql?.WhereClause?.Clause, Is.EqualTo($"created_date >= {Dialect.Parameter}"));
 
             // Assert - Outer CTE references inner CTE
             Assert.That(outerSql?.SelectClause?.Clause, Is.EqualTo("*"));
@@ -501,7 +503,7 @@ public class WithClauseTests
     public void ComplexScenario_MultipleClauseUpdates()
     {
         // Arrange
-        var query = new QueryBreakdown("id", "users");
+        var query = Query("id", "users");
         var withClause = new WithClause("test_cte", query);
 
         // Act: Update clauses via Sql property multiple times
@@ -523,8 +525,8 @@ public class WithClauseTests
     public void GetSql_WithSingleCTE_GeneratesCorrectSyntax()
     {
         // Arrange
-        var cteQuery = new QueryBreakdown("id, name", "users", "active = 1");
-        var mainQuery = new QueryBreakdown("*", "active_users");
+        var cteQuery = Query("id, name", "users", "active = 1");
+        var mainQuery = Query("*", "active_users");
         mainQuery.AddWithClause("active_users", cteQuery);
 
         // Act
@@ -548,10 +550,10 @@ public class WithClauseTests
     public void GetSql_WithMultipleCTEs_GeneratesCorrectSyntax()
     {
         // Arrange
-        var cte1 = new QueryBreakdown("id, name", "users", "active = 1");
-        var cte2 = new QueryBreakdown("user_id, order_count", "orders");
+        var cte1 = Query("id, name", "users", "active = 1");
+        var cte2 = Query("user_id, order_count", "orders");
 
-        var mainQuery = new QueryBreakdown("*", "active_users");
+        var mainQuery = Query("*", "active_users");
         mainQuery.AddWithClause("active_users", cte1);
         mainQuery.AddWithClause("user_orders", cte2);
 
