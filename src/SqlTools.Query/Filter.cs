@@ -54,6 +54,12 @@ public class Filter
     public int DateTimeFrameCount { get; }
 
     /// <summary>
+    /// #256: the column by name, such as o.Total, with its table's short name in front. When it's set,
+    /// <see cref="DataColumnId"/> isn't used. In HAVING it can be a <see cref="Value"/>'s name too.
+    /// </summary>
+    public string? Column { get; init; }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="Filter"/> class with the specified filter criteria.
     /// </summary>
     /// <param name="dataColumnId">The identifier of the data column to filter.</param>
@@ -86,11 +92,21 @@ public class Filter
     public static Filter In(int dataColumnId, params object[] values) =>
         new(dataColumnId, FilterType.List, Checked(values), [], DatePart.Continuous, false, 0, 0);
 
+    /// <inheritdoc cref="In(int, object[])"/>
+    /// <param name="column">The column, with its table's short name in front, such as c.Region.</param>
+    /// <param name="values">The values, at least one.</param>
+    public static Filter In(string column, params object[] values) => Named(column, In(0, values));
+
     /// <summary>Keeps the rows whose column is none of the values.</summary>
     /// <param name="dataColumnId">The identifier of the data column to filter.</param>
     /// <param name="values">The values, at least one.</param>
     public static Filter NotIn(int dataColumnId, params object[] values) =>
         new(dataColumnId, FilterType.List, Checked(values), [], DatePart.Continuous, true, 0, 0);
+
+    /// <inheritdoc cref="NotIn(int, object[])"/>
+    /// <param name="column">The column, with its table's short name in front, such as c.Region.</param>
+    /// <param name="values">The values, at least one.</param>
+    public static Filter NotIn(string column, params object[] values) => Named(column, NotIn(0, values));
 
     /// <summary>Keeps the rows whose date is in one of the periods.</summary>
     /// <param name="dataColumnId">The identifier of the date column to filter.</param>
@@ -98,6 +114,12 @@ public class Filter
     /// <param name="periods">The periods, at least one: 2026 for a year, 05-2026 for a month, FY2026 for a fiscal year and FY2026-Q1 for a fiscal quarter.</param>
     public static Filter InPeriods(int dataColumnId, DatePart datePart, params object[] periods) =>
         new(dataColumnId, FilterType.List, Checked(periods), [], Period(datePart), false, 0, 0);
+
+    /// <inheritdoc cref="InPeriods(int, DatePart, object[])"/>
+    /// <param name="column">The date column, with its table's short name in front, such as o.OrderDate.</param>
+    /// <param name="datePart">The kind of period: Year, Month, FiscalYear or FiscalQuarter.</param>
+    /// <param name="periods">The periods, at least one.</param>
+    public static Filter InPeriods(string column, DatePart datePart, params object[] periods) => Named(column, InPeriods(0, datePart, periods));
 
     /// <summary>Keeps the rows whose date is from the start up to the end, which isn't included.</summary>
     /// <param name="dataColumnId">The identifier of the date column to filter.</param>
@@ -110,15 +132,72 @@ public class Filter
         return new(dataColumnId, FilterType.Calendar, [start, end], [], DatePart.Continuous, false, 0, 0);
     }
 
+    /// <inheritdoc cref="DateRange(int, string, string)"/>
+    /// <param name="column">The date column, with its table's short name in front, such as o.OrderDate.</param>
+    /// <param name="start">The first date, such as 2026-01-01.</param>
+    /// <param name="end">The date to stop before, such as 2026-04-01.</param>
+    public static Filter DateRange(string column, string start, string end) => Named(column, DateRange(0, start, end));
+
     /// <summary>Keeps the rows whose date is in a run of periods, counted from the current one.</summary>
     /// <param name="dataColumnId">The identifier of the date column to filter.</param>
-    /// <param name="datePart">The kind of period: Day, Month, Year or FiscalYear.</param>
+    /// <param name="datePart">The kind of period: Day, Week, Month, Quarter, Year, FiscalQuarter or FiscalYear.</param>
     /// <param name="offset">Where the run starts: 0 is the current period, and -3 is three periods ago.</param>
     /// <param name="count">How many periods it covers; a negative count goes back from the start.</param>
     public static Filter Timeframe(int dataColumnId, DatePart datePart, int offset, int count)
     {
         ArgumentOutOfRangeException.ThrowIfZero(count);
         return new(dataColumnId, FilterType.Timeframe, [], [], Period(datePart), false, offset, count);
+    }
+
+    /// <inheritdoc cref="Timeframe(int, DatePart, int, int)"/>
+    /// <param name="column">The date column, with its table's short name in front, such as o.OrderDate.</param>
+    /// <param name="datePart">The kind of period: Day, Week, Month, Quarter, Year, FiscalQuarter or FiscalYear.</param>
+    /// <param name="offset">Where the run starts: 0 is the current period, and -3 is three periods ago.</param>
+    /// <param name="count">How many periods it covers; a negative count goes back from the start.</param>
+    public static Filter Timeframe(string column, DatePart datePart, int offset, int count) => Named(column, Timeframe(0, datePart, offset, count));
+
+    /// <summary>#256: keeps the rows whose column compares with the value, such as o.Total &gt; 0.</summary>
+    /// <param name="dataColumnId">The identifier of the data column to compare.</param>
+    /// <param name="comparison">How to compare: Equals, GreaterThan, StartsWith and so on.</param>
+    /// <param name="values">The value to compare with, or a <see cref="Parameter"/>; two for Between, the lowest and highest.</param>
+    public static Filter Where(int dataColumnId, FilterOperator comparison, params object[] values) =>
+        new(dataColumnId, FilterType.Conditions, [], [Compared(comparison, values)], DatePart.Continuous, false, 0, 0);
+
+    /// <inheritdoc cref="Where(int, FilterOperator, object[])"/>
+    /// <param name="column">The column, with its table's short name in front, such as o.Total.</param>
+    /// <param name="comparison">How to compare: Equals, GreaterThan, StartsWith and so on.</param>
+    /// <param name="values">The value to compare with, or a <see cref="Parameter"/>; two for Between, the lowest and highest.</param>
+    public static Filter Where(string column, FilterOperator comparison, params object[] values) =>
+        Named(column, Where(0, comparison, values));
+
+    private static Filter Named(string column, Filter filter) =>
+        new(filter.DataColumnId, filter.FilterType, filter.Values, filter.Conditions, filter.DatePart, filter.ListUseNotIn, filter.DateTimeFrameOffset, filter.DateTimeFrameCount)
+        {
+            Column = SqlNames.CheckColumnOrName(column, nameof(column)),
+        };
+
+    private static FilterCondition Compared(FilterOperator comparison, object[] values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var needed = comparison == FilterOperator.Between ? 2 : 1;
+        if (values.Length != needed)
+        {
+            throw new ArgumentException(
+                comparison == FilterOperator.Between ? "Between needs two values: the lowest and the highest." : $"{comparison} needs one value.",
+                nameof(values));
+        }
+
+        if (Array.Exists(values, v => v is null))
+        {
+            throw new ArgumentException("A value to compare with can't be null: nothing is equal to NULL.", nameof(values));
+        }
+
+        if (comparison is FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith && values[0] is not string)
+        {
+            throw new ArgumentException($"{comparison} needs some text to look for.", nameof(values));
+        }
+
+        return new FilterCondition { Operator = comparison, Values = values, LogicalOperator = LogicalOperator.And };
     }
 
     // A filter with no values is dropped from its group, so the query would quietly return more rows; and a
