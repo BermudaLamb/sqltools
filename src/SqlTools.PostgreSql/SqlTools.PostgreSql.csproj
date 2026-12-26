@@ -14,8 +14,8 @@
     <Product>SQL Utilities - PostgreSQL</Product>
     <Description>PostgreSQL specific implementations for SqlTools, including query breakdown, statement parsing, and SQL generation for PostgreSQL dialect with support for parameterized queries using $1, $2 syntax.</Description>
     <PackageTags>postgresql;sql;query-builder;sql-parser;database;postgres</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

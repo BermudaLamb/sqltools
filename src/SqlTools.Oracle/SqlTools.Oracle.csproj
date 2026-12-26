@@ -14,8 +14,8 @@
     <Product>SQL Utilities - Oracle</Product>
     <Description>Oracle (12c and later) specific implementations for SqlTools, including breakdowns of SELECT, INSERT, UPDATE, DELETE, anonymous PL/SQL blocks and procedure calls, script splitting on ; and SQL*Plus / lines, and SQL generation for the Oracle dialect with :name and :1 bind parameters.</Description>
     <PackageTags>oracle;sql;plsql;query-builder;sql-parser;database</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

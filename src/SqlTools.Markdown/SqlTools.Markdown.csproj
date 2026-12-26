@@ -14,8 +14,8 @@
     <Product>SQL Utilities - Markdown</Product>
     <Description>Markdown documentation generation for SqlTools, including Mermaid diagram generation for SQL queries and Expression trees.</Description>
     <PackageTags>sql;markdown;mermaid;documentation;query-visualization;expression-trees</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

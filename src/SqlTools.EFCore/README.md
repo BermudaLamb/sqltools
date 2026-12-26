@@ -237,4 +237,4 @@ MIT
 
 ## Support
 
-For issues, feature requests, or questions, please visit the [GitHub repository](https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities).
+For issues, feature requests, or questions, please visit the [GitHub repository](https://github.com/BermudaLamb/sqltools).

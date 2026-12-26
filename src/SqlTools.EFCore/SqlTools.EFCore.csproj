@@ -14,8 +14,8 @@
     <Product>SQL Utilities - EF Core</Product>
     <Description>Entity Framework Core integration and support for SqlTools QueryBreakdown functionality, allowing seamless mapping of SQL query breakdowns onto existing DbContext and database models.</Description>
     <PackageTags>sql;efcore;entity-framework;query-builder;database;orm</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

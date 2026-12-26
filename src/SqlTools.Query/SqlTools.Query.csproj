@@ -14,8 +14,8 @@
     <Product>SQL Utilities - Query Model</Product>
     <Description>Dialect-agnostic query configuration model (QueryConfig, filters, values, rows) shared by the SqlTools SQL Server and Snowflake dialect packages.</Description>
     <PackageTags>sql;query-builder;query-config;database</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

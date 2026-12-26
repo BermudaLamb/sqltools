@@ -14,8 +14,8 @@
     <Product>SQL Utilities - Snowflake</Product>
     <Description>Snowflake SQL specific implementations for SqlTools, including query breakdown, statement parsing, and SQL generation for Snowflake SQL dialect with support for both :parameter and @parameter syntax.</Description>
     <PackageTags>snowflake;sql;query-builder;sql-parser;database;snowflake-sql</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

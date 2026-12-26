@@ -14,8 +14,8 @@
     <Product>SQL Utilities - BigQuery</Product>
     <Description>BigQuery (GoogleSQL) specific implementations for SqlTools, including breakdowns of SELECT, INSERT, UPDATE, DELETE, BEGIN ... END blocks, CALL and transaction statements, script splitting, and SQL generation with backtick names and @name or ? parameters.</Description>
     <PackageTags>bigquery;googlesql;sql;query-builder;sql-parser;database</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

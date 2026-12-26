@@ -14,8 +14,8 @@
     <Product>SQL Utilities - MariaDB</Product>
     <Description>MariaDB (10.6 and later) specific implementations for SqlTools, built on SqlTools.MySql: breakdowns of SELECT, INSERT, REPLACE, UPDATE, DELETE, compound statements, CALL and SET STATEMENT, with RETURNING, OFFSET ... FETCH paging, LIMIT ROWS EXAMINED, INTERSECT and EXCEPT, FOR PORTION OF and BEGIN NOT ATOMIC, and script splitting.</Description>
     <PackageTags>mariadb;sql;query-builder;sql-parser;database</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

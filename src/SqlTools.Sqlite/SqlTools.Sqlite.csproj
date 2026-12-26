@@ -14,8 +14,8 @@
     <Product>SQL Utilities - SQLite</Product>
     <Description>SQLite specific implementations for SqlTools, including breakdowns of SELECT, INSERT, UPDATE, DELETE, triggers and transaction statements, script splitting, and SQL generation for the SQLite dialect with ?, :name, @name and $name parameters.</Description>
     <PackageTags>sqlite;sql;query-builder;sql-parser;database</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

@@ -14,8 +14,8 @@
     <Product>SQL Utilities - Amazon Redshift</Product>
     <Description>Amazon Redshift specific implementations for SqlTools, built on SqlTools.PostgreSql: breakdowns of SELECT (with TOP or LIMIT paging), INSERT, UPDATE, DELETE, PL/pgSQL blocks, CALL, transaction statements, COPY and UNLOAD, script splitting, and SQL generation with double-quoted names and $1 parameters.</Description>
     <PackageTags>redshift;amazon-redshift;aws;sql;query-builder;sql-parser;database</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

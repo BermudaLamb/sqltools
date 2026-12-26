@@ -14,8 +14,8 @@
     <Product>SQL Utilities - SAP SQL Anywhere</Product>
     <Description>SAP SQL Anywhere specific implementations for SqlTools, built on SqlTools.SqlServer: breakdowns of SELECT (with TOP n START AT m, FIRST and LIMIT paging, CTEs and window functions), INSERT, UPDATE, DELETE, BEGIN ... END blocks, CALL and EXEC, transaction statements and scripts for SQL Anywhere 12, 16 and 17, in Watcom SQL or Transact-SQL, refusing what SQL Anywhere does not have.</Description>
     <PackageTags>sql-anywhere;sqlanywhere;sybase;watcom-sql;tsql;sql;query-builder;sql-parser;database</PackageTags>
-    <PackageProjectUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</PackageProjectUrl>
-    <RepositoryUrl>https://gitea.bermudalamb.synology.me/Lambda-Associates/sql-utilities</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/BermudaLamb/sqltools</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/BermudaLamb/sqltools</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
