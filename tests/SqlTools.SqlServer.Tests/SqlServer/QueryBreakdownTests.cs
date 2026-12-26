@@ -238,8 +238,9 @@ public class QueryBreakdownTests
     public void GetMergedParameters_WithSingleCTE_MergesParameters()
     {
         // Arrange
+        var minDate = new DateTime(2026, 1, 15);
         var cte = new QueryBreakdown("id, name", "base_users", "active = 1");
-        cte.AddParameter("@MinDate", DateTime.Today.AddDays(-30));
+        cte.AddParameter("@MinDate", minDate);
 
         var mainQuery = new QueryBreakdown("*", "active_users");
         mainQuery.AddParameter("@Limit", 100);
@@ -252,7 +253,7 @@ public class QueryBreakdownTests
         Assert.That(merged, Has.Count.EqualTo(2));
         Assert.Multiple(() =>
         {
-            Assert.That(merged["@MinDate"], Is.EqualTo(DateTime.Today.AddDays(-30)));
+            Assert.That(merged["@MinDate"], Is.EqualTo(minDate));
             Assert.That(merged["@Limit"], Is.EqualTo(100));
         });
     }
@@ -265,7 +266,8 @@ public class QueryBreakdownTests
         cte1.AddParameter("@Status1", "active");
 
         var cte2 = new QueryBreakdown("user_id, created", "orders", "created >= @MinDate");
-        cte2.AddParameter("@MinDate", DateTime.Today.AddDays(-30));
+        var minDate = new DateTime(2026, 1, 15);
+        cte2.AddParameter("@MinDate", minDate);
 
         var mainQuery = new QueryBreakdown("*", "results");
         mainQuery.AddParameter("@ResultLimit", 50);
@@ -280,7 +282,7 @@ public class QueryBreakdownTests
         Assert.Multiple(() =>
         {
             Assert.That(merged["@Status1"], Is.EqualTo("active"));
-            Assert.That(merged["@MinDate"], Is.EqualTo(DateTime.Today.AddDays(-30)));
+            Assert.That(merged["@MinDate"], Is.EqualTo(minDate));
             Assert.That(merged["@ResultLimit"], Is.EqualTo(50));
         });
     }

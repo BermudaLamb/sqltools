@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace SqlTools.Breakdowns.SqlServer;
@@ -231,8 +232,8 @@ public class QueryBreakdownCollection : QueryBreakdownCollectionBase<QueryBreakd
             null => "NULL",
             bool b => b ? "1" : "0",
             string s => $"'{s.Replace("'", "''")}'",
-            DateTime dt => $"'{dt:yyyy-MM-dd HH:mm:ss}'",
-            byte or short or int or long or float or double or decimal => value.ToString() ?? "NULL",
+            DateTime dt => string.Create(CultureInfo.InvariantCulture, $"'{dt:yyyy-MM-dd HH:mm:ss}'"),
+            byte or short or int or long or float or double or decimal => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "NULL",
             _ => throw new ArgumentException($"Unsupported parameter type: {value.GetType().Name}. Only primitive types, strings, and DateTime are supported.")
         };
     }

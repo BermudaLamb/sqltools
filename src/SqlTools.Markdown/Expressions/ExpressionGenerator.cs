@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
@@ -323,9 +324,9 @@ public class ExpressionGenerator : IVisitor<string>
     {
         return expression switch
         {
-            NumberLiteralExpression num => $"Number: {num.Value}",
+            NumberLiteralExpression num => string.Create(CultureInfo.InvariantCulture, $"Number: {num.Value}"),
             StringLiteralExpression str => $"String: {TruncateText(str.Value, 20)}",
-            DateTimeLiteralExpression dt => $"DateTime: {dt.Value:yyyy-MM-dd}",
+            DateTimeLiteralExpression dt => string.Create(CultureInfo.InvariantCulture, $"DateTime: {dt.Value:yyyy-MM-dd}"),
             BooleanLiteralExpression b => $"Boolean: {b.Value}",
             NullLiteralExpression => "NULL",
             ComparisonOperatorExpression comp => $"Comparison: {comp.Operator}",
@@ -392,7 +393,7 @@ public class ExpressionGenerator : IVisitor<string>
 
     public string VisitNumberLiteralExpression(NumberLiteralExpression numberLiteral)
     {
-        return $"{Indent()}Number: {numberLiteral.Value}";
+        return string.Create(CultureInfo.InvariantCulture, $"{Indent()}Number: {numberLiteral.Value}");
     }
 
     public string VisitStringLiteralExpression(StringLiteralExpression stringLiteral)
@@ -402,7 +403,7 @@ public class ExpressionGenerator : IVisitor<string>
 
     public string VisitDateTimeLiteralExpression(DateTimeLiteralExpression dateTimeLiteral)
     {
-        return $"{Indent()}DateTime: {dateTimeLiteral.Value:yyyy-MM-dd HH:mm:ss}";
+        return string.Create(CultureInfo.InvariantCulture, $"{Indent()}DateTime: {dateTimeLiteral.Value:yyyy-MM-dd HH:mm:ss}");
     }
 
     public string VisitNullLiteralExpression(NullLiteralExpression nullLiteral)

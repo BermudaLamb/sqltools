@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SqlTools.Breakdowns.SqlServer;
 
@@ -115,7 +116,7 @@ internal static class CollectionReportWriter
         foreach (var param in parameters.OrderBy(p => p.ParameterName))
         {
             var usageIndicator = param.IsUsedInAllQueries ? "✓ All" : $"{param.UsedInQueryCount}/{param.TotalQueries}";
-            var value = param.Value?.ToString() ?? "NULL";
+            var value = param.Value is null ? "NULL" : Convert.ToString(param.Value, CultureInfo.InvariantCulture) ?? "NULL";
 
             sb.AppendLine($"| {format.ParameterTableLabel(param.ParameterName)} | {format.ParameterTypeName(param.Value)} | {usageIndicator} | `{EscapeMarkdown(value)}` |");
         }
@@ -374,7 +375,7 @@ internal static class CollectionReportWriter
         foreach (var paramName in allParams.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
         {
             var value = allParams[paramName];
-            sb.AppendLine($"- `{format.ParameterNodeLabel(paramName)}` = `{value?.ToString() ?? "NULL"}`");
+            sb.AppendLine($"- `{format.ParameterNodeLabel(paramName)}` = `{(value is null ? "NULL" : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "NULL")}`");
         }
         sb.AppendLine();
     }

@@ -58,11 +58,23 @@ public abstract class ExpressionFactory
             FilterType.List when filter.DatePart == DatePart.Continuous => GetListFilter(columnExpr, filter.Values, filter.ListUseNotIn),
             FilterType.List when filter.DatePart != DatePart.Continuous => GetDateListFilter(columnExpr, filter.DatePart, filter.Values),
             FilterType.Timeframe => GetTimeFrameFilter(columnExpr, filter.DatePart, filter.DateTimeFrameOffset, filter.DateTimeFrameCount),
-            FilterType.Calendar => GetFilterForDateRange(columnExpr, DateTime.Parse(filter.Values.ElementAt(0).ToString()!, CultureInfo.InvariantCulture), DateTime.Parse(filter.Values.ElementAt(1).ToString()!, CultureInfo.InvariantCulture)),
+            FilterType.Calendar => GetFilterForDateRange(columnExpr, ToDateTime(filter.Values.ElementAt(0)), ToDateTime(filter.Values.ElementAt(1))),
             _ => throw new NotSupportedException($"FilterType {filter.FilterType} is not supported")
         };
     }
 #pragma warning restore S2325
+
+    /// <summary>
+    /// Reads a calendar filter bound: a <see cref="DateTime"/> (or <see cref="DateTimeOffset"/>, <see cref="DateOnly"/>) as it is,
+    /// anything else as invariant-culture text, so the bound doesn't depend on the current culture.
+    /// </summary>
+    private static DateTime ToDateTime(object value) => value switch
+    {
+        DateTime dt => dt,
+        DateTimeOffset dto => dto.DateTime,
+        DateOnly d => d.ToDateTime(TimeOnly.MinValue),
+        _ => DateTime.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+    };
 
     /// <summary>
     /// Creates a list filter expression using IN or equality operators.
@@ -187,16 +199,16 @@ public abstract class ExpressionFactory
             case DatePart.FiscalYear:
                 {
                     var currentFiscalYearStart = GetCurrentFiscalYearStart();
-                    var year = int.Parse(value.Substring(2, 4)) - 1;
+                    var year = int.Parse(value.Substring(2, 4), CultureInfo.InvariantCulture) - 1;
                     var startDate = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(currentFiscalYearStart.Month - 1).AddDays(currentFiscalYearStart.Day - 1);
                     return (startDate, startDate.AddYears(1));
                 }
             case DatePart.FiscalQuarter:
                 {
                     var currentFiscalYearStart = GetCurrentFiscalYearStart();
-                    var year = int.Parse(value.Substring(2, 4)) - 1;
+                    var year = int.Parse(value.Substring(2, 4), CultureInfo.InvariantCulture) - 1;
                     var fiscalYearStartDate = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(currentFiscalYearStart.Month - 1).AddDays(currentFiscalYearStart.Day - 1);
-                    var quarter = int.Parse(value.Substring(8, 1));
+                    var quarter = int.Parse(value.Substring(8, 1), CultureInfo.InvariantCulture);
                     var fiscalQuarterStart = fiscalYearStartDate.AddMonths((quarter - 1) * 3);
                     return (fiscalQuarterStart, fiscalQuarterStart.AddMonths(3));
                 }

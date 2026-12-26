@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Expressions;
@@ -130,7 +131,7 @@ public class CommandVisitor : IVisitor<string>
     /// <param name="numberLiteral">The number literal expression to convert.</param>
     /// <returns>A SQL string representing the numeric value.</returns>
     public string VisitNumberLiteralExpression(NumberLiteralExpression numberLiteral) =>
-        $"{numberLiteral.Value}";
+        numberLiteral.Value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Visits a string literal expression and converts it to a SQL string literal with single quotes.
@@ -151,8 +152,8 @@ public class CommandVisitor : IVisitor<string>
     public virtual string VisitDateTimeLiteralExpression(DateTimeLiteralExpression dateTimeLiteral)
     {
         return dateTimeLiteral.Value.TimeOfDay == TimeSpan.Zero
-            ? $"'{dateTimeLiteral.Value:yyyy-MM-dd}'"
-            : $"'{dateTimeLiteral.Value:yyyy-MM-dd HH:mm:ss.fff}'";
+            ? string.Create(CultureInfo.InvariantCulture, $"'{dateTimeLiteral.Value:yyyy-MM-dd}'")
+            : string.Create(CultureInfo.InvariantCulture, $"'{dateTimeLiteral.Value:yyyy-MM-dd HH:mm:ss.fff}'");
     }
 
     /// <summary>

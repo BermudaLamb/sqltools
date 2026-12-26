@@ -10,13 +10,26 @@ namespace SqlTools.SqlBreakdown.Tests.ExpressionTests;
 
 /// <summary>
 /// Test implementation of ExpressionFactory for unit testing.
-/// Uses July 1 as the fiscal year start date.
+/// Uses July 1 as the fiscal year start date, and a fixed clock (<see cref="Now"/>)
+/// so timeframe filters don't depend on the day the tests run.
 /// </summary>
 internal class TestExpressionFactory : ExpressionFactoryBase
 {
+    /// <summary>The instant the factory treats as "now".</summary>
+    public static readonly DateTimeOffset Now = new(2026, 3, 15, 12, 0, 0, TimeSpan.Zero);
+
+    public TestExpressionFactory() : base(new FixedTime(Now))
+    {
+    }
+
     protected override DateTime GetCurrentFiscalYearStart()
     {
-        return new DateTime(DateTime.UtcNow.Year, 7, 1, 0, 0, 0, DateTimeKind.Utc);
+        return new DateTime(Now.Year, 7, 1, 0, 0, 0, DateTimeKind.Utc);
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     protected override RegisteredTableColumnExpression GetColumnExpression(int dataColumnId)

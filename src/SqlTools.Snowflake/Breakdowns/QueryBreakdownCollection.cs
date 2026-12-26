@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
@@ -486,9 +487,9 @@ public class QueryBreakdownCollection : SqlServer.QueryBreakdownCollectionBase<Q
             null => "NULL",
             bool b => b ? "TRUE" : "FALSE",
             string s => $"'{s.Replace("'", "''")}'",
-            DateTime dt => $"'{dt:yyyy-MM-dd HH:mm:ss}'",
-            DateTimeOffset dto => $"'{dto:yyyy-MM-dd HH:mm:ss}'",
-            _ => value.ToString() ?? "NULL"
+            DateTime dt => string.Create(CultureInfo.InvariantCulture, $"'{dt:yyyy-MM-dd HH:mm:ss}'"),
+            DateTimeOffset dto => string.Create(CultureInfo.InvariantCulture, $"'{dto:yyyy-MM-dd HH:mm:ss}'"),
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "NULL"
         };
     }
 }
