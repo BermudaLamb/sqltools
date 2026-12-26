@@ -273,7 +273,7 @@ internal sealed partial class LinqText
         }
     }
 
-    private Value ApplyGroupBy(InvocationExpressionSyntax call, List<ExpressionSyntax> arguments, Dictionary<string, Value> scope, Value row)
+    private Group ApplyGroupBy(InvocationExpressionSyntax call, List<ExpressionSyntax> arguments, Dictionary<string, Value> scope, Value row)
     {
         if (arguments.Count is not (1 or 2))
         {

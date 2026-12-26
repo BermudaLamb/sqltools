@@ -267,7 +267,8 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             sql = parser.TakeLeadingComments(sql, out var comment);
 
             // #206: the CTEs are kept as text, so they can be written back.
-            parser.TryParseWithClause(sql, out var withClause, out var mainQuery);
+            // With no WITH, mainQuery is the whole SQL, so what it returns isn't needed.
+            _ = parser.TryParseWithClause(sql, out var withClause, out var mainQuery);
 
             if (!parser.TryParseSelectStatement(mainQuery, out var clauses, out errorMessage))
             {

@@ -103,7 +103,7 @@ public static partial class SqlDialectConverter
         }
 
         var run = new Run(from, to, sqlAnywhereSyntax);
-        var text = run.Convert(sql);
+        var text = run.Apply(sql);
         return new SqlConversion(text, run.Converted, run.Kept);
     }
 
@@ -224,7 +224,7 @@ public static partial class SqlDialectConverter
         /// The whole conversion: MySQL's, SQLite's and BigQuery's own text is read first and written last (#178, #180,
         /// #181). Between MySQL and MariaDB only what differs is rewritten (#179).
         /// </summary>
-        public string Convert(string sql)
+        public string Apply(string sql)
         {
             if (FromMySql && ToMySql) return BetweenMySqlAndMariaDb(sql);
 
@@ -1145,9 +1145,11 @@ public static partial class SqlDialectConverter
                 return i + 1;
             }
 
-            return KeepPaging(sql, tokens, i, to == SqlDialect.SqlServer
+            var missing = tail.Percent ? "PERCENT" : "WITH TIES";
+            var why = to == SqlDialect.SqlServer
                 ? "SQL Server has WITH TIES and PERCENT only in TOP, which has no offset."
-                : $"{Name(to)} has no {(tail.Percent ? "PERCENT" : "WITH TIES")} in its paging.");
+                : $"{Name(to)} has no {missing} in its paging.";
+            return KeepPaging(sql, tokens, i, why);
         }
 
         // To PostgreSQL or Snowflake: LIMIT m OFFSET n, unless it was already a plain LIMIT.

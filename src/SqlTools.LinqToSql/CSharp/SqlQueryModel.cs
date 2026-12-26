@@ -58,11 +58,6 @@ internal sealed class SqlQueryModel
     /// <summary>Aliases of tables that are in the SQL but not in the LINQ, such as a RIGHT JOIN's.</summary>
     public HashSet<string> Missing { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Reads a parsed query; its OFFSET and FETCH clauses (#190, #191) are read as ORDER BY's paging.</summary>
-    public static SqlQueryModel Read(SqlServerQueryBreakdown query) =>
-        Read(query.SelectClause.Clause, query.FromClause.Clause, query.WhereClause.Clause,
-            query.GroupByClause.Clause, query.HavingClause.Clause, OrderByWithPaging(query));
-
     // ORDER BY's text with OFFSET n ROWS and FETCH NEXT m ROWS ONLY after it, as ReadOrderBy reads them.
     private static string? OrderByWithPaging(SqlServerQueryBreakdown query)
     {
@@ -72,6 +67,11 @@ internal sealed class SqlQueryModel
         if (query.IsUsingFetchClause) parts.Add($"FETCH NEXT {query.FetchClause.Clause} ROWS ONLY");
         return parts.Count == 0 ? null : string.Join(' ', parts);
     }
+
+    /// <summary>Reads a parsed query; its OFFSET and FETCH clauses (#190, #191) are read as ORDER BY's paging.</summary>
+    public static SqlQueryModel Read(SqlServerQueryBreakdown query) =>
+        Read(query.SelectClause.Clause, query.FromClause.Clause, query.WhereClause.Clause,
+            query.GroupByClause.Clause, query.HavingClause.Clause, OrderByWithPaging(query));
 
     public static SqlQueryModel Read(string? select, string? from, string? where, string? groupBy, string? having, string? orderBy)
     {
@@ -327,7 +327,7 @@ internal sealed class SqlQueryModel
         if (alias is not null) Missing.Add(alias);
     }
 
-    // A source's dotted name into name, past any subquery or table-valued function's brackets;
+    // Reads a source's dotted name into name, past any subquery or table-valued function's brackets, and
     // returns why LINQ can't read it, or null.
     private static string? ReadSourceName(List<SqlToken> tokens, ref int at, int last, List<string> name)
     {

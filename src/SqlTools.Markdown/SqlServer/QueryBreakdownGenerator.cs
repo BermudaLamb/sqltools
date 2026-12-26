@@ -107,14 +107,6 @@ public static class QueryBreakdownGenerator
         return sb.ToString();
     }
 
-    private static void AppendOwnClauses(StringBuilder sb, ref int nodeId, IReadOnlyList<(string Label, string? Text)> clauses)
-    {
-        foreach (var (label, text) in clauses)
-        {
-            AppendClauseNode(sb, ref nodeId, !string.IsNullOrWhiteSpace(text), text, label);
-        }
-    }
-
     /// <summary>
     /// Generates a Mermaid flowchart diagram from any SQL breakdown implementing ISqlBreakdown.
     /// </summary>
@@ -166,6 +158,14 @@ public static class QueryBreakdownGenerator
         sb.AppendLine("```");
 
         return sb.ToString();
+    }
+
+    private static void AppendOwnClauses(StringBuilder sb, ref int nodeId, IReadOnlyList<(string Label, string? Text)> clauses)
+    {
+        foreach (var (label, text) in clauses)
+        {
+            AppendClauseNode(sb, ref nodeId, !string.IsNullOrWhiteSpace(text), text, label);
+        }
     }
 
     /// <summary>

@@ -106,7 +106,7 @@ public class QueryConfigTests
             withTotals: false,
             rowLimit: 0);
 
-        // Filters is settable, so a group can gain an invalid filter after Value kept it;
+        // Filters is settable, so a group can gain an invalid filter after Value kept it, and
         // GetAllColumnIds goes through GetValidFilters, so 99 isn't referenced.
         group.Filters = [.. group.Filters, new CalculationFilter(99, [], [], [])];
 

@@ -21,7 +21,7 @@ public static class StatementBreakdown
     {
         ArgumentNullException.ThrowIfNull(statement);
         var text = statement.Trim();
-        var parsed = PlSqlText.FirstWord(text) switch
+        ISqlBreakdown? parsed = PlSqlText.FirstWord(text) switch
         {
             "SELECT" or "WITH" => Query(text),
             "INSERT" => Insert(text),
@@ -37,15 +37,15 @@ public static class StatementBreakdown
         return breakdown;
     }
 
-    private static ISqlBreakdown? Query(string sql) => QueryBreakdown.TryParse(sql, out var result) ? result : null;
+    private static QueryBreakdown? Query(string sql) => QueryBreakdown.TryParse(sql, out var result) ? result : null;
 
-    private static ISqlBreakdown? Insert(string sql) => InsertBreakdown.TryParse(sql, out var result) ? result : null;
+    private static InsertBreakdown? Insert(string sql) => InsertBreakdown.TryParse(sql, out var result) ? result : null;
 
-    private static ISqlBreakdown? Update(string sql) => UpdateBreakdown.TryParse(sql, out var result) ? result : null;
+    private static UpdateBreakdown? Update(string sql) => UpdateBreakdown.TryParse(sql, out var result) ? result : null;
 
-    private static ISqlBreakdown? Delete(string sql) => DeleteBreakdown.TryParse(sql, out var result) ? result : null;
+    private static DeleteBreakdown? Delete(string sql) => DeleteBreakdown.TryParse(sql, out var result) ? result : null;
 
-    private static ISqlBreakdown? Block(string sql) => BlockBreakdown.TryParse(sql, out var result, out _) ? result : null;
+    private static BlockBreakdown? Block(string sql) => BlockBreakdown.TryParse(sql, out var result, out _) ? result : null;
 
-    private static ISqlBreakdown? Procedure(string sql) => ProcedureBreakdown.TryParse(sql, out var result) ? result : null;
+    private static ProcedureBreakdown? Procedure(string sql) => ProcedureBreakdown.TryParse(sql, out var result) ? result : null;
 }

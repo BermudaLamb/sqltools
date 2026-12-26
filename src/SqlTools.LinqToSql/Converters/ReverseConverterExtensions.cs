@@ -308,7 +308,7 @@ public static class ReverseConverterExtensions
 
     // One switch for every dialect: the breakdown itself when it is already in the target dialect,
     // otherwise its clauses copied through a LinqQueryBreakdown.
-    private static object ConvertThroughLinq(QueryBreakdown breakdown, string targetDialect, string dialect)
+    private static QueryBreakdown ConvertThroughLinq(QueryBreakdown breakdown, string targetDialect, string dialect)
     {
         ArgumentNullException.ThrowIfNull(breakdown);
 

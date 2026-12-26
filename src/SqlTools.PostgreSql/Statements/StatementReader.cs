@@ -122,12 +122,9 @@ public class StatementReader : SqlServerStatementReader
     private void ReadOperator(char first, params string[] twoCharOperators)
     {
         MovePosition();
-        foreach (var twoCharOperator in twoCharOperators)
+        if (twoCharOperators.Any(twoCharOperator => TryMatchTwoCharOperator(twoCharOperator[1], twoCharOperator)))
         {
-            if (TryMatchTwoCharOperator(twoCharOperator[1], twoCharOperator))
-            {
-                return;
-            }
+            return;
         }
 
         _currentToken = new Token(TokenType.Operator, first.ToString());
