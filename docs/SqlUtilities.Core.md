@@ -1224,6 +1224,8 @@ sqlServerQuery.AddSelectExpression(productId);  // Uses T-SQL formatting
 
 ### Error Handling
 ```csharp
+string sql = "SELECT Name FROM dbo.Customers WHERE Region = 'East'";
+
 if (QueryBreakdown.TryParse(sql, out var query, out var error))
 {
     // Use query

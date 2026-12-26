@@ -152,6 +152,7 @@ Each clause can be any kind of string literal, including a raw `"""` string, or 
 ```csharp
 using SqlTools.Breakdowns.LinqToSql;
 
+var sql = "SELECT c.Name FROM Customers c WHERE c.Region = 'East'";
 var query = SqlTools.Breakdowns.SqlServer.QueryBreakdown.Parse(sql);
 
 LinqCode linq = query.ToLinq(LinqSyntax.Query);   // or LinqSyntax.Method

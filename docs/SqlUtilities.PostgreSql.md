@@ -124,6 +124,7 @@ breakdown.AddParameter("@stock_flag", true);
 Get all parameters as a dictionary:
 
 ```csharp
+var sql = "SELECT id, total FROM orders WHERE total > $1 AND status = $2";
 var breakdown = new QueryBreakdown(sql);
 breakdown.AddParameter("$1", 100);
 breakdown.AddParameter("$2", "Active");
@@ -356,6 +357,7 @@ Token-based SQL parsing:
 using SqlTools.Statements.PostgreSql;
 using SqlTools.Enums.SQL;
 
+var sql = "SELECT id, name FROM users";
 var reader = new StatementReader(sql);
 
 while (reader.Read())
@@ -517,6 +519,7 @@ query.AddParameter(":status", "Pending");
 ### 3. Validate Parameter Count
 
 ```csharp
+var sql = "SELECT id, total FROM orders WHERE total > $1 AND status = $2";
 var breakdown = new QueryBreakdown(sql);
 var parameters = breakdown.GetParameters();
 

@@ -15,6 +15,17 @@ using SqlTools.Breakdowns.LinqToSql;
 using SqlTools.Breakdowns.SqlServer;
 using SqlTools.Markdown.SqlServer;
 
+var sql = """
+    SELECT TOP 10 c.Name, SUM(o.Total) AS Revenue
+    FROM Customers c
+    JOIN Orders o ON o.CustomerId = c.Id
+    WHERE o.OrderDate >= @since
+      AND ISNULL(c.Region, 'EU') = 'EU'
+    GROUP BY c.Name
+    HAVING SUM(o.Total) > 1000
+    ORDER BY Revenue DESC
+    """;
+
 var query = QueryBreakdown.Parse(sql);
 
 // Read one part
