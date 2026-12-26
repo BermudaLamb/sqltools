@@ -221,19 +221,26 @@ sequenceDiagram
 | `SqlTools.Breakdowns.Snowflake` | Snowflake-specific implementations | `QueryBreakdown`, `CommandVisitor` |
 | `SqlTools.Statements.SqlServer` | SQL Server statement parsing | `StatementParser`, `StatementReader`, `StatementExpressionParser` |
 | `SqlTools.Statements.Snowflake` | Snowflake statement parsing | `StatementParser`, `StatementReader`, `StatementExpressionParser` |
-| `SqlTools.Classes` | Core data structures | `SqlClause`, `SqlClauses`, `Token` |
-| `SqlTools.Enums.SQL` | SQL-related enumerations | `TokenType`, `SqlDataType`, `FilterOperation` |
-| `SqlTools.Utilities` | Helper utilities | `SqlUtils`, `ArrayUtils`, `GuidUtils`, `StringUtils` |
-| `SqlTools.Extensions` | Extension methods | `StringBuilderEx` |
-| `SqlTools.Expressions` | Expression tree components | `Expression`, literal/operator/function types |
-| `SqlTools.Interfaces` | Contracts and abstractions | `IQueryBreakdown`, `IStatementReader` |
+| `SqlTools.SqlBreakdown.Classes` | Core data structures | `SqlClause`, `SqlClauses`, `Token` |
+| `SqlTools.SqlBreakdown.Enums.SQL` | SQL-related enumerations | `TokenType`, `SqlDataType`, `FilterOperation` |
+| `SqlTools.SqlBreakdown.Utilities` | Helper utilities | `SqlUtils`, `ArrayUtils`, `GuidUtils`, `StringUtils` |
+| `SqlTools.SqlBreakdown.Extensions` | Extension methods | `StringBuilderEx` |
+| `SqlTools.SqlBreakdown.Expressions` | Expression tree components | `Expression`, literal/operator/function types |
+| `SqlTools.SqlBreakdown.Interfaces` | Contracts and abstractions | `IQueryBreakdown`, `IStatementReader` |
 
 ## Installation
 
-Reference the `SqlTools` package (`SqlTools.SqlBreakdown` project) in your project to access the `SqlTools` namespace.
+The core is the `SqlTools.QueryBreakdown` package (the `src/SqlTools.SqlBreakdown` project). Each dialect package depends on it, so installing a dialect brings it in:
+
+```bash
+dotnet add package SqlTools.QueryBreakdown.SqlServer
+```
+
+The core's types are in the `SqlTools.SqlBreakdown.*` namespaces, and each dialect's in `SqlTools.Breakdowns.<Dialect>`:
 
 ```csharp
-using SqlTools;
+using SqlTools.Breakdowns.SqlServer;
+using SqlTools.SqlBreakdown.Expressions;
 ```
 
 ## Usage
@@ -372,8 +379,8 @@ query.SetParameterValue("@Region", "West");
 Build queries type-safely using expression trees with operator overloads:
 
 ```csharp
-using SqlTools.Expressions;
-using SqlTools.Expressions.Literals;
+using SqlTools.SqlBreakdown.Expressions;
+using SqlTools.SqlBreakdown.Expressions.Literals;
 
 var query = new QueryBreakdown();
 query.FromClause = "Products";
@@ -457,7 +464,7 @@ query.AddWhereExpression(
 Build GROUP BY, ORDER BY, and HAVING clauses using expressions:
 
 ```csharp
-using SqlTools.Expressions;
+using SqlTools.SqlBreakdown.Expressions;
 
 var query = new QueryBreakdown();
 query.FromClause = "Sales";
@@ -737,7 +744,7 @@ query.SetParameterValue("status", "ACTIVE");
 Snowflake supports the same expression API with dialect-specific formatting:
 
 ```csharp
-using SqlTools.Expressions;
+using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.Breakdowns.Snowflake;
 
 var query = new QueryBreakdown();

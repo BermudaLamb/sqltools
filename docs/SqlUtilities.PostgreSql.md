@@ -355,7 +355,7 @@ Token-based SQL parsing:
 
 ```csharp
 using SqlTools.Statements.PostgreSql;
-using SqlTools.Enums.SQL;
+using SqlTools.SqlBreakdown.Enums.SQL;
 
 var sql = "SELECT id, name FROM users";
 var reader = new StatementReader(sql);

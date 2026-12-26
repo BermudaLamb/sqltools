@@ -161,8 +161,8 @@ string mermaidDiagram = generator.GenerateMermaidDiagram(breakdown, "User Query"
 
 ## See Also
 
-- [SqlTools](../SqlTools/README.md) - Core SQL utilities
-- [SqlTools.SqlServer](../SqlTools.SqlServer/README.md) - SQL Server support
+- [SqlTools](../../docs/SqlUtilities.Core.md) - Core SQL utilities
+- [SqlTools.SqlServer](../../docs/SqlUtilities.SqlServer.md) - SQL Server support
 - [SqlTools.PostgreSql](../SqlTools.PostgreSql/README.md), [SqlTools.Oracle](../SqlTools.Oracle/README.md), [SqlTools.MySql](../SqlTools.MySql/README.md), [SqlTools.MariaDb](../SqlTools.MariaDb/README.md), [SqlTools.Sqlite](../SqlTools.Sqlite/README.md), [SqlTools.BigQuery](../SqlTools.BigQuery/README.md), [SqlTools.Redshift](../SqlTools.Redshift/README.md), [SqlTools.SapAse](../SqlTools.SapAse/README.md) and [SqlTools.SqlAnywhere](../SqlTools.SqlAnywhere/README.md) - PostgreSQL, Oracle, MySQL, MariaDB, SQLite, BigQuery, Redshift, SAP ASE and SAP SQL Anywhere support
 - [SqlTools.Markdown](../SqlTools.Markdown/README.md) - Markdown generation
 

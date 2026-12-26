@@ -1,3 +1,5 @@
+> Archived on 2026-12-24 (#320): a February 2026 status report on CTE work that has since been finished, with file paths (src/SqlTools/...) that have since moved. CTE use is in [SqlUtilities.Core.md](../SqlUtilities.Core.md).
+
 # WITH Clause Implementation - Next Steps & Recommendations
 
 **Document Date:** February 25, 2026 (Updated)

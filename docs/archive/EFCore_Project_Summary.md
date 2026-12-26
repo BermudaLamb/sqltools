@@ -1,3 +1,5 @@
+> Archived on 2026-12-24 (#320): the summary written when SqlTools.EFCore was created; the package's current use is in [EFCore_Integration_Guide.md](../EFCore_Integration_Guide.md).
+
 # SqlTools.EFCore - Project Creation Summary
 
 ## Overview

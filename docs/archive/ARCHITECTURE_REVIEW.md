@@ -1,3 +1,5 @@
+> Archived on 2026-12-24 (#320): a February 2026 review written when only SQL Server and Snowflake existed; it doesn't cover the other dialects, SqlTools.Query or the current project layout. See the package pages in [docs/README.md](../README.md).
+
 # SQL Parser Architecture Review
 
 ## Current Architecture (Updated: February 2026)

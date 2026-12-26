@@ -259,7 +259,7 @@ See LICENSE in the repository root.
 
 ## See Also
 
-- [SqlTools](../SqlTools/README.md) - Core SQL Tools framework
-- [SqlTools.SqlServer](../SqlTools.SqlServer/README.md) - SQL Server dialect
-- [SqlTools.Snowflake](../SqlTools.Snowflake/README.md) - Snowflake dialect
+- [SqlTools](../../docs/SqlUtilities.Core.md) - Core SQL Tools framework
+- [SqlTools.SqlServer](../../docs/SqlUtilities.SqlServer.md) - SQL Server dialect
+- [SqlTools.Snowflake](../../docs/SqlUtilities.Snowflake.md) - Snowflake dialect
 - [QueryBreakdown Usage](../../docs/SqlBreakdownCollection_Usage.md) - Framework documentation

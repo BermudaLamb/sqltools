@@ -80,9 +80,8 @@ This library is developed and maintained by Lambda Associates
 Comprehensive documentation is available in the [docs](docs/) folder:
 
 ### Core Documentation
-- **[Architecture Review](docs/ARCHITECTURE_REVIEW.md)** - Design patterns, class hierarchies, and extensibility guide
-- **[API Documentation](docs/SqlUtilities.Core.md)** - Complete API reference with examples
-- **[NuGet Packaging](docs/NUGET_PACKAGING.md)** - Build and publishing guidelines
+- **[API Documentation](docs/SqlUtilities.Core.md)** - Complete API reference with examples, CTEs included
+- **[Releasing](docs/RELEASING.md)** - How a version tag publishes the packages to nuget.org
 
 ### Dialect-Specific Guides
 - **[SQL Server Guide](docs/SqlUtilities.SqlServer.md)** - T-SQL specific features
@@ -91,22 +90,26 @@ Comprehensive documentation is available in the [docs](docs/) folder:
 - **[SAP ASE Guide](docs/SqlUtilities.SapAse.md)** - SAP ASE (Sybase) on its SQL Server base: TOP, ROWS LIMIT, COMPUTE, go batches and what ASE refuses
 - **[SAP SQL Anywhere Guide](docs/SqlUtilities.SqlAnywhere.md)** - SAP SQL Anywhere on its SQL Server base: Watcom SQL and Transact-SQL, TOP n START AT m, LIMIT, CALL and what SQL Anywhere refuses
 - **[Snowflake Guide](docs/SqlUtilities.Snowflake.md)** - Snowflake SQL specific features
+- **[Oracle Guide](docs/SqlUtilities.Oracle.md)** - Bind parameters, OFFSET ... FETCH, PL/SQL blocks and SQL*Plus scripts
+- **[MySQL Guide](docs/SqlUtilities.MySql.md)** - Backtick names, LIMIT, compound statements and DELIMITER scripts
+- **[MariaDB Guide](docs/SqlUtilities.MariaDb.md)** - MariaDB on its MySQL base: RETURNING, OFFSET ... FETCH, FOR PORTION OF and SET STATEMENT
+- **[SQLite Guide](docs/SqlUtilities.Sqlite.md)** - Upserts, RETURNING, triggers and transactions
+- **[BigQuery Guide](docs/SqlUtilities.BigQuery.md)** - GoogleSQL: QUALIFY, set operations, blocks and scripts
 - **[LINQ to SQL Guide](docs/SqlUtilities.LinqToSql.md)** - LINQ query analysis and expression trees
 
 ### Integration & Visualization
 - **[Markdown Visualization](docs/SqlUtilities.Markdown.md)** - Mermaid diagram generation guide
 - **[EFCore Integration](docs/EFCore_Integration_Guide.md)** - Entity Framework Core patterns
-- **[WITH Clause Implementation](docs/WITHCLAUSE_NEXT_STEPS.md)** - CTE feature details
+- **[Query Builder](docs/SqlUtilities.Query.md)** - Describe a query by its rows, values and filters with QueryConfig
+- **[Rules](docs/SqlUtilities.Rules.md)** - Rule expressions over objects, in C# or a Markdown/LaTeX syntax
 
 See the [documentation index](docs/README.md) for a complete list.
 
 ## Branching and Versioning
 
-| branch     | version format        | example         |
-| ---------- | --------------------- | --------------- |
-| main       | #.#.#                 | 1.2.3           |
-| feature/\* | #.#+1.0-featureName.# | 1.3.0-newfeat.1 |
-| fix/\*     | #.#.#+1-fixName.#     | 1.2.4-bug.1     |
+Work is done on short-lived branches, such as `feat/123-short-name` or `fix/123-short-name`, and squash-merged into `main` through a pull request. Branches don't get package versions of their own.
+
+A release is a tag. Every package is released together, with the version of a `vX.Y.Z` tag (or `vX.Y.Z-beta.1` for a prerelease) on the published repo `bermudalamb/sqltools`; the `<Version>` in each `.csproj` isn't used. Versions follow [SemVer](https://semver.org/). See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Usage
 
@@ -147,35 +150,41 @@ dotnet test testContainers/SqlTools.PostgreSql.TestContainers
 **Note:** These integration tests are excluded from the main solution to support Docker-less build environments. They remain fully functional for local development and can be run independently as shown above.
 
 #### Core & Dialect Packages
-* **SqlTools** - Core SQL parsing and expression library
-* **SqlTools.SqlServer** - SQL Server (T-SQL) specific implementations
-* **SqlTools.PostgreSql** - PostgreSQL specific implementations with parameter analysis
-* **SqlTools.Snowflake** - Snowflake SQL specific implementations
-* **SqlTools.Oracle** - Oracle specific implementations: queries, DML, PL/SQL blocks, procedure calls and scripts
-* **SqlTools.MySql** - MySQL specific implementations: queries, DML, compound statements, CALL and scripts
-* **SqlTools.MariaDb** - MariaDB specific implementations, built on SqlTools.MySql: queries, DML with RETURNING, compound statements, CALL and scripts
-* **SqlTools.Sqlite** - SQLite specific implementations: queries, DML with upsert and RETURNING, triggers, transaction statements and scripts
-* **SqlTools.BigQuery** - BigQuery (GoogleSQL) specific implementations: queries, DML, blocks, CALL, transaction statements and scripts
-* **SqlTools.Redshift** - Amazon Redshift specific implementations, built on SqlTools.PostgreSql: queries, DML, COPY, UNLOAD, PL/pgSQL blocks, CALL, transaction statements and scripts
-* **SqlTools.SapAse** - SAP ASE (Sybase) specific implementations, built on SqlTools.SqlServer: queries, DML, BEGIN ... END blocks, EXEC, transaction statements and go-separated scripts
-* **SqlTools.SqlAnywhere** - SAP SQL Anywhere specific implementations, built on SqlTools.SqlServer: queries, DML, CALL and EXEC, BEGIN ... END blocks, transaction statements and scripts, in Watcom SQL or Transact-SQL
-* **SqlTools.LinqToSql** - LINQ to SQL query analysis and expression tree parsing
+* **SqlTools.QueryBreakdown** - Core SQL parsing and expression library (project `src/SqlTools.SqlBreakdown`)
+* **SqlTools.QueryBreakdown.SqlServer** - SQL Server (T-SQL) specific implementations
+* **SqlTools.QueryBreakdown.PostgreSql** - PostgreSQL specific implementations with parameter analysis
+* **SqlTools.QueryBreakdown.Snowflake** - Snowflake SQL specific implementations
+* **SqlTools.QueryBreakdown.Oracle** - Oracle specific implementations: queries, DML, PL/SQL blocks, procedure calls and scripts
+* **SqlTools.QueryBreakdown.MySql** - MySQL specific implementations: queries, DML, compound statements, CALL and scripts
+* **SqlTools.QueryBreakdown.MariaDb** - MariaDB specific implementations, built on the MySQL package: queries, DML with RETURNING, compound statements, CALL and scripts
+* **SqlTools.QueryBreakdown.Sqlite** - SQLite specific implementations: queries, DML with upsert and RETURNING, triggers, transaction statements and scripts
+* **SqlTools.QueryBreakdown.BigQuery** - BigQuery (GoogleSQL) specific implementations: queries, DML, blocks, CALL, transaction statements and scripts
+* **SqlTools.QueryBreakdown.Redshift** - Amazon Redshift specific implementations, built on the PostgreSQL package: queries, DML, COPY, UNLOAD, PL/pgSQL blocks, CALL, transaction statements and scripts
+* **SqlTools.QueryBreakdown.SapAse** - SAP ASE (Sybase) specific implementations, built on the SQL Server package: queries, DML, BEGIN ... END blocks, EXEC, transaction statements and go-separated scripts
+* **SqlTools.QueryBreakdown.SqlAnywhere** - SAP SQL Anywhere specific implementations, built on the SQL Server package: queries, DML, CALL and EXEC, BEGIN ... END blocks, transaction statements and scripts, in Watcom SQL or Transact-SQL
+* **SqlTools.QueryBreakdown.LinqToSql** - LINQ to SQL query analysis and expression tree parsing
 
 #### Integration & Visualization Packages
-* **SqlTools.Markdown** - Mermaid diagram generation for all SQL dialects
-* **SqlTools.EFCore** - Entity Framework Core integration for QueryBreakdown persistence
-* **SqlTools.Rules** - Rule engine for SQL query validation and analysis
+* **SqlTools.QueryBreakdown.Markdown** - Mermaid diagram generation for all SQL dialects
+* **SqlTools.QueryBreakdown.EFCore** - Entity Framework Core integration for QueryBreakdown persistence
+* **SqlTools.QueryBreakdown.Query** - The Builder's model: a query described by its rows, values and filters (`QueryConfig`), which each dialect's `ExpressionFactory` turns into WHERE conditions
+* **SqlTools.QueryBreakdown.Rules** - Rule expressions over an object's properties, written in C# or in a Markdown/LaTeX syntax
 
 ### NuGet Packages
 
-Every library listed above is set up as a NuGet package with the same name. The core library's project is `src/SqlTools.SqlBreakdown`, and its package is `SqlTools`. `SqlTools.Query`, which builds SQL from a description of the rows, values and filters you want, is a package too.
+Each library above is a NuGet package with the name shown. Its project is in `src/`, named without `QueryBreakdown`: `SqlTools.QueryBreakdown.SqlServer` is `src/SqlTools.SqlServer`. The core library's project is `src/SqlTools.SqlBreakdown`, and its package is `SqlTools.QueryBreakdown`.
+
+```bash
+dotnet add package SqlTools.QueryBreakdown.SqlServer
+```
+
+A dialect package brings in what it's built on, and the core.
 
 ### Package Features
 
 **Package Metadata:**
 - Symbol packages (snupkg) for debugging support
-- Source Link enabled for debugging into package source
-- XML documentation included
+- XML documentation included, for the members that have it
 - MIT License
 - README included in package
 
@@ -183,46 +192,15 @@ Every library listed above is set up as a NuGet package with the same name. The 
 - .NET 8.0 target framework
 - Nullable reference types enabled
 - .NET Analyzers and code style enforcement
-- Full XML documentation on public APIs
 - EditorConfig for consistent code style
 
-### Creating NuGet Packages
+### Releasing
 
-Build and create packages:
+The packages are published to nuget.org by a version tag, not by hand: see [docs/RELEASING.md](docs/RELEASING.md). To look at the packages before a release, pack them locally:
+
 ```bash
-dotnet pack SqlTools.QueryBreakdown.sln -c Release
+dotnet pack SqlTools.QueryBreakdown.sln -c Release -p:Version=1.2.3 -o ./artifacts
 ```
-
-Packages will be output to the `bin/Release` folders of each project.
-
-Create a specific package:
-```bash
-dotnet pack src/SqlTools.SqlBreakdown/SqlTools.SqlBreakdown.csproj -c Release -o ./nupkg
-```
-
-### Publishing to NuGet
-
-Validate package before publishing:
-```bash
-dotnet tool install -g dotnet-validate
-dotnet validate package nupkg/SqlTools.1.0.0.nupkg
-```
-
-Publish to NuGet.org:
-```bash
-dotnet nuget push nupkg/SqlTools.1.0.0.nupkg --api-key YOUR_API_KEY --source https://api.nuget.org/v3/index.json
-```
-
-### Publishing Checklist
-
-Before publishing to NuGet.org:
-- [ ] Verify all public APIs have XML documentation
-- [ ] Run full test suite and ensure 100% pass rate
-- [ ] Update version number according to SemVer
-- [ ] Update PackageReleaseNotes with changes
-- [ ] Test package installation in a clean project
-- [ ] Validate package contents using `dotnet validate`
-- [ ] Push symbols to symbol server for debugging support
 
 ## Development
 
@@ -236,6 +214,6 @@ Before publishing to NuGet.org:
 - **SonarQube**: Static analysis issues are tracked
 
 ### API Guidelines
-- All public APIs must have XML documentation
+- Give public APIs XML documentation. Not every member has it yet, so the compiler warning for a missing one (CS1591) is turned off
 - Follow [.NET API Design Guidelines](https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/)
 - Maintain backward compatibility within major versions (SemVer)
