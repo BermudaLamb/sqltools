@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.Oracle;
 
 namespace SqlTools.Breakdowns.Oracle;
@@ -96,15 +97,15 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// Gets a summary of all queries including their types and basic composition.
     /// </summary>
     /// <returns>Summary information for each query.</returns>
-    public IEnumerable<SqlServer.QuerySummary> GetQuerySummaries()
-        => SqlServer.QueryCollectionAnalysisHelper.GetQuerySummaries(QueryBreakdowns);
+    public IEnumerable<QuerySummary> GetQuerySummaries()
+        => QueryCollectionAnalysisHelper.GetQuerySummaries(QueryBreakdowns);
 
     /// <summary>
     /// Gets the total number of selected columns across all queries.
     /// </summary>
     /// <returns>Total column count.</returns>
     public int GetTotalSelectedColumns()
-        => SqlServer.QueryCollectionAnalysisHelper.GetTotalSelectedColumns(QueryBreakdowns);
+        => QueryCollectionAnalysisHelper.GetTotalSelectedColumns(QueryBreakdowns);
 
     /// <summary>
     /// Gets all unique table names referenced across all queries.
@@ -115,14 +116,14 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// </remarks>
     /// <returns>List of unique table names.</returns>
     public IEnumerable<string> GetUniqueTableReferences()
-        => SqlServer.QueryCollectionAnalysisHelper.GetUniqueTableReferences(QueryBreakdowns);
+        => QueryCollectionAnalysisHelper.GetUniqueTableReferences(QueryBreakdowns);
 
     /// <summary>
     /// Gets parameter usage information across all queries, with bind parameters as written (<c>:name</c>, <c>:1</c>).
     /// </summary>
     /// <returns>Parameter usage information.</returns>
     public IEnumerable<SqlServer.ParameterUsageRecord> GetParameterUsageReport()
-        => SqlServer.QueryCollectionAnalysisHelper.GetParameterUsage(QueryBreakdowns)
+        => QueryCollectionAnalysisHelper.GetParameterUsage(QueryBreakdowns)
             .Select(usage => new SqlServer.ParameterUsageRecord(
                 usage.Name, usage.Value, usage.UsedInQueryCount, usage.TotalQueries, usage.UsedInQueryCount == usage.TotalQueries));
 

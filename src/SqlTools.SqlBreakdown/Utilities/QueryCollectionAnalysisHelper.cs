@@ -1,12 +1,14 @@
-namespace SqlTools.Breakdowns.SqlServer;
+using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
+
+namespace SqlTools.SqlBreakdown.Utilities;
 
 /// <summary>
 /// Provides dialect-agnostic analysis routines shared by the query breakdown collections.
 /// </summary>
 /// <remarks>
-/// These operations depend only on members exposed by <see cref="QueryBreakdown"/>. Because the
-/// PostgreSQL and Snowflake query types derive from <see cref="QueryBreakdown"/>, their collections
-/// reuse this logic through <see cref="IEnumerable{T}"/> covariance instead of duplicating it.
+/// These operations depend only on members exposed by <see cref="IQueryBreakdown"/>, so every dialect's
+/// collection reuses this logic through <see cref="IEnumerable{T}"/> covariance instead of duplicating it.
 /// </remarks>
 public static class QueryCollectionAnalysisHelper
 {
@@ -15,7 +17,7 @@ public static class QueryCollectionAnalysisHelper
     /// </summary>
     /// <param name="queries">The queries to inspect.</param>
     /// <returns>Total column count.</returns>
-    public static int GetTotalSelectedColumns(IEnumerable<QueryBreakdown> queries)
+    public static int GetTotalSelectedColumns(IEnumerable<IQueryBreakdown> queries)
     {
         return queries.Sum(q =>
             !string.IsNullOrWhiteSpace(q.SelectClause?.Clause)
@@ -28,11 +30,11 @@ public static class QueryCollectionAnalysisHelper
     /// </summary>
     /// <remarks>
     /// This provides a quick overview of which tables are being queried: those in each query's FROM, as
-    /// <see cref="QueryBreakdown.GetTableNames"/> gives them. A table that's only in a WHERE or SELECT subquery isn't there.
+    /// <see cref="IQueryBreakdown.GetTableNames"/> gives them. A table that's only in a WHERE or SELECT subquery isn't there.
     /// </remarks>
     /// <param name="queries">The queries to inspect.</param>
     /// <returns>List of unique table names.</returns>
-    public static IEnumerable<string> GetUniqueTableReferences(IEnumerable<QueryBreakdown> queries)
+    public static IEnumerable<string> GetUniqueTableReferences(IEnumerable<IQueryBreakdown> queries)
     {
         return new HashSet<string>(queries.SelectMany(q => q.GetTableNames()), StringComparer.OrdinalIgnoreCase);
     }
@@ -42,7 +44,7 @@ public static class QueryCollectionAnalysisHelper
     /// </summary>
     /// <param name="queries">The queries to summarize.</param>
     /// <returns>Summary information for each query.</returns>
-    public static IEnumerable<QuerySummary> GetQuerySummaries(IEnumerable<QueryBreakdown> queries)
+    public static IEnumerable<QuerySummary> GetQuerySummaries(IEnumerable<IQueryBreakdown> queries)
     {
         return queries.Select((q, index) => new QuerySummary
         {
@@ -70,9 +72,9 @@ public static class QueryCollectionAnalysisHelper
     /// are synchronized, to avoid adding unused parameters.
     /// </remarks>
     /// <param name="queries">The queries whose parameters should be synchronized.</param>
-    public static void SynchronizeParameters(IEnumerable<QueryBreakdown> queries)
+    public static void SynchronizeParameters(IEnumerable<IQueryBreakdown> queries)
     {
-        var queryList = queries as IReadOnlyList<QueryBreakdown> ?? queries.ToList();
+        var queryList = queries as IReadOnlyList<IQueryBreakdown> ?? queries.ToList();
 
         // Get all unique parameter names across all queries
         var allParameterNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -121,7 +123,7 @@ public static class QueryCollectionAnalysisHelper
     /// </remarks>
     /// <param name="queries">The queries to inspect.</param>
     /// <returns>A dictionary containing all unique parameters across all queries.</returns>
-    public static Dictionary<string, object?> GetCombinedParameters(IEnumerable<QueryBreakdown> queries)
+    public static Dictionary<string, object?> GetCombinedParameters(IEnumerable<IQueryBreakdown> queries)
     {
         var combinedParams = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
@@ -156,9 +158,9 @@ public static class QueryCollectionAnalysisHelper
     /// queries using it, and the total query count.
     /// </returns>
     public static IEnumerable<(string Name, object? Value, int UsedInQueryCount, int TotalQueries)> GetParameterUsage(
-        IEnumerable<QueryBreakdown> queries)
+        IEnumerable<IQueryBreakdown> queries)
     {
-        var queryList = queries as IReadOnlyList<QueryBreakdown> ?? queries.ToList();
+        var queryList = queries as IReadOnlyList<IQueryBreakdown> ?? queries.ToList();
 
         // Collect all unique parameter names from both ParameterList and Parameters dictionary
         var allParamNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

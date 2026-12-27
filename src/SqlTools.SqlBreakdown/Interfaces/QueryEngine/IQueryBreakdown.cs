@@ -139,6 +139,19 @@ public interface IQueryBreakdown
     IEnumerable<IQueryParam> ParameterList { get; }
 
     /// <summary>
+    /// Gets the parameter dictionary containing parameter names and their values. Parameter values can be set or
+    /// updated after parsing.
+    /// </summary>
+    Dictionary<string, object> Parameters { get; }
+
+    /// <summary>
+    /// Gets the names of the tables in the FROM clause, each once: those in its comma list, its joins and its
+    /// subqueries.
+    /// </summary>
+    /// <returns>The names as written, without their aliases.</returns>
+    IReadOnlyList<string> GetTableNames();
+
+    /// <summary>
     /// Gets the complete SQL statement for this query.
     /// </summary>
     /// <param name="includeSetupFinish">Whether to include setup and finish clauses.</param>

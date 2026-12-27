@@ -1,7 +1,7 @@
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.Statements.Sqlite;
-using Analysis = SqlTools.Breakdowns.SqlServer.QueryCollectionAnalysisHelper;
+using Analysis = SqlTools.SqlBreakdown.Utilities.QueryCollectionAnalysisHelper;
 using IView = SqlTools.Breakdowns.SqlServer.IQueryBreakdownCollectionView;
 using ParameterUsage = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
 
@@ -95,7 +95,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, IView
     /// Gets a summary of each query: which clauses it has, and how many columns and parameters.
     /// </summary>
     /// <returns>The summaries, in order.</returns>
-    public IEnumerable<SqlServer.QuerySummary> GetQuerySummaries() => Analysis.GetQuerySummaries(QueryBreakdowns);
+    public IEnumerable<QuerySummary> GetQuerySummaries() => Analysis.GetQuerySummaries(QueryBreakdowns);
 
     IReadOnlyList<SqlServer.QueryBreakdown> IView.QueriesForReport => QueryBreakdowns;
 

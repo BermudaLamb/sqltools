@@ -3,7 +3,7 @@ using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlAnywhere;
-using Analysis = SqlTools.Breakdowns.SqlServer.QueryCollectionAnalysisHelper;
+using Analysis = SqlTools.SqlBreakdown.Utilities.QueryCollectionAnalysisHelper;
 using UsageRecord = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
 
 namespace SqlTools.Breakdowns.SqlAnywhere;
@@ -147,5 +147,5 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// Gets a summary of each query: which clauses it has, and how many columns and parameters.
     /// </summary>
     /// <returns>The summaries, in order.</returns>
-    public IEnumerable<SqlServer.QuerySummary> GetQuerySummaries() => Analysis.GetQuerySummaries(QueryBreakdowns);
+    public IEnumerable<QuerySummary> GetQuerySummaries() => Analysis.GetQuerySummaries(QueryBreakdowns);
 }

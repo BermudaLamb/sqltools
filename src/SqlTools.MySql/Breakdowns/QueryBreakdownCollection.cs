@@ -3,7 +3,7 @@ using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.MySql;
-using Analysis = SqlTools.Breakdowns.SqlServer.QueryCollectionAnalysisHelper;
+using Analysis = SqlTools.SqlBreakdown.Utilities.QueryCollectionAnalysisHelper;
 using CollectionView = SqlTools.Breakdowns.SqlServer.IQueryBreakdownCollectionView;
 using UsageRecord = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
 
@@ -131,7 +131,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, CollectionView
     /// Gets a summary of each query: its type and basic composition.
     /// </summary>
     /// <returns>Summary information for each query.</returns>
-    public IEnumerable<SqlServer.QuerySummary> GetQuerySummaries() => Analysis.GetQuerySummaries(QueryBreakdowns);
+    public IEnumerable<QuerySummary> GetQuerySummaries() => Analysis.GetQuerySummaries(QueryBreakdowns);
 
     /// <summary>
     /// Gets how the queries use each parameter, named as written (<c>?</c>, <c>@name</c>).

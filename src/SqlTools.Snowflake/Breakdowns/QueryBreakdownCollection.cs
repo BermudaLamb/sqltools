@@ -409,7 +409,7 @@ public class QueryBreakdownCollection : SqlServer.QueryBreakdownCollectionBase<Q
     /// <returns>Parameter usage information.</returns>
     public IEnumerable<ParameterUsageReport> GetParameterUsageReport()
     {
-        return SqlServer.QueryCollectionAnalysisHelper.GetParameterUsage(QueryBreakdownList)
+        return QueryCollectionAnalysisHelper.GetParameterUsage(QueryBreakdownList)
             .Select(usage => new ParameterUsageReport
             {
                 ParameterName = usage.Name,

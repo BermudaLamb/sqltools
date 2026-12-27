@@ -1,4 +1,5 @@
 using SqlTools.Breakdowns.SqlServer;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.SqlServer.Tests.SqlServer;
 

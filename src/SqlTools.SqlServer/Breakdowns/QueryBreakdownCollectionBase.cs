@@ -1,5 +1,6 @@
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.SqlServer;
 
