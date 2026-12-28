@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace SqlTools.SqlBreakdown.Utilities;
@@ -79,10 +78,6 @@ public static class GuidUtils
 
         if (string.IsNullOrEmpty(newguid))
         {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
             return Guid.Empty;
         }
 
@@ -121,18 +116,7 @@ public static class GuidUtils
         newguid = new string(guidChars);
 
         // Here goes nothing
-        try
-        {
-            return new Guid(newguid);
-        }
-        catch
-        {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
-            throw;
-        }
+        return new Guid(newguid);
     }
 
     /// <summary>

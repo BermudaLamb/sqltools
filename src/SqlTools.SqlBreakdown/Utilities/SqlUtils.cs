@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Enums.SQL;
 using SqlTools.SqlBreakdown.Exceptions;
@@ -153,10 +152,6 @@ public static partial class SqlUtils
 
         if (objectExpression.Count(x => x == '.') > 1)
         {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
             throw new NotSupportedException("Indeterminable Object Name");
         }
 
@@ -181,10 +176,6 @@ public static partial class SqlUtils
 
         if (objectExpression.Count(x => x == '.') > 1)
         {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
             throw new NotSupportedException("Indeterminable Schema Name");
         }
 
@@ -695,10 +686,7 @@ public static partial class SqlUtils
                     return s;
 
                 case SqlDataType.Timestamp:
-                    if (Debugger.IsAttached)
-                    {
-                        Debugger.Break(); // Timestamps cannot have default values
-                    }
+                    // Timestamps cannot have default values.
                     throw new CatastrophicFailureException();
 
                 case SqlDataType.TinyInt:
@@ -734,15 +722,7 @@ public static partial class SqlUtils
     }
 
     // A type whose default isn't read yet.
-    private static object? NotSupported()
-    {
-        if (Debugger.IsAttached)
-        {
-            Debugger.Break(); // Not supported yet
-        }
-
-        return null;
-    }
+    private static object? NotSupported() => null;
 
     // getdate() as now, else the date in text.
     private static DateTime DefaultDate(string s, string text) =>

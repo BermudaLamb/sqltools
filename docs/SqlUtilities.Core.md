@@ -1089,10 +1089,7 @@ Static utility methods split across multiple files in `Utilities/` folder:
 - `SqlColumnHelpers.cs` - Column and alias helpers
 - `SqlDataTypeHelpers.cs` - Data type checks
 - `SqlFilterHelpers.cs` - Filter value helpers
-- `SqlGuidHelpers.cs` - GUID-related SQL operations
 - `SqlPagingHelpers.cs` - Query pagination
-- `SqlSchemaHelpers.cs` - Schema information
-- `SqlAggregationHelpers.cs` - Aggregate function helpers
 
 #### Other Utilities
 - `ArrayUtils` - Array and CSV conversion utilities
@@ -1475,13 +1472,10 @@ SqlTools/
     ├── StringUtils.cs
     ├── SqlUtils.cs                # Core SQL utilities
     ├── SqlUtils.Filters.cs        # Filter generation
-    ├── SqlAggregationHelpers.cs   # Aggregate functions
     ├── SqlColumnHelpers.cs        # Column operations
     ├── SqlDataTypeHelpers.cs      # Type checking
     ├── SqlFilterHelpers.cs        # Filter helpers
-    ├── SqlGuidHelpers.cs          # GUID operations
-    ├── SqlPagingHelpers.cs        # Pagination
-    └── SqlSchemaHelpers.cs        # Schema info
+    └── SqlPagingHelpers.cs        # Pagination
 ```
 
 ### Key File Relationships

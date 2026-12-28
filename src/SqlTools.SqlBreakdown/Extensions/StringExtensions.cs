@@ -9,47 +9,6 @@ namespace SqlTools.SqlBreakdown.Extensions;
 public static class StringExtensions
 {
     /// <summary>
-    /// Trims the specified number of characters from the beginning and end of the string.
-    /// For instance, if <paramref name="trimLength"/> is 1 and the string is "(Test)", the return value would be "Test".
-    /// </summary>
-    /// <param name="value">The string to trim.</param>
-    /// <param name="trimLength">The number of characters to trim from each end.</param>
-    /// <returns>
-    /// The string without its first and last <paramref name="trimLength"/> characters,
-    /// or an empty string when it is shorter than twice <paramref name="trimLength"/>.
-    /// </returns>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="trimLength"/> is negative.</exception>
-    [Obsolete("Use a range instead: value[trimLength..^trimLength].")]
-    public static string TakeInner(this string value, int trimLength)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(trimLength);
-
-        // Written without trimLength * 2, which can overflow.
-        if (value.Length - trimLength <= trimLength)
-        {
-            return string.Empty;
-        }
-
-        return value[trimLength..^trimLength];
-    }
-
-    /// <summary>
-    /// Returns the string value (identity function).
-    /// </summary>
-    /// <param name="value">The string.</param>
-    /// <returns>The same string.</returns>
-    [Obsolete("Use the string itself; this method returns it unchanged.")]
-    public static string Value(this string value) => value;
-
-    /// <summary>
-    /// Determines whether the string is null.
-    /// </summary>
-    /// <param name="value">The string to check.</param>
-    /// <returns>true if the string is null; otherwise, false.</returns>
-    [Obsolete("Use 'value is null' instead.")]
-    public static bool IsNull(this string value) => value is null;
-
-    /// <summary>
     /// Returns the leftmost characters from a string.
     /// </summary>
     /// <param name="value">The string.</param>

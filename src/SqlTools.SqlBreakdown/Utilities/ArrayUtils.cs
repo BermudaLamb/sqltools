@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Diagnostics;
 using System.Text;
 
 namespace SqlTools.SqlBreakdown.Utilities;
@@ -69,40 +68,29 @@ public static class ArrayUtils
     /// <returns>An ArrayList containing the parsed values.</returns>
     public static ArrayList GetArrayListFromCsv(string csv)
     {
-        try
+        var list = new ArrayList();
+        string temp = csv;
+
+        while (temp.Length > 0)
         {
-            var list = new ArrayList();
-            string temp = csv;
+            string item;
+            int commaIndex = temp.IndexOf(',');
 
-            while (temp.Length > 0)
+            if (commaIndex > 0)
             {
-                string item;
-                int commaIndex = temp.IndexOf(',');
-
-                if (commaIndex > 0)
-                {
-                    item = temp.Substring(0, commaIndex);
-                    temp = temp.Substring(commaIndex + 1).TrimStart();
-                }
-                else
-                {
-                    item = temp;
-                    temp = string.Empty;
-                }
-
-                list.Add(item);
+                item = temp.Substring(0, commaIndex);
+                temp = temp.Substring(commaIndex + 1).TrimStart();
+            }
+            else
+            {
+                item = temp;
+                temp = string.Empty;
             }
 
-            return list;
+            list.Add(item);
         }
-        catch
-        {
-            if (Debugger.IsAttached)
-            {
-                Debugger.Break();
-            }
-            throw;
-        }
+
+        return list;
     }
 
     /// <summary>
@@ -117,30 +105,19 @@ public static class ArrayUtils
             return [];
         }
 
-        try
-        {
-            string[] array = csv.Split(',');
-            var list = new List<Guid>();
+        string[] array = csv.Split(',');
+        var list = new List<Guid>();
 
-            foreach (string s in array)
-            {
-                string tmp = s.Trim();
-                if (Guid.TryParse(tmp, out Guid tempGuid))
-                {
-                    list.Add(tempGuid);
-                }
-            }
-
-            return list;
-        }
-        catch
+        foreach (string s in array)
         {
-            if (Debugger.IsAttached)
+            string tmp = s.Trim();
+            if (Guid.TryParse(tmp, out Guid tempGuid))
             {
-                Debugger.Break();
+                list.Add(tempGuid);
             }
-            throw;
         }
+
+        return list;
     }
 
     /// <summary>
@@ -249,10 +226,6 @@ public static class ArrayUtils
                     sb.Append('\'');
                     break;
                 default:
-                    if (Debugger.IsAttached)
-                    {
-                        Debugger.Break();
-                    }
                     sb.Append(istring);
                     break;
             }
@@ -302,10 +275,6 @@ public static class ArrayUtils
                     sb.Append('\'');
                     break;
                 default:
-                    if (Debugger.IsAttached)
-                    {
-                        Debugger.Break();
-                    }
                     sb.Append(g.ToString());
                     break;
             }

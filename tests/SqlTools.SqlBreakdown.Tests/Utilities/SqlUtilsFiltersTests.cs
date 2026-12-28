@@ -178,22 +178,4 @@ public class SqlUtilsFiltersTests
             () => SqlUtils.GetFilterSql("Name", FilterOperation.BetweenStrings, "a,b"),
             Throws.TypeOf<NotImplementedEnumValueException<FilterOperation>>());
     }
-
-    [Test]
-    public void UpdateDimMemPermSet_Always_ThrowsNotImplementedException()
-    {
-        Assert.That(() => SqlUtils.UpdateDimMemPermSet(1, "Id", "Framework", "Dim", "P"), Throws.TypeOf<NotImplementedException>());
-    }
-
-    [Test]
-    public void IsViewBacked_Always_ThrowsNotImplementedException()
-    {
-        Assert.That(() => SqlUtils.IsViewBacked("dbo", "View"), Throws.TypeOf<NotImplementedException>());
-    }
-
-    [Test]
-    public void IsTableBacked_Always_ThrowsNotImplementedException()
-    {
-        Assert.That(() => SqlUtils.IsTableBacked("dbo", "Table"), Throws.TypeOf<NotImplementedException>());
-    }
 }
