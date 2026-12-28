@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SapAse;
 using SqlServerUpdateBreakdown = SqlTools.Breakdowns.SqlServer.UpdateBreakdown;
@@ -104,7 +105,7 @@ public class UpdateBreakdown : SqlServerUpdateBreakdown
 
     private static UpdateBreakdown? Read(string statement)
     {
-        if (ClauseText.Of(statement, "UPDATE", "SET", "FROM", "WHERE") is not { } clauses) return null;
+        if (ClauseText.Of(AseText.Lexer, statement, "UPDATE", "SET", "FROM", "WHERE") is not { } clauses) return null;
 
         var update = new UpdateBreakdown();
         clauses.Fill(update.TableName, "UPDATE");

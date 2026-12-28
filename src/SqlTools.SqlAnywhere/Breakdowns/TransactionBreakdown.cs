@@ -1,4 +1,5 @@
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlAnywhere;
 
@@ -107,7 +108,7 @@ public class TransactionBreakdown : SqlBreakdownBase
         return transaction;
     }
 
-    private static TransactionAction? ActionOf(List<SaToken> tokens)
+    private static TransactionAction? ActionOf(List<RegexToken> tokens)
     {
         if (tokens.Count == 0) return null;
 
@@ -128,10 +129,10 @@ public class TransactionBreakdown : SqlBreakdownBase
         };
     }
 
-    private static bool IsOptionalName(List<SaToken> tokens) => tokens.Count == 0 || (tokens.Count == 1 && IsName(tokens[0]));
+    private static bool IsOptionalName(List<RegexToken> tokens) => tokens.Count == 0 || (tokens.Count == 1 && IsName(tokens[0]));
 
-    private static TransactionAction Plain(SaToken first) => first.Is("COMMIT") ? TransactionAction.Commit : TransactionAction.Rollback;
+    private static TransactionAction Plain(RegexToken first) => first.Is("COMMIT") ? TransactionAction.Commit : TransactionAction.Rollback;
 
     // A transaction's or savepoint's name, or a variable that holds it.
-    private static bool IsName(SaToken token) => token.Kind is SaTokenKind.Word or SaTokenKind.Variable or SaTokenKind.QuotedName;
+    private static bool IsName(RegexToken token) => token.Kind is RegexTokenKind.Word or RegexTokenKind.Variable or RegexTokenKind.QuotedName;
 }

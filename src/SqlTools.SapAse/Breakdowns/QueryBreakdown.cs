@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Interfaces.Core;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SapAse;
 using CommandVisitor = SqlTools.Visitors.SapAse.CommandVisitor;
@@ -275,7 +276,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     // ROWS LIMIT, COMPUTE and the options, each running to the next.
-    private bool TryReadTail(string statement, List<AseToken> tokens, int tail, out string? error)
+    private bool TryReadTail(string statement, List<RegexToken> tokens, int tail, out string? error)
     {
         error = null;
         var compute = new StringBuilder();
@@ -306,11 +307,11 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     // ROWS LIMIT n [OFFSET m], from start to end.
-    private bool TryReadRowsLimit(string statement, List<AseToken> tokens, int start, int end, out string? error)
+    private bool TryReadRowsLimit(string statement, List<RegexToken> tokens, int start, int end, out string? error)
     {
         error = null;
         var count = end - start;
-        var isCount = (int k) => tokens[k].Kind is AseTokenKind.Number or AseTokenKind.Variable;
+        var isCount = (int k) => tokens[k].Kind is RegexTokenKind.Number or RegexTokenKind.Variable;
         if (!((count == 3 && isCount(start + 2)) || (count == 5 && isCount(start + 2) && tokens[start + 3].Is("OFFSET") && isCount(start + 4))))
         {
             error = "Could not read ROWS LIMIT. Expected: ROWS LIMIT n [OFFSET m]";
@@ -328,11 +329,11 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         if (count == 5) OffsetClause = new RowCountClause { Clause = TextOf(tokens[start + 4]) };
         return true;
 
-        string TextOf(AseToken token) => statement[token.Start..token.End];
+        string TextOf(RegexToken token) => statement[token.Start..token.End];
     }
 
     // What starts at k after the query's clauses: ROWS (LIMIT), COMPUTE or OPTIONS (FOR, AT ISOLATION and PLAN); null for none.
-    private static string? TailKind(List<AseToken> tokens, int k)
+    private static string? TailKind(List<RegexToken> tokens, int k)
     {
         var next = k + 1 < tokens.Count ? tokens[k + 1] : default;
         return tokens[k] switch
@@ -341,7 +342,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
             var token when token.Is("COMPUTE") => "COMPUTE",
             var token when token.Is("FOR") && next.IsAny("UPDATE", "READ", "BROWSE", "XML") => "OPTIONS",
             var token when token.Is("AT") && next.Is("ISOLATION") => "OPTIONS",
-            var token when token.Is("PLAN") && next.Kind == AseTokenKind.Quoted => "OPTIONS",
+            var token when token.Is("PLAN") && next.Kind == RegexTokenKind.Quoted => "OPTIONS",
             _ => null,
         };
     }

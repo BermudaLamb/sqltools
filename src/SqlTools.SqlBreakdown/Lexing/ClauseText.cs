@@ -1,18 +1,20 @@
 using SqlTools.SqlBreakdown.Classes;
 
-namespace SqlTools.Statements.SqlAnywhere;
+namespace SqlTools.SqlBreakdown.Lexing;
 
 /// <summary>
-/// A statement cut at its own keywords (#184), each clause running to the next keyword. Keywords in strings, names,
-/// comments and brackets cut nothing.
+/// A statement cut at its own keywords (#183, #184, #328), each clause running to the next keyword. Keywords in
+/// strings, names, comments and brackets cut nothing. Its dialect's <see cref="RegexLexer"/> says which they are.
 /// </summary>
 internal sealed class ClauseText
 {
+    private readonly RegexLexer _lexer;
     private readonly string _sql;
     private readonly List<Cut> _cuts = [];
 
-    private ClauseText(string sql)
+    private ClauseText(RegexLexer lexer, string sql)
     {
+        _lexer = lexer;
         _sql = sql;
     }
 
@@ -20,15 +22,16 @@ internal sealed class ClauseText
     private readonly record struct Cut(string Keyword, int Start, int TextStart);
 
     /// <summary>
-    /// Cuts <paramref name="sql"/> at <paramref name="keywords"/>. Null when it doesn't start with the first one, or
-    /// has one twice or out of their order: cut there, it would be misread.
+    /// Cuts <paramref name="sql"/> at <paramref name="keywords"/>, read with <paramref name="lexer"/>. Null when it
+    /// doesn't start with the first one, or has one twice or out of their order: cut there, it would be misread.
     /// </summary>
-    internal static ClauseText? Of(string sql, params string[] keywords)
+    internal static ClauseText? Of(RegexLexer lexer, string sql, params string[] keywords)
     {
-        var tokens = SaText.Tokenize(sql);
+        ArgumentNullException.ThrowIfNull(lexer);
+        var tokens = lexer.Tokenize(sql);
         if (tokens.Count == 0 || !tokens[0].Is(keywords[0])) return null;
 
-        var text = new ClauseText(sql);
+        var text = new ClauseText(lexer, sql);
         var last = -1;
         for (var k = 0; k < tokens.Count; k++)
         {
@@ -59,8 +62,8 @@ internal sealed class ClauseText
         var at = IndexOf(keyword);
         if (at < 0) return;
 
-        clause.Clause = SaText.WithoutComments(Raw(keyword), out _);
-        SaText.WithoutComments(_sql[(at == 0 ? 0 : _cuts[at].Start)..End(at)], out var comment);
+        clause.Clause = _lexer.WithoutComments(Raw(keyword), out _);
+        _lexer.WithoutComments(_sql[(at == 0 ? 0 : _cuts[at].Start)..End(at)], out var comment);
         clause.Comment = comment;
     }
 
@@ -69,10 +72,10 @@ internal sealed class ClauseText
     private int End(int at) => at + 1 < _cuts.Count ? _cuts[at + 1].Start : _sql.Length;
 
     // Which of the keywords the token is, or -1. One in brackets is another statement's.
-    private static int OrderAt(List<SaToken> tokens, int k, string[] keywords)
+    private static int OrderAt(List<RegexToken> tokens, int k, string[] keywords)
     {
         var token = tokens[k];
-        if (token.Depth > 0 || token.Kind != SaTokenKind.Word) return -1;
+        if (token.Depth > 0 || token.Kind != RegexTokenKind.Word) return -1;
 
         return Array.IndexOf(keywords, token.Text);
     }

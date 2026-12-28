@@ -1,5 +1,6 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SapAse;
 using SqlServerDeleteBreakdown = SqlTools.Breakdowns.SqlServer.DeleteBreakdown;
@@ -106,7 +107,7 @@ public class DeleteBreakdown : SqlServerDeleteBreakdown
 
         var delete = new DeleteBreakdown();
         var at = 1;
-        if (At(tokens, at).Is("TOP") && At(tokens, at + 1).Kind == AseTokenKind.Number)
+        if (At(tokens, at).Is("TOP") && At(tokens, at + 1).Kind == RegexTokenKind.Number)
         {
             delete.TopRows = statement[tokens[at + 1].Start..tokens[at + 1].End];
             at += 2;
@@ -136,5 +137,5 @@ public class DeleteBreakdown : SqlServerDeleteBreakdown
         return delete;
     }
 
-    private static AseToken At(List<AseToken> tokens, int k) => k < tokens.Count ? tokens[k] : default;
+    private static RegexToken At(List<RegexToken> tokens, int k) => k < tokens.Count ? tokens[k] : default;
 }

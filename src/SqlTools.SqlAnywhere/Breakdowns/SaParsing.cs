@@ -2,6 +2,7 @@ using System.Collections;
 using System.Text;
 using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlAnywhere;
 
@@ -131,7 +132,7 @@ internal static class SaParsing
     }
 
     /// <summary>The words of a DML statement's TOP n or FIRST at <paramref name="at"/>, and the count: null for none.</summary>
-    internal static string? RowLimitAt(string statement, List<SaToken> tokens, ref int at)
+    internal static string? RowLimitAt(string statement, List<RegexToken> tokens, ref int at)
     {
         if (SaText.At(tokens, at).Is("FIRST"))
         {

@@ -1,4 +1,5 @@
 using SqlTools.Breakdowns.SqlAnywhere;
+using SqlTools.SqlBreakdown.Lexing;
 
 namespace SqlTools.Statements.SqlAnywhere;
 
@@ -51,17 +52,17 @@ internal static class SaFeatures
         return MoreRows(tokens);
     }
 
-    private static string? UnsupportedAt(List<SaToken> tokens, int k)
+    private static string? UnsupportedAt(List<RegexToken> tokens, int k)
     {
         var token = tokens[k];
         var next = SaText.At(tokens, k + 1);
-        if (token.Kind == SaTokenKind.Other && token.Text is "*=" or "=*")
+        if (token.Kind == RegexTokenKind.Other && token.Text is "*=" or "=*")
         {
             return "SQL Anywhere 12 and later don't run Transact-SQL outer joins (*= and =*): use LEFT OUTER JOIN or RIGHT OUTER JOIN instead.";
         }
 
-        if (token.Kind != SaTokenKind.Word) return null;
-        if (next.Kind == SaTokenKind.Open && Functions.TryGetValue(token.Text, out var instead))
+        if (token.Kind != RegexTokenKind.Word) return null;
+        if (next.Kind == RegexTokenKind.Open && Functions.TryGetValue(token.Text, out var instead))
         {
             return $"SQL Anywhere has no {token.Text} function, which is {instead.Owner}: {instead.Instead} instead.";
         }
@@ -72,7 +73,7 @@ internal static class SaFeatures
             "FETCH" when next.IsAny("FIRST", "NEXT") && token.Depth == 0 && !tokens[0].Is("FETCH") => $"SQL Anywhere has no OFFSET ... FETCH: {Paging}.",
             "OUTPUT" when token.Depth == 0 && tokens[0].IsAny("INSERT", "UPDATE", "DELETE") =>
                 "SQL Anywhere has no OUTPUT clause, which is SQL Server's: query the rows before or after the statement instead.",
-            "TOP" when next.Kind == SaTokenKind.Open =>
+            "TOP" when next.Kind == RegexTokenKind.Open =>
                 "TOP (expression) isn't read by this package: write TOP n with a number or a variable, and START AT m for an offset.",
             "TOP" when SaText.At(tokens, k + 2).Is("PERCENT") || (next.IsCount && SaText.At(tokens, k + 2).Is("WITH") && SaText.At(tokens, k + 3).Is("TIES")) =>
                 "SQL Anywhere's TOP takes a number of rows: it has no TOP n PERCENT or WITH TIES.",
@@ -81,19 +82,19 @@ internal static class SaFeatures
     }
 
     // LIMIT n OFFSET m.
-    private static bool IsLimitOffset(List<SaToken> tokens, int k)
+    private static bool IsLimitOffset(List<RegexToken> tokens, int k)
         => k >= 2 && SaText.At(tokens, k - 2).Is("LIMIT") && SaText.At(tokens, k - 1).IsCount;
 
     // INSERT ... VALUES (1), (2): this package reads one row of VALUES.
-    private static string? MoreRows(List<SaToken> tokens)
+    private static string? MoreRows(List<RegexToken> tokens)
     {
         if (!tokens[0].Is("INSERT")) return null;
 
         var values = tokens.FindIndex(token => token.Depth == 0 && token.Is("VALUES"));
-        if (values < 0 || SaText.At(tokens, values + 1).Kind != SaTokenKind.Open) return null;
+        if (values < 0 || SaText.At(tokens, values + 1).Kind != RegexTokenKind.Open) return null;
 
         var close = SaText.ClosingIndex(tokens, values + 1);
-        return close > 0 && SaText.At(tokens, close + 1).Kind == SaTokenKind.Comma
+        return close > 0 && SaText.At(tokens, close + 1).Kind == RegexTokenKind.Comma
             ? "This package reads one row of VALUES in an INSERT: insert each row on its own, or use INSERT ... SELECT ... UNION ALL SELECT ... instead."
             : null;
     }

@@ -1,5 +1,6 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SapAse;
 using SqlServerProcedureBreakdown = SqlTools.Breakdowns.SqlServer.ProcedureBreakdown;
@@ -115,7 +116,7 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
 
         var call = new ProcedureBreakdown();
         var at = 1;
-        if (At(tokens, at).Kind == AseTokenKind.Variable && At(tokens, at + 1).Text == "=")
+        if (At(tokens, at).Kind == RegexTokenKind.Variable && At(tokens, at + 1).Text == "=")
         {
             call.ReturnStatusVariable = statement[tokens[at].Start..tokens[at].End];
             at += 2;
@@ -138,18 +139,18 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
     }
 
     // Each argument, split at the commas outside brackets: @name = value is by name, and anything else by position.
-    private static bool ReadArguments(ProcedureBreakdown call, string statement, List<AseToken> tokens, int start, int end)
+    private static bool ReadArguments(ProcedureBreakdown call, string statement, List<RegexToken> tokens, int start, int end)
     {
         if (start == end) return true;
 
         var from = start;
         for (var k = start; k <= end; k++)
         {
-            if (k < end && !(tokens[k].Kind == AseTokenKind.Comma && tokens[k].Depth == 0)) continue;
+            if (k < end && !(tokens[k].Kind == RegexTokenKind.Comma && tokens[k].Depth == 0)) continue;
             if (k == from) return false;
 
             var argument = AseText.WithoutComments(statement[tokens[from].Start..tokens[k - 1].End], out _);
-            if (tokens[from].Kind == AseTokenKind.Variable && k - from > 2 && tokens[from + 1].Text == "=")
+            if (tokens[from].Kind == RegexTokenKind.Variable && k - from > 2 && tokens[from + 1].Text == "=")
             {
                 call.Parameters[statement[tokens[from].Start..tokens[from].End]] =
                     AseText.WithoutComments(statement[tokens[from + 2].Start..tokens[k - 1].End], out _);
@@ -166,18 +167,18 @@ public class ProcedureBreakdown : SqlServerProcedureBreakdown
     }
 
     // Part of the procedure's name: a word or quoted name, or a dot between them.
-    private static bool IsNamePart(List<AseToken> tokens, int k, int start)
+    private static bool IsNamePart(List<RegexToken> tokens, int k, int start)
     {
         var token = tokens[k];
         var previous = k > start ? tokens[k - 1] : default;
-        var isAfterName = previous.Kind is AseTokenKind.Word or AseTokenKind.Member or AseTokenKind.QuotedName;
+        var isAfterName = previous.Kind is RegexTokenKind.Word or RegexTokenKind.Member or RegexTokenKind.QuotedName;
         return token.Kind switch
         {
-            AseTokenKind.Word or AseTokenKind.Member or AseTokenKind.QuotedName => k == start || previous.Kind == AseTokenKind.Dot,
-            AseTokenKind.Dot => isAfterName || previous.Kind == AseTokenKind.Dot,
+            RegexTokenKind.Word or RegexTokenKind.Member or RegexTokenKind.QuotedName => k == start || previous.Kind == RegexTokenKind.Dot,
+            RegexTokenKind.Dot => isAfterName || previous.Kind == RegexTokenKind.Dot,
             _ => false,
         };
     }
 
-    private static AseToken At(List<AseToken> tokens, int k) => k < tokens.Count ? tokens[k] : default;
+    private static RegexToken At(List<RegexToken> tokens, int k) => k < tokens.Count ? tokens[k] : default;
 }

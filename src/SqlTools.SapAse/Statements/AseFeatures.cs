@@ -1,3 +1,5 @@
+using SqlTools.SqlBreakdown.Lexing;
+
 namespace SqlTools.Statements.SapAse;
 
 /// <summary>
@@ -61,12 +63,12 @@ internal static class AseFeatures
         return MixedJoins(tokens) ?? MoreRows(tokens);
     }
 
-    private static string? UnsupportedAt(List<AseToken> tokens, int k)
+    private static string? UnsupportedAt(List<RegexToken> tokens, int k)
     {
         var token = tokens[k];
         var next = At(tokens, k + 1);
-        if (token.Kind != AseTokenKind.Word) return null;
-        if (next.Kind == AseTokenKind.Open && Functions.TryGetValue(token.Text, out var instead))
+        if (token.Kind != RegexTokenKind.Word) return null;
+        if (next.Kind == RegexTokenKind.Open && Functions.TryGetValue(token.Text, out var instead))
         {
             var use = instead.Length == 0 ? string.Empty : $": {instead} instead";
             return $"SAP ASE has no {token.Text} function, which is SQL Server's{use}.";
@@ -83,30 +85,30 @@ internal static class AseFeatures
                 "SAP ASE has no FULL OUTER JOIN: use a LEFT JOIN and a RIGHT JOIN joined by UNION instead.",
             "CROSS" when next.Is("JOIN") => "SAP ASE has no CROSS JOIN: list the tables with commas instead.",
             "INTERSECT" or "EXCEPT" => $"SAP ASE has no {token.Text}: use EXISTS or NOT EXISTS instead.",
-            "OVER" when next.Kind == AseTokenKind.Open =>
+            "OVER" when next.Kind == RegexTokenKind.Open =>
                 "SAP ASE has no window functions (OVER): use a GROUP BY, a subquery or a #temp table instead.",
             "OUTPUT" when token.Depth == 0 && tokens[0].IsAny("INSERT", "UPDATE", "DELETE") =>
                 "SAP ASE has no OUTPUT clause, which is SQL Server's: query the rows before or after the statement instead.",
-            "OPTION" when token.Depth == 0 && next.Kind == AseTokenKind.Open =>
+            "OPTION" when token.Depth == 0 && next.Kind == RegexTokenKind.Open =>
                 "SAP ASE has no OPTION (...) query hints, which are SQL Server's: ASE has an abstract plan, PLAN '...', instead.",
-            "WITH" when next.Kind == AseTokenKind.Open || next.Is("TIES") => WithNote(next),
-            "TOP" when next.Kind == AseTokenKind.Open || At(tokens, k + 2).Is("PERCENT") =>
+            "WITH" when next.Kind == RegexTokenKind.Open || next.Is("TIES") => WithNote(next),
+            "TOP" when next.Kind == RegexTokenKind.Open || At(tokens, k + 2).Is("PERCENT") =>
                 "SAP ASE's TOP takes a number of rows: it has no TOP (expression), PERCENT or WITH TIES.",
             _ => null,
         };
     }
 
-    private static string WithNote(AseToken next)
+    private static string WithNote(RegexToken next)
         => next.Is("TIES")
             ? "SAP ASE's TOP takes a number of rows: it has no TOP (expression), PERCENT or WITH TIES."
             : "SAP ASE has no WITH (...) table hints, which are SQL Server's: ASE has HOLDLOCK, NOHOLDLOCK, READPAST and (INDEX ...) after the table instead.";
 
     // ROWS LIMIT n OFFSET m: the OFFSET of ASE 16.0 SP03's paging.
-    private static bool IsRowsLimitOffset(List<AseToken> tokens, int k)
+    private static bool IsRowsLimitOffset(List<RegexToken> tokens, int k)
         => k >= 3 && At(tokens, k - 3).Is("ROWS") && At(tokens, k - 2).Is("LIMIT");
 
     // ASE error 11041: its outer joins and ANSI joins can't both be in one query.
-    private static string? MixedJoins(List<AseToken> tokens)
+    private static string? MixedJoins(List<RegexToken> tokens)
     {
         var top = tokens.FindAll(token => token.Depth == 0);
         var isOldOuter = top.Exists(token => token.Text is "*=" or "=*");
@@ -116,18 +118,18 @@ internal static class AseFeatures
     }
 
     // INSERT ... VALUES (1), (2): ASE's VALUES has one row.
-    private static string? MoreRows(List<AseToken> tokens)
+    private static string? MoreRows(List<RegexToken> tokens)
     {
         if (!tokens[0].Is("INSERT")) return null;
 
         var values = tokens.FindIndex(token => token.Depth == 0 && token.Is("VALUES"));
-        if (values < 0 || At(tokens, values + 1).Kind != AseTokenKind.Open) return null;
+        if (values < 0 || At(tokens, values + 1).Kind != RegexTokenKind.Open) return null;
 
         var close = AseText.ClosingIndex(tokens, values + 1);
-        return close > 0 && At(tokens, close + 1).Kind == AseTokenKind.Comma
+        return close > 0 && At(tokens, close + 1).Kind == RegexTokenKind.Comma
             ? "SAP ASE's INSERT takes one row of VALUES: insert each row on its own, or use INSERT ... SELECT ... UNION ALL SELECT ... instead."
             : null;
     }
 
-    private static AseToken At(List<AseToken> tokens, int k) => k >= 0 && k < tokens.Count ? tokens[k] : default;
+    private static RegexToken At(List<RegexToken> tokens, int k) => k >= 0 && k < tokens.Count ? tokens[k] : default;
 }

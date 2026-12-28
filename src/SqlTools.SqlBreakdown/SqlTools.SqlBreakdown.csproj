@@ -55,6 +55,10 @@
     <InternalsVisibleTo Include="SqlTools.LinqToSql" />
     <!-- #226: a parsed query's CTEs are read with CteReader. -->
     <InternalsVisibleTo Include="SqlTools.SqlServer" />
+    <!-- #328: the regex dialects read their SQL with RegexLexer and cut statements with ClauseText. -->
+    <InternalsVisibleTo Include="SqlTools.SapAse" />
+    <InternalsVisibleTo Include="SqlTools.SqlAnywhere" />
+    <InternalsVisibleTo Include="SqlTools.SqlBreakdown.Tests" />
   </ItemGroup>
 
 </Project>

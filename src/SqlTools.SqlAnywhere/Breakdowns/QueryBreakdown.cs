@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Interfaces.Core;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlAnywhere;
 using CommandVisitor = SqlTools.Visitors.SqlAnywhere.CommandVisitor;
@@ -354,7 +355,7 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     // LIMIT and the options, each running to the next.
-    private bool TryReadTail(string statement, List<SaToken> tokens, int tail, out string? error)
+    private bool TryReadTail(string statement, List<RegexToken> tokens, int tail, out string? error)
     {
         error = null;
         var options = new StringBuilder();
@@ -379,13 +380,13 @@ public class QueryBreakdown : SqlServerQueryBreakdown
     }
 
     // LIMIT n, LIMIT n OFFSET m or LIMIT m, n, from start to end.
-    private bool TryReadLimit(string statement, List<SaToken> tokens, int start, int end, out string? error)
+    private bool TryReadLimit(string statement, List<RegexToken> tokens, int start, int end, out string? error)
     {
         error = null;
         var count = end - start;
         bool IsCount(int k) => tokens[k].IsCount;
         var isOffset = count == 4 && IsCount(start + 1) && tokens[start + 2].Is("OFFSET") && IsCount(start + 3);
-        var isPair = count == 4 && IsCount(start + 1) && tokens[start + 2].Kind == SaTokenKind.Comma && IsCount(start + 3);
+        var isPair = count == 4 && IsCount(start + 1) && tokens[start + 2].Kind == RegexTokenKind.Comma && IsCount(start + 3);
         if (!(count == 2 && IsCount(start + 1)) && !isOffset && !isPair)
         {
             error = "Could not read LIMIT. Expected: LIMIT n [OFFSET m], or LIMIT m, n";
@@ -403,19 +404,19 @@ public class QueryBreakdown : SqlServerQueryBreakdown
         if (isOffset || isPair) OffsetClause = new RowCountClause { Clause = TextOf(tokens[isPair ? start + 1 : start + 3]) };
         return true;
 
-        string TextOf(SaToken token) => statement[token.Start..token.End];
+        string TextOf(RegexToken token) => statement[token.Start..token.End];
     }
 
     // What starts at k after the query's clauses: LIMIT, or the options, which are FOR UPDATE, FOR READ ONLY, FOR XML,
     // FOR JSON and OPTION. Null for none.
-    private static string? TailKind(List<SaToken> tokens, int k)
+    private static string? TailKind(List<RegexToken> tokens, int k)
     {
         var next = SaText.At(tokens, k + 1);
         return tokens[k] switch
         {
             var token when token.Is("LIMIT") && next.IsCount => "LIMIT",
             var token when token.Is("FOR") && next.IsAny("UPDATE", "READ", "XML", "JSON") => "OPTIONS",
-            var token when token.Is("OPTION") && next.Kind == SaTokenKind.Open => "OPTIONS",
+            var token when token.Is("OPTION") && next.Kind == RegexTokenKind.Open => "OPTIONS",
             _ => null,
         };
     }

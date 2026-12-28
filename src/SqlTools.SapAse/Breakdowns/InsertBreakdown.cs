@@ -1,5 +1,6 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SapAse;
 using SqlServerInsertBreakdown = SqlTools.Breakdowns.SqlServer.InsertBreakdown;
@@ -113,12 +114,12 @@ public class InsertBreakdown : SqlServerInsertBreakdown
         if (tokens.Count < 3 || !tokens[0].Is("INSERT")) return null;
 
         var table = tokens[1].Is("INTO") ? 2 : 1;
-        var tableEnd = tokens.FindIndex(table, token => token.Depth == 0 && (token.Kind == AseTokenKind.Open || IsSource(token)));
+        var tableEnd = tokens.FindIndex(table, token => token.Depth == 0 && (token.Kind == RegexTokenKind.Open || IsSource(token)));
         if (tableEnd <= table) return null;
 
         var source = tableEnd;
         var columns = string.Empty;
-        if (tokens[tableEnd].Kind == AseTokenKind.Open && !IsQueryInBrackets(tokens, tableEnd))
+        if (tokens[tableEnd].Kind == RegexTokenKind.Open && !IsQueryInBrackets(tokens, tableEnd))
         {
             var close = AseText.ClosingIndex(tokens, tableEnd);
             if (close < 0 || close + 1 == tokens.Count) return null;
@@ -139,18 +140,18 @@ public class InsertBreakdown : SqlServerInsertBreakdown
 
         // One row, which ends the statement.
         var open = source + 1;
-        if (open >= tokens.Count || tokens[open].Kind != AseTokenKind.Open || AseText.ClosingIndex(tokens, open) != tokens.Count - 1) return null;
+        if (open >= tokens.Count || tokens[open].Kind != RegexTokenKind.Open || AseText.ClosingIndex(tokens, open) != tokens.Count - 1) return null;
 
         AseParsing.Fill(insert.ValuesClause, statement[tokens[open].End..tokens[^1].Start], statement[tokens[source].Start..]);
         return insert;
     }
 
-    private static bool IsSource(AseToken token) => token.IsAny("VALUES", "SELECT", "EXEC", "EXECUTE");
+    private static bool IsSource(RegexToken token) => token.IsAny("VALUES", "SELECT", "EXEC", "EXECUTE");
 
     // (SELECT ...), or (SELECT ...) UNION ALL (SELECT ...).
-    private static bool IsQueryInBrackets(List<AseToken> tokens, int at)
+    private static bool IsQueryInBrackets(List<RegexToken> tokens, int at)
     {
-        var inside = tokens.FindIndex(at, token => token.Kind != AseTokenKind.Open);
+        var inside = tokens.FindIndex(at, token => token.Kind != RegexTokenKind.Open);
         return inside > at && tokens[inside].Is("SELECT");
     }
 }

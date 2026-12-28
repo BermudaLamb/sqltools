@@ -1,5 +1,6 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Lexing;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlAnywhere;
 using SqlServerInsertBreakdown = SqlTools.Breakdowns.SqlServer.InsertBreakdown;
@@ -136,12 +137,12 @@ public class InsertBreakdown : SqlServerInsertBreakdown
         if (tokens.Count < 3 || !tokens[0].Is("INSERT")) return null;
 
         var table = tokens[1].Is("INTO") ? 2 : 1;
-        var tableEnd = tokens.FindIndex(table, token => token.Depth == 0 && (token.Kind == SaTokenKind.Open || IsSource(tokens, token) || token.Is("ON")));
+        var tableEnd = tokens.FindIndex(table, token => token.Depth == 0 && (token.Kind == RegexTokenKind.Open || IsSource(tokens, token) || token.Is("ON")));
         if (tableEnd <= table) return null;
 
         var source = tableEnd;
         var columns = string.Empty;
-        if (tokens[tableEnd].Kind == SaTokenKind.Open && !IsQueryInBrackets(tokens, tableEnd))
+        if (tokens[tableEnd].Kind == RegexTokenKind.Open && !IsQueryInBrackets(tokens, tableEnd))
         {
             var close = SaText.ClosingIndex(tokens, tableEnd);
             if (close < 0 || close + 1 == tokens.Count) return null;
@@ -157,7 +158,7 @@ public class InsertBreakdown : SqlServerInsertBreakdown
         {
             if (!SaText.At(tokens, source + 1).Is("EXISTING")) return null;
 
-            var onEnd = tokens.FindIndex(source + 2, token => token.Depth == 0 && (IsSource(tokens, token) || token.Kind == SaTokenKind.Open));
+            var onEnd = tokens.FindIndex(source + 2, token => token.Depth == 0 && (IsSource(tokens, token) || token.Kind == RegexTokenKind.Open));
             if (onEnd <= source + 2) return null;
             insert.OnExisting = SaText.WithoutComments(statement[tokens[source + 2].Start..tokens[onEnd - 1].End], out _);
             source = onEnd;
@@ -172,21 +173,21 @@ public class InsertBreakdown : SqlServerInsertBreakdown
 
         // One row, which ends the statement.
         var open = source + 1;
-        if (open >= tokens.Count || tokens[open].Kind != SaTokenKind.Open || SaText.ClosingIndex(tokens, open) != tokens.Count - 1) return null;
+        if (open >= tokens.Count || tokens[open].Kind != RegexTokenKind.Open || SaText.ClosingIndex(tokens, open) != tokens.Count - 1) return null;
 
         SaParsing.Fill(insert.ValuesClause, statement[tokens[open].End..tokens[^1].Start], statement[tokens[source].Start..]);
         return insert;
     }
 
     // VALUES, SELECT, EXEC, or the WITH of WITH AUTO NAME.
-    private static bool IsSource(List<SaToken> tokens, SaToken token)
+    private static bool IsSource(List<RegexToken> tokens, RegexToken token)
         => token.IsAny("VALUES", "SELECT", "EXEC", "EXECUTE")
             || (token.Is("WITH") && SaText.At(tokens, tokens.IndexOf(token) + 1).Is("AUTO"));
 
     // (SELECT ...), or (SELECT ...) UNION ALL (SELECT ...).
-    private static bool IsQueryInBrackets(List<SaToken> tokens, int at)
+    private static bool IsQueryInBrackets(List<RegexToken> tokens, int at)
     {
-        var inside = tokens.FindIndex(at, token => token.Kind != SaTokenKind.Open);
+        var inside = tokens.FindIndex(at, token => token.Kind != RegexTokenKind.Open);
         return inside > at && tokens[inside].Is("SELECT");
     }
 }

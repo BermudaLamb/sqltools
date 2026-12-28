@@ -1,4 +1,5 @@
 using SqlTools.Breakdowns.SqlAnywhere;
+using SqlTools.SqlBreakdown.Lexing;
 
 namespace SqlTools.Statements.SqlAnywhere;
 
@@ -45,7 +46,7 @@ internal static class ScriptSplitter
     {
         ArgumentNullException.ThrowIfNull(script);
         var statements = new List<ScriptStatement>();
-        var batches = Batches(script);
+        var batches = GoBatches.Of(SaText.Lexer, script);
         for (var batch = 0; batch < batches.Count; batch++)
         {
             var (start, end) = batches[batch];
@@ -59,11 +60,11 @@ internal static class ScriptSplitter
     internal static List<string> SplitBatch(string sql, SqlAnywhereSyntax syntax) => SplitBatch(sql, 0, sql.Length, syntax);
 
     /// <summary>Whether the BEGIN at <paramref name="k"/> starts a block, rather than a transaction.</summary>
-    internal static bool IsBlockStart(List<SaToken> tokens, int k)
+    internal static bool IsBlockStart(List<RegexToken> tokens, int k)
         => tokens[k].Is("BEGIN") && !SaText.At(tokens, k + 1).IsAny("TRAN", "TRANSACTION");
 
     /// <summary>The index of the END that closes the block whose BEGIN is at <paramref name="k"/>, or -1.</summary>
-    internal static int ClosingEnd(List<SaToken> tokens, int k, SqlAnywhereSyntax syntax)
+    internal static int ClosingEnd(List<RegexToken> tokens, int k, SqlAnywhereSyntax syntax)
     {
         if (syntax == SqlAnywhereSyntax.Watcom)
         {
@@ -89,45 +90,6 @@ internal static class ScriptSplitter
         return -1;
     }
 
-    /// <summary>Where each batch starts and ends: a <c>go</c> line ends one.</summary>
-    private static List<(int Start, int End)> Batches(string script)
-    {
-        var batches = new List<(int, int)>();
-        var start = 0;
-        var tokens = SaText.TokenizeAll(script);
-        var k = 0;
-        while (k < tokens.Count)
-        {
-            if (!IsGo(script, tokens, k, out var lineEnd))
-            {
-                k++;
-                continue;
-            }
-
-            batches.Add((start, tokens[k].Start));
-            start = lineEnd;
-            while (k < tokens.Count && tokens[k].Start < lineEnd) k++;
-        }
-
-        batches.Add((start, script.Length));
-        return batches;
-    }
-
-    // A go alone on its line, or with a count after it. Where its line ends is where the next batch starts.
-    private static bool IsGo(string script, List<SaToken> tokens, int k, out int lineEnd)
-    {
-        lineEnd = 0;
-        if (!tokens[k].Is("GO")) return false;
-
-        var lineStart = script.LastIndexOf('\n', Math.Max(tokens[k].Start - 1, 0)) + 1;
-        if (tokens[k].Start > 0 && !string.IsNullOrWhiteSpace(script[lineStart..tokens[k].Start])) return false;
-
-        var lineBreak = script.IndexOf('\n', tokens[k].End);
-        lineEnd = lineBreak < 0 ? script.Length : lineBreak + 1;
-        var rest = script[tokens[k].End..lineEnd].Trim();
-        return rest.Length == 0 || rest.All(char.IsDigit);
-    }
-
     private static List<string> SplitBatch(string script, int start, int end, SqlAnywhereSyntax syntax)
     {
         var statements = new List<string>();
@@ -137,7 +99,7 @@ internal static class ScriptSplitter
         var k = 0;
         while (k < tokens.Count)
         {
-            if (tokens[k].Kind == SaTokenKind.Semicolon)
+            if (tokens[k].Kind == RegexTokenKind.Semicolon)
             {
                 from = tokens[k].End;
                 k++;
@@ -145,7 +107,7 @@ internal static class ScriptSplitter
             }
 
             var next = syntax == SqlAnywhereSyntax.Watcom ? WatcomEnd(tokens, k) : TransactSqlEnd(tokens, k);
-            var last = tokens[next - 1].Kind == SaTokenKind.Semicolon ? next - 2 : next - 1;
+            var last = tokens[next - 1].Kind == RegexTokenKind.Semicolon ? next - 2 : next - 1;
 
             // The comments after a batch's last statement stay with it.
             var to = next == tokens.Count && last == next - 1 ? text.Length : tokens[last].End;
@@ -158,13 +120,13 @@ internal static class ScriptSplitter
     }
 
     // Watcom SQL: the index just past the semicolon that ends the statement at k, outside its blocks and brackets.
-    private static int WatcomEnd(List<SaToken> tokens, int k)
+    private static int WatcomEnd(List<RegexToken> tokens, int k)
     {
         var nest = 0;
         var j = k;
         while (j < tokens.Count)
         {
-            if (tokens[j].Kind == SaTokenKind.Semicolon && tokens[j].Depth == 0 && nest == 0) return j + 1;
+            if (tokens[j].Kind == RegexTokenKind.Semicolon && tokens[j].Depth == 0 && nest == 0) return j + 1;
             j = Step(tokens, j, ref nest);
         }
 
@@ -173,7 +135,7 @@ internal static class ScriptSplitter
 
     // Reads the token at j into how many blocks are open, and gives the index of the next one to read: END IF, END
     // LOOP, END FOR and END CASE are read as one.
-    private static int Step(List<SaToken> tokens, int j, ref int nest)
+    private static int Step(List<RegexToken> tokens, int j, ref int nest)
     {
         var token = tokens[j];
         if (token.Is("END"))
@@ -188,7 +150,7 @@ internal static class ScriptSplitter
     }
 
     // BEGIN, CASE, IF (an IF expression closes with ENDIF), LOOP, and a FOR that starts a statement.
-    private static bool OpensInWatcom(List<SaToken> tokens, int j)
+    private static bool OpensInWatcom(List<RegexToken> tokens, int j)
     {
         var token = tokens[j];
         var previous = SaText.At(tokens, j - 1);
@@ -197,13 +159,13 @@ internal static class ScriptSplitter
         return token.Is("FOR") && IsStatementStart(previous);
     }
 
-    private static bool IsStatementStart(SaToken previous)
-        => previous.Kind is SaTokenKind.None or SaTokenKind.Semicolon
+    private static bool IsStatementStart(RegexToken previous)
+        => previous.Kind is RegexTokenKind.None or RegexTokenKind.Semicolon
             || previous.IsAny("BEGIN", "THEN", "ELSE", "LOOP", "DO", "ATOMIC")
             || previous.Text == ":";
 
     // Transact-SQL: the index just past the statement that starts at k, its semicolon included.
-    private static int TransactSqlEnd(List<SaToken> tokens, int k)
+    private static int TransactSqlEnd(List<RegexToken> tokens, int k)
     {
         var token = tokens[k];
         if (IsBlockStart(tokens, k)) return BlockEnd(tokens, k);
@@ -213,15 +175,15 @@ internal static class ScriptSplitter
         return SimpleEnd(tokens, k);
     }
 
-    private static int BlockEnd(List<SaToken> tokens, int k)
+    private static int BlockEnd(List<RegexToken> tokens, int k)
     {
         var end = ClosingEnd(tokens, k, SqlAnywhereSyntax.TransactSql);
         if (end < 0) return tokens.Count;
-        return SaText.At(tokens, end + 1).Kind == SaTokenKind.Semicolon ? end + 2 : end + 1;
+        return SaText.At(tokens, end + 1).Kind == RegexTokenKind.Semicolon ? end + 2 : end + 1;
     }
 
     // IF condition statement [ELSE statement], or WHILE condition statement.
-    private static int ConditionalEnd(List<SaToken> tokens, int k)
+    private static int ConditionalEnd(List<RegexToken> tokens, int k)
     {
         var body = k + 1;
         while (body < tokens.Count && !(tokens[body].Depth == 0 && StartsBody(tokens, body))) body++;
@@ -233,13 +195,13 @@ internal static class ScriptSplitter
     }
 
     // The statement an IF or WHILE runs, after its condition: UPDATE(column) in a trigger's is a test.
-    private static bool StartsBody(List<SaToken> tokens, int k)
-        => tokens[k].Kind == SaTokenKind.Word
+    private static bool StartsBody(List<RegexToken> tokens, int k)
+        => tokens[k].Kind == RegexTokenKind.Word
             && StatementWords.Contains(tokens[k].Text)
-            && !(tokens[k].Is("UPDATE") && SaText.At(tokens, k + 1).Kind == SaTokenKind.Open);
+            && !(tokens[k].Is("UPDATE") && SaText.At(tokens, k + 1).Kind == RegexTokenKind.Open);
 
     // A statement that runs to a semicolon, to the start of the next, or to the ELSE or END of what it's in.
-    private static int SimpleEnd(List<SaToken> tokens, int k)
+    private static int SimpleEnd(List<RegexToken> tokens, int k)
     {
         var state = new StatementState(tokens[k]);
         for (var j = k + 1; j < tokens.Count; j++)
@@ -247,7 +209,7 @@ internal static class ScriptSplitter
             var token = tokens[j];
             if (token.Depth > 0) continue;
             state.Read(tokens[j - 1]);
-            if (token.Kind == SaTokenKind.Semicolon) return j + 1;
+            if (token.Kind == RegexTokenKind.Semicolon) return j + 1;
             if (token.Is("CASE")) state.Cases++;
             else if (token.Is("END") && state.Cases > 0) state.Cases--;
             else if (state.Cases == 0 && (token.IsAny("END", "ELSE") || StartsNext(tokens, j, state))) return j;
@@ -257,7 +219,7 @@ internal static class ScriptSplitter
     }
 
     // Whether the word at j starts the statement after the one being read, rather than being part of it.
-    private static bool StartsNext(List<SaToken> tokens, int j, StatementState state)
+    private static bool StartsNext(List<RegexToken> tokens, int j, StatementState state)
     {
         var token = tokens[j];
         var previous = tokens[j - 1];
@@ -266,11 +228,11 @@ internal static class ScriptSplitter
         if (token.Is("WITH"))
         {
             return !state.IsInsert
-                && SaText.At(tokens, j + 1).Kind == SaTokenKind.Word
-                && (SaText.At(tokens, j + 2).Is("AS") || SaText.At(tokens, j + 2).Kind == SaTokenKind.Open);
+                && SaText.At(tokens, j + 1).Kind == RegexTokenKind.Word
+                && (SaText.At(tokens, j + 2).Is("AS") || SaText.At(tokens, j + 2).Kind == RegexTokenKind.Open);
         }
 
-        if (token.Kind != SaTokenKind.Word || !StatementWords.Contains(token.Text)) return false;
+        if (token.Kind != RegexTokenKind.Word || !StatementWords.Contains(token.Text)) return false;
 
         // GRANT SELECT, UPDATE ON t TO u: the permissions are words of the GRANT's.
         if (state.First.IsAny("GRANT", "REVOKE") && !state.HasGrantee) return false;
@@ -290,7 +252,7 @@ internal static class ScriptSplitter
             "SELECT" => !previous.IsAny("UNION", "ALL", "INTERSECT", "EXCEPT", "DISTINCT") && !state.TakeSource(),
             "EXEC" or "EXECUTE" => !state.TakeSource(),
             "SET" => !state.TakeSet(),
-            "UPDATE" => SaText.At(tokens, j + 1).Kind != SaTokenKind.Open,
+            "UPDATE" => SaText.At(tokens, j + 1).Kind != RegexTokenKind.Open,
 
             // OFFSET n ROWS FETCH NEXT m ROWS ONLY, which SQL Anywhere refuses, but which is one statement.
             "FETCH" => !previous.IsAny("ROWS", "ROW") && !(SaText.At(tokens, j + 1).IsAny("FIRST", "NEXT") && SaText.At(tokens, j + 3).IsAny("ROWS", "ROW")),
@@ -298,19 +260,19 @@ internal static class ScriptSplitter
         };
     }
 
-    private static bool MarkUpdate(StatementState state, SaToken token)
+    private static bool MarkUpdate(StatementState state, RegexToken token)
     {
         if (token.Is("UPDATE")) state.IsSetPending = true;
         return false;
     }
 
     // What the statement being read has had so far.
-    private sealed class StatementState(SaToken first)
+    private sealed class StatementState(RegexToken first)
     {
         // An INSERT whose VALUES, SELECT or EXEC hasn't come yet, or a WITH whose query hasn't.
         private bool _isSourcePending = first.IsAny("INSERT", "WITH");
 
-        internal SaToken First { get; } = first;
+        internal RegexToken First { get; } = first;
 
         internal bool IsInsert => First.Is("INSERT");
 
@@ -321,7 +283,7 @@ internal static class ScriptSplitter
         // An UPDATE whose SET hasn't come yet.
         internal bool IsSetPending { get; set; } = first.Is("UPDATE");
 
-        internal void Read(SaToken token)
+        internal void Read(RegexToken token)
         {
             if (token.Depth > 0) return;
             if ((First.Is("GRANT") && token.Is("TO")) || (First.Is("REVOKE") && token.Is("FROM"))) HasGrantee = true;
