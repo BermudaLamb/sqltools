@@ -1,5 +1,5 @@
 # Local build output must not reach an image: Portainer builds from a clean clone, and this keeps
-# a local `docker build` the same. tests/ stays in the context because Dockerfile.lib runs them.
+# a local `docker build` the same.
 **/bin/
 **/obj/
 **/node_modules/

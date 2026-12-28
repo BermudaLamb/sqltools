@@ -267,6 +267,8 @@ UpgradeLog*.XML
 UpgradeLog*.htm
 ServiceFabricBackup/
 *.rptproj.bak
+*.bak
+*.orig
 
 # SQL Server files
 *.mdf
@@ -417,3 +419,6 @@ playground/playwright-report/
 
 # Claude Code agent worktrees
 /.claude/worktrees/
+
+# Claude Code settings for this machine only. The skills in .claude/skills are shared.
+.claude/settings.local.json
