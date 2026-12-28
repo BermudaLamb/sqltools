@@ -69,7 +69,7 @@ BEGIN IMMEDIATE;
 var script = new QueryBreakdownCollection();
 script.ParseScript("BEGIN; DELETE FROM log; COMMIT; SELECT count(*) FROM log;");
 // script.Breakdowns: a TransactionBreakdown, a DeleteBreakdown, a TransactionBreakdown and a QueryBreakdown
-var sql = script.GetSqliteScript();
+var sql = script.GetScript();
 ```
 
 `StatementBreakdown.Parse(statement)` breaks down any one statement. One it doesn't know, such as `CREATE TABLE`, is kept as its text in a `RawSqlBreakdown`.

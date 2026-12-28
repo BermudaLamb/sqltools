@@ -1,6 +1,7 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.Oracle;
 
@@ -15,7 +16,7 @@ namespace SqlTools.Breakdowns.Oracle;
 /// <see cref="StatementBreakdown"/>, so the collection holds queries, INSERTs, UPDATEs, DELETEs, blocks, calls,
 /// and the text of anything else. <see cref="QueryBreakdowns"/> are its queries.
 /// </remarks>
-public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQueryBreakdownCollectionView
+public class QueryBreakdownCollection : SqlBreakdownCollection, IQueryBreakdownCollectionView
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="QueryBreakdownCollection"/> class for Oracle.
@@ -122,17 +123,17 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// Gets parameter usage information across all queries, with bind parameters as written (<c>:name</c>, <c>:1</c>).
     /// </summary>
     /// <returns>Parameter usage information.</returns>
-    public IEnumerable<SqlServer.ParameterUsageRecord> GetParameterUsageReport()
+    public IEnumerable<ParameterUsageRecord> GetParameterUsageReport()
         => QueryCollectionAnalysisHelper.GetParameterUsage(QueryBreakdowns)
-            .Select(usage => new SqlServer.ParameterUsageRecord(
+            .Select(usage => new ParameterUsageRecord(
                 usage.Name, usage.Value, usage.UsedInQueryCount, usage.TotalQueries, usage.UsedInQueryCount == usage.TotalQueries));
 
     // --- IQueryBreakdownCollectionView ---
 
-    int SqlServer.IQueryBreakdownCollectionView.QueryCount => QueryBreakdowns.Count;
-    int SqlServer.IQueryBreakdownCollectionView.UniqueParameterCount => GetAllUniqueParameters().Count();
-    int SqlServer.IQueryBreakdownCollectionView.TotalSelectedColumns => GetTotalSelectedColumns();
-    int SqlServer.IQueryBreakdownCollectionView.UniqueTableCount => GetUniqueTableReferences().Count();
-    IReadOnlyList<SqlServer.QueryBreakdown> SqlServer.IQueryBreakdownCollectionView.QueriesForReport => QueryBreakdowns;
-    IEnumerable<SqlServer.ParameterUsageRecord> SqlServer.IQueryBreakdownCollectionView.ParameterUsageRecords => GetParameterUsageReport();
+    int IQueryBreakdownCollectionView.QueryCount => QueryBreakdowns.Count;
+    int IQueryBreakdownCollectionView.UniqueParameterCount => GetAllUniqueParameters().Count();
+    int IQueryBreakdownCollectionView.TotalSelectedColumns => GetTotalSelectedColumns();
+    int IQueryBreakdownCollectionView.UniqueTableCount => GetUniqueTableReferences().Count();
+    IReadOnlyList<IQueryBreakdown> IQueryBreakdownCollectionView.QueriesForReport => QueryBreakdowns;
+    IEnumerable<ParameterUsageRecord> IQueryBreakdownCollectionView.ParameterUsageRecords => GetParameterUsageReport();
 }

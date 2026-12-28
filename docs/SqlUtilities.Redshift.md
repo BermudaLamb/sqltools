@@ -94,7 +94,7 @@ var sql = copy.GetSql();
 
 `BlockBreakdown` reads the PL/pgSQL block of a procedure's body: its `Label`, `Declarations`, `Statements` and `ExceptionSection`. `BEGIN;`, `BEGIN TRANSACTION`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK` and `ABORT` are `TransactionBreakdown`s, whose `Action` says what each does.
 
-`QueryBreakdownCollection.ParseScript` breaks down each statement of a script with `StatementBreakdown.Parse`; one it doesn't know, such as `CREATE`, `MERGE` or `VACUUM`, is kept as its text in a `RawSqlBreakdown`. `GetRedshiftScript()` writes them back, each ending with a semicolon.
+`QueryBreakdownCollection.ParseScript` breaks down each statement of a script with `StatementBreakdown.Parse`; one it doesn't know, such as `CREATE`, `MERGE` or `VACUUM`, is kept as its text in a `RawSqlBreakdown`. `GetScript()` writes them back, each ending with a semicolon.
 
 ## Related Documentation
 

@@ -1,9 +1,11 @@
 using SqlTools.Breakdowns.SqlServer;
+using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Exceptions;
 using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Expressions.Conditional.Comparisons;
 using SqlTools.SqlBreakdown.Expressions.Literals;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.Statements.Oracle;
 using OracleCollection = SqlTools.Breakdowns.Oracle.QueryBreakdownCollection;
 using OracleExpressionFactory = SqlTools.Oracle.ExpressionFactory.ExpressionFactory;

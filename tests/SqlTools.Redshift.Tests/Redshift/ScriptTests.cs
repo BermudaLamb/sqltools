@@ -146,12 +146,12 @@ public class ScriptTests
     }
 
     [Test]
-    public void GetRedshiftScript_Statements_EndWithASemicolon()
+    public void GetScript_Statements_EndWithASemicolon()
     {
         var script = new RedshiftCollection();
         script.ParseScript("SELECT TOP 1 id FROM t; COPY t FROM 's3://b/p' IAM_ROLE default");
 
-        var written = script.GetRedshiftScript().ReplaceLineEndings("\n");
+        var written = script.GetScript().ReplaceLineEndings("\n");
 
         Assert.Multiple(() =>
         {
@@ -159,5 +159,16 @@ public class ScriptTests
             Assert.That(written, Does.EndWith("IAM_ROLE default;"));
             Assert.That(script.QueryBreakdowns, Has.Count.EqualTo(1));
         });
+    }
+
+    [Test]
+    public void GetRedshiftScript_IsGetScript()
+    {
+        var script = new RedshiftCollection();
+        script.ParseScript("SELECT id FROM t; VACUUM t");
+
+#pragma warning disable CS0618 // The getter GetScript() replaces (#327) is kept and must still work.
+        Assert.That(script.GetRedshiftScript(), Is.EqualTo(script.GetScript()));
+#pragma warning restore CS0618
     }
 }

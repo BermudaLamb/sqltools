@@ -1,17 +1,17 @@
+using System.Diagnostics.CodeAnalysis;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.BigQuery;
-using Analysis = SqlTools.SqlBreakdown.Utilities.QueryCollectionAnalysisHelper;
-using UsageRecord = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
 
 namespace SqlTools.Breakdowns.BigQuery;
 
 /// <summary>
 /// The statements of a BigQuery script (#181), each broken down by <see cref="StatementBreakdown"/>. The analysis
-/// methods cover its queries, which are in <see cref="QueryBreakdowns"/>; those inside blocks aren't among them.
+/// methods cover its queries, which are in <see cref="StatementCollectionBase{TQuery}.QueryBreakdowns"/>; those inside
+/// blocks aren't among them.
 /// </summary>
-public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQueryBreakdownCollectionView
+public class QueryBreakdownCollection : StatementCollectionBase<QueryBreakdown>
 {
     /// <summary>
     /// Initializes a new, empty instance of the <see cref="QueryBreakdownCollection"/> class.
@@ -29,11 +29,6 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     }
 
     /// <summary>
-    /// Gets the collection's queries, in order.
-    /// </summary>
-    public IReadOnlyList<QueryBreakdown> QueryBreakdowns => [.. Breakdowns.OfType<QueryBreakdown>()];
-
-    /// <summary>
     /// Gets ";", which ends a statement in BigQuery: it has no GO (#239).
     /// </summary>
     protected override string DefaultSeparator => ";";
@@ -42,27 +37,6 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     /// Gets GoogleSQL's rules for strings and comments.
     /// </summary>
     protected override SqlTextRules TextRules => BigQueryText.Rules;
-
-    /// <inheritdoc />
-    public int QueryCount => QueryBreakdowns.Count;
-
-    /// <inheritdoc />
-    public int UniqueParameterCount => GetAllUniqueParameters().Count();
-
-    /// <inheritdoc />
-    public int TotalSelectedColumns => Analysis.GetTotalSelectedColumns(QueryBreakdowns);
-
-    /// <inheritdoc />
-    public int UniqueTableCount => GetUniqueTableReferences().Count();
-
-    /// <inheritdoc />
-    public IReadOnlyList<SqlServer.QueryBreakdown> QueriesForReport => QueryBreakdowns;
-
-    /// <inheritdoc />
-    public IEnumerable<UsageRecord> ParameterUsageRecords
-        => from usage in Analysis.GetParameterUsage(QueryBreakdowns)
-           let isInAll = usage.UsedInQueryCount == QueryCount
-           select new UsageRecord(usage.Name, usage.Value, usage.UsedInQueryCount, QueryCount, isInAll);
 
     /// <summary>
     /// Splits a script into its statements, trimmed and without the semicolons that end them. A semicolon in a string,
@@ -73,32 +47,25 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     public static IReadOnlyList<string> SplitStatements(string script) => ScriptSplitter.Split(script);
 
     /// <summary>
-    /// Replaces the collection's breakdowns with those of a script's statements.
+    /// Gets the collection as a BigQuery script, each statement ending with a semicolon.
     /// </summary>
-    /// <param name="script">The script.</param>
-    public void ParseScript(string script)
-    {
-        var breakdowns = ScriptSplitter.Split(script).ConvertAll(StatementBreakdown.Parse);
-        Clear();
-        AddRange(breakdowns);
-    }
+    /// <returns>The script.</returns>
+    public override string GetScript()
+        => string.Join(Environment.NewLine, Breakdowns.Select(breakdown => BigQueryText.Terminated(breakdown.GetSql().Trim())));
 
     /// <summary>
     /// Gets the collection as a BigQuery script, each statement ending with a semicolon.
     /// </summary>
     /// <returns>The script.</returns>
-    public string GetBigQueryScript()
-        => string.Join(Environment.NewLine, Breakdowns.Select(breakdown => BigQueryText.Terminated(breakdown.GetSql().Trim())));
+    [Obsolete("Use GetScript() (#327).")]
+    [SuppressMessage("Info Code Smell", "S1133:Deprecated code should be removed", Justification = "Kept so code written against it still compiles; GetScript() replaces it (#327).")]
+    public string GetBigQueryScript() => GetScript();
 
     /// <summary>
-    /// Gets the name of every table in the queries' FROM clauses, each once, as far as their text shows.
+    /// Splits a script into its statements and breaks each down by <see cref="StatementBreakdown"/>.
     /// </summary>
-    /// <returns>The table names.</returns>
-    public IEnumerable<string> GetUniqueTableReferences() => Analysis.GetUniqueTableReferences(QueryBreakdowns);
-
-    /// <summary>
-    /// Gets a summary of each query: which clauses it has, and how many columns and parameters.
-    /// </summary>
-    /// <returns>The summaries, in order.</returns>
-    public IEnumerable<QuerySummary> GetQuerySummaries() => Analysis.GetQuerySummaries(QueryBreakdowns);
+    /// <param name="script">The script.</param>
+    /// <returns>The breakdowns, in order.</returns>
+    protected override IEnumerable<ISqlBreakdown> ReadScript(string script)
+        => ScriptSplitter.Split(script).ConvertAll(StatementBreakdown.Parse);
 }

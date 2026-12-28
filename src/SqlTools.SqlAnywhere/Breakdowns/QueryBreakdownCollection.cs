@@ -1,10 +1,11 @@
 using System.Runtime.CompilerServices;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SqlAnywhere;
 using Analysis = SqlTools.SqlBreakdown.Utilities.QueryCollectionAnalysisHelper;
-using UsageRecord = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
+using UsageRecord = SqlTools.SqlBreakdown.Classes.ParameterUsageRecord;
 
 namespace SqlTools.Breakdowns.SqlAnywhere;
 
@@ -14,7 +15,7 @@ namespace SqlTools.Breakdowns.SqlAnywhere;
 /// where each statement starts in Transact-SQL. The analysis methods cover its queries, which are in
 /// <see cref="QueryBreakdowns"/>; those inside blocks aren't among them.
 /// </summary>
-public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQueryBreakdownCollectionView
+public class QueryBreakdownCollection : SqlBreakdownCollection, IQueryBreakdownCollectionView
 {
     private const string Go = "go";
 
@@ -78,7 +79,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     public int UniqueTableCount => GetUniqueTableReferences().Count();
 
     /// <inheritdoc />
-    public IReadOnlyList<SqlServer.QueryBreakdown> QueriesForReport => QueryBreakdowns;
+    public IReadOnlyList<IQueryBreakdown> QueriesForReport => QueryBreakdowns;
 
     /// <inheritdoc />
     public IEnumerable<UsageRecord> ParameterUsageRecords

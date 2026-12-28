@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.SqlBreakdown.Utilities;
 
 namespace SqlTools.Breakdowns.SqlServer;
@@ -197,7 +198,7 @@ public class QueryBreakdownCollection : QueryBreakdownCollectionBase<QueryBreakd
     int IQueryBreakdownCollectionView.UniqueParameterCount => GetAllUniqueParameters().Count();
     int IQueryBreakdownCollectionView.TotalSelectedColumns => GetTotalSelectedColumns();
     int IQueryBreakdownCollectionView.UniqueTableCount => GetUniqueTableReferences().Count();
-    IReadOnlyList<QueryBreakdown> IQueryBreakdownCollectionView.QueriesForReport => QueryBreakdowns;
+    IReadOnlyList<IQueryBreakdown> IQueryBreakdownCollectionView.QueriesForReport => QueryBreakdowns;
     IEnumerable<ParameterUsageRecord> IQueryBreakdownCollectionView.ParameterUsageRecords
         => GetParameterUsageReport().Select(p => new ParameterUsageRecord(
             p.ParameterName, p.Value, p.UsedInQueryCount, p.TotalQueries, p.IsUsedInAllQueries));

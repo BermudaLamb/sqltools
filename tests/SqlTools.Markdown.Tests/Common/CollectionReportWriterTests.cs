@@ -1,5 +1,7 @@
 using SqlTools.Breakdowns.SqlServer;
 using SqlTools.Markdown.Common;
+using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using static SqlTools.Markdown.Tests.Common.TestFormats;
 
 namespace SqlTools.Markdown.Tests.Common;

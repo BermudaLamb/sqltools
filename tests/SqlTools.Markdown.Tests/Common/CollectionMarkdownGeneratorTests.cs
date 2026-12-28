@@ -1,5 +1,7 @@
 using SqlTools.Breakdowns.SqlServer;
 using SqlTools.Markdown.Common;
+using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using static SqlTools.Markdown.Tests.Common.TestFormats;
 
 namespace SqlTools.Markdown.Tests.Common;
@@ -14,7 +16,7 @@ public class CollectionMarkdownGeneratorTests
         public int UniqueParameterCount { get; init; }
         public int TotalSelectedColumns { get; init; }
         public int UniqueTableCount { get; init; }
-        public IReadOnlyList<QueryBreakdown> QueriesForReport { get; init; } = [];
+        public IReadOnlyList<IQueryBreakdown> QueriesForReport { get; init; } = [];
         public IEnumerable<ParameterUsageRecord> ParameterUsageRecords { get; init; } = [];
     }
 

@@ -70,7 +70,7 @@ BEGIN TRANSACTION;
 var script = new QueryBreakdownCollection();
 script.ParseScript("BEGIN TRANSACTION; DELETE d.log WHERE TRUE; COMMIT; SELECT COUNT(*) FROM d.log;");
 // script.Breakdowns: a TransactionBreakdown, a DeleteBreakdown, a TransactionBreakdown and a QueryBreakdown
-var sql = script.GetBigQueryScript();
+var sql = script.GetScript();
 ```
 
 `StatementBreakdown.Parse(statement)` breaks down any one statement. One it doesn't know is kept as its text in a `RawSqlBreakdown`.

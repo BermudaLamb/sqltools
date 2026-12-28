@@ -47,7 +47,7 @@ public class LexerCharacterisationTests
         var collection = new Collection();
         collection.ParseScript(script);
 
-        Assert.That(collection.GetRedshiftScript().ReplaceLineEndings("\n"), Is.EqualTo(written));
+        Assert.That(collection.GetScript().ReplaceLineEndings("\n"), Is.EqualTo(written));
     }
 
     private static TestCaseData Split(string name, string script, string[] statements, string[] kinds)

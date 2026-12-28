@@ -4,6 +4,7 @@ using SqlTools.SqlBreakdown.Expressions;
 using SqlTools.SqlBreakdown.Expressions.Conditional.Comparisons;
 using SqlTools.SqlBreakdown.Expressions.Literals;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.Statements.MySql;
 using MySqlCollection = SqlTools.Breakdowns.MySql.QueryBreakdownCollection;
 using MySqlExpressionFactory = SqlTools.MySql.ExpressionFactory.ExpressionFactory;

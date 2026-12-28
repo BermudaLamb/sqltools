@@ -1,6 +1,7 @@
 using SqlTools.Breakdowns.SqlServer;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 
 namespace SqlTools.DialectTests;
 

@@ -1,10 +1,11 @@
 using System.Runtime.CompilerServices;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.SapAse;
 using Analysis = SqlTools.SqlBreakdown.Utilities.QueryCollectionAnalysisHelper;
-using UsageRecord = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
+using UsageRecord = SqlTools.SqlBreakdown.Classes.ParameterUsageRecord;
 
 namespace SqlTools.Breakdowns.SapAse;
 
@@ -13,7 +14,7 @@ namespace SqlTools.Breakdowns.SapAse;
 /// its <c>go</c> lines make. The analysis methods cover its queries, which are in <see cref="QueryBreakdowns"/>; those
 /// inside blocks aren't among them.
 /// </summary>
-public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQueryBreakdownCollectionView
+public class QueryBreakdownCollection : SqlBreakdownCollection, IQueryBreakdownCollectionView
 {
     // The breakdowns that start a batch after the first. One added in code starts one too.
     private readonly ConditionalWeakTable<ISqlBreakdown, object> _inBatch = [];
@@ -61,7 +62,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, SqlServer.IQuery
     public int UniqueTableCount => GetUniqueTableReferences().Count();
 
     /// <inheritdoc />
-    public IReadOnlyList<SqlServer.QueryBreakdown> QueriesForReport => QueryBreakdowns;
+    public IReadOnlyList<IQueryBreakdown> QueriesForReport => QueryBreakdowns;
 
     /// <inheritdoc />
     public IEnumerable<UsageRecord> ParameterUsageRecords

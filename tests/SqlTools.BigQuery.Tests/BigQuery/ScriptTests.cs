@@ -1,6 +1,7 @@
 using SqlTools.Breakdowns.BigQuery;
 using SqlTools.Breakdowns.SqlServer;
 using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using BigQueryCollection = SqlTools.Breakdowns.BigQuery.QueryBreakdownCollection;
 using ProcedureBreakdown = SqlTools.Breakdowns.BigQuery.ProcedureBreakdown;
 using QueryBreakdown = SqlTools.Breakdowns.BigQuery.QueryBreakdown;
@@ -163,12 +164,12 @@ public class ScriptTests
         => Assert.That(TransactionBreakdown.TryParse(sql, out _, out _), Is.False);
 
     [Test]
-    public void GetBigQueryScript_EndsEachStatement()
+    public void GetScript_EndsEachStatement()
     {
         var script = new BigQueryCollection();
         script.ParseScript("BEGIN; CALL d.p(); SET a = 1 -- one\n; COMMIT");
 
-        var written = script.GetBigQueryScript().ReplaceLineEndings("\n");
+        var written = script.GetScript().ReplaceLineEndings("\n");
 
         Assert.Multiple(() =>
         {
@@ -176,6 +177,17 @@ public class ScriptTests
             Assert.That(written, Does.EndWith("\nCOMMIT;"));
             Assert.That(BigQueryCollection.SplitStatements(written), Has.Count.EqualTo(4));
         });
+    }
+
+    [Test]
+    public void GetBigQueryScript_IsGetScript()
+    {
+        var script = new BigQueryCollection();
+        script.ParseScript("BEGIN; CALL d.p(); COMMIT");
+
+#pragma warning disable CS0618 // The getter GetScript() replaces (#327) is kept and must still work.
+        Assert.That(script.GetBigQueryScript(), Is.EqualTo(script.GetScript()));
+#pragma warning restore CS0618
     }
 
     [Test]

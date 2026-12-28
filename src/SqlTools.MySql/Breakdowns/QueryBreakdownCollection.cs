@@ -1,11 +1,12 @@
 using System.Text;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqlTools.SqlBreakdown.Utilities;
 using SqlTools.Statements.MySql;
 using Analysis = SqlTools.SqlBreakdown.Utilities.QueryCollectionAnalysisHelper;
-using CollectionView = SqlTools.Breakdowns.SqlServer.IQueryBreakdownCollectionView;
-using UsageRecord = SqlTools.Breakdowns.SqlServer.ParameterUsageRecord;
+using CollectionView = SqlTools.SqlBreakdown.Interfaces.QueryEngine.IQueryBreakdownCollectionView;
+using UsageRecord = SqlTools.SqlBreakdown.Classes.ParameterUsageRecord;
 
 namespace SqlTools.Breakdowns.MySql;
 
@@ -62,7 +63,7 @@ public class QueryBreakdownCollection : SqlBreakdownCollection, CollectionView
 
     int CollectionView.UniqueTableCount => GetUniqueTableReferences().Count();
 
-    IReadOnlyList<SqlServer.QueryBreakdown> CollectionView.QueriesForReport => QueryBreakdowns;
+    IReadOnlyList<IQueryBreakdown> CollectionView.QueriesForReport => QueryBreakdowns;
 
     IEnumerable<UsageRecord> CollectionView.ParameterUsageRecords => GetParameterUsageReport();
 

@@ -2,6 +2,7 @@ using SqlTools.Breakdowns.SqlServer;
 using SqlTools.Breakdowns.Sqlite;
 using SqlTools.SqlBreakdown.Classes;
 using SqlTools.SqlBreakdown.Interfaces;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 using SqliteCollection = SqlTools.Breakdowns.Sqlite.QueryBreakdownCollection;
 using SqliteDelete = SqlTools.Breakdowns.Sqlite.DeleteBreakdown;
 using SqliteQuery = SqlTools.Breakdowns.Sqlite.QueryBreakdown;
@@ -50,15 +51,26 @@ public class QueryBreakdownCollectionTests
     }
 
     [Test]
-    public void GetSqliteScript_EndsEachStatementWithASemicolon()
+    public void GetScript_EndsEachStatementWithASemicolon()
     {
         var script = new SqliteCollection();
 
         script.ParseScript("BEGIN; VACUUM -- tidy\n; /* only a comment */");
 
         Assert.That(
-            script.GetSqliteScript().ReplaceLineEndings("\n"),
+            script.GetScript().ReplaceLineEndings("\n"),
             Is.EqualTo("-- SQLite: BEGIN starts a transaction; it is not a block.\nBEGIN;\nVACUUM -- tidy\n;"));
+    }
+
+    [Test]
+    public void GetSqliteScript_IsGetScript()
+    {
+        var script = new SqliteCollection();
+        script.ParseScript("BEGIN; VACUUM");
+
+#pragma warning disable CS0618 // The getter GetScript() replaces (#327) is kept and must still work.
+        Assert.That(script.GetSqliteScript(), Is.EqualTo(script.GetScript()));
+#pragma warning restore CS0618
     }
 
     [Test]

@@ -1,4 +1,4 @@
-using SqlTools.Breakdowns.SqlServer;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 
 namespace SqlTools.Markdown.Common;
 

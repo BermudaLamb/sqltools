@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
-using SqlTools.Breakdowns.SqlServer;
+using SqlTools.SqlBreakdown.Classes;
+using SqlTools.SqlBreakdown.Interfaces.QueryEngine;
 
 namespace SqlTools.Markdown.Common;
 
@@ -93,7 +94,7 @@ internal static class CollectionReportWriter
     /// </summary>
     public static string ParameterAnalysis(
         IReadOnlyList<ParameterUsageRecord> parameters,
-        IEnumerable<QueryBreakdown> queries,
+        IEnumerable<IQueryBreakdown> queries,
         MarkdownDialectFormat format)
     {
         var sb = new StringBuilder();
@@ -132,9 +133,9 @@ internal static class CollectionReportWriter
     /// <summary>
     /// Renders the Mermaid diagram showing parameter dependencies across queries.
     /// </summary>
-    public static string ParameterDependencyDiagram(IEnumerable<QueryBreakdown> queries, MarkdownDialectFormat format)
+    public static string ParameterDependencyDiagram(IEnumerable<IQueryBreakdown> queries, MarkdownDialectFormat format)
     {
-        var queryBreakdowns = queries as IReadOnlyList<QueryBreakdown> ?? queries.ToList();
+        var queryBreakdowns = queries as IReadOnlyList<IQueryBreakdown> ?? queries.ToList();
 
         var sb = new StringBuilder();
         sb.AppendLine("```mermaid");
@@ -195,9 +196,9 @@ internal static class CollectionReportWriter
 
     /// <summary>
     /// Yields every parameter name referenced by a query, combining parsed parameters
-    /// (<see cref="QueryBreakdown.ParameterList"/>) and manually added ones (<c>Parameters</c> dictionary).
+    /// (<see cref="IQueryBreakdown.ParameterList"/>) and manually added ones (<c>Parameters</c> dictionary).
     /// </summary>
-    private static IEnumerable<string> GetAllParameterNames(QueryBreakdown query)
+    private static IEnumerable<string> GetAllParameterNames(IQueryBreakdown query)
     {
         foreach (var param in query.ParameterList)
         {
@@ -218,7 +219,7 @@ internal static class CollectionReportWriter
         IReadOnlyList<TQuery> queries,
         MarkdownDialectFormat format,
         Action<StringBuilder, TQuery>? appendExtra = null)
-        where TQuery : QueryBreakdown
+        where TQuery : IQueryBreakdown
     {
         var sb = new StringBuilder();
         sb.AppendLine("## Query Composition Report");
@@ -322,7 +323,7 @@ internal static class CollectionReportWriter
     /// <summary>
     /// Appends the query composition table for a single query.
     /// </summary>
-    private static void AppendQueryCompositionTable(StringBuilder sb, int queryIndex, QueryBreakdown query, bool includeHavingRow)
+    private static void AppendQueryCompositionTable(StringBuilder sb, int queryIndex, IQueryBreakdown query, bool includeHavingRow)
     {
         var hasSelect = !string.IsNullOrWhiteSpace(query.SelectClause?.Clause);
 
@@ -348,7 +349,7 @@ internal static class CollectionReportWriter
     /// <summary>
     /// Appends parameter information for a query.
     /// </summary>
-    private static void AppendQueryParameters(StringBuilder sb, QueryBreakdown query, MarkdownDialectFormat format)
+    private static void AppendQueryParameters(StringBuilder sb, IQueryBreakdown query, MarkdownDialectFormat format)
     {
         // Collect all unique parameters from both ParameterList and Parameters dictionary
         var allParams = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
@@ -383,7 +384,7 @@ internal static class CollectionReportWriter
     /// <summary>
     /// Appends the CTE section for a query when it defines any.
     /// </summary>
-    private static void AppendQueryCteSections(StringBuilder sb, QueryBreakdown query)
+    private static void AppendQueryCteSections(StringBuilder sb, IQueryBreakdown query)
     {
         if (query.WithClauses.Count == 0)
         {
@@ -417,9 +418,9 @@ internal static class CollectionReportWriter
         => isPresent ? "✓ Yes" : "✗ No";
 
     /// <summary>
-    /// Determines the query type from a QueryBreakdown.
+    /// Determines the query type from an IQueryBreakdown.
     /// </summary>
-    private static string DetermineQueryType(QueryBreakdown query)
+    private static string DetermineQueryType(IQueryBreakdown query)
     {
         var hasSelect = !string.IsNullOrWhiteSpace(query.SelectClause?.Clause);
         if (hasSelect)

@@ -84,7 +84,7 @@ The authorization is `IAM_ROLE`, `[WITH] CREDENTIALS`, or `ACCESS_KEY_ID`, `SECR
 var script = new QueryBreakdownCollection();
 script.ParseScript("BEGIN; COPY t FROM 's3://b/t/' IAM_ROLE default CSV; DELETE FROM t WHERE bad; END; SELECT COUNT(*) FROM t;");
 // script.Breakdowns: a TransactionBreakdown, a CopyBreakdown, a DeleteBreakdown, a TransactionBreakdown and a QueryBreakdown
-var sql = script.GetRedshiftScript();
+var sql = script.GetScript();
 ```
 
 `StatementBreakdown.Parse(statement)` breaks down any one statement. One it doesn't know is kept as its text in a `RawSqlBreakdown`.
